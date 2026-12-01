@@ -31,12 +31,15 @@ export function syncTransport(form) {
   fields.sshUser.required = false;
 }
 
-export function setProfile(form, profile) {
+export function setProfile(form, profile, rejectedVNCRevision) {
   const fields = form.elements;
-  fields.windowsAccount.value = profile.windowsAccount || '';
-  fields.windowsPassword.value = profile.windowsPassword || '';
-  fields.storedWindowsPassword.checked = !!profile.storedWindowsPassword;
-  for (const [key, value] of Object.entries(profile)) {
+  // A saved profile omits empty credentials. Replace the previous form values
+  // so an open Viewer cannot carry another account's credentials into a retry.
+  const values = { vncUsername: '', vncPassword: '', storedPassword: false, sshPassword: '', storedSSHPassword: false,
+    windowsAccount: '', windowsPassword: '', storedWindowsPassword: false, ...profile };
+  form.dataset.identity = profile.identity || '';
+  if (rejectedVNCRevision === (profile.passwordRef || '')) values.storedPassword = false;
+  for (const [key, value] of Object.entries(values)) {
     const field = fields[key];
     if (!field) continue;
     if (field.type === 'checkbox') field.checked = value;
@@ -92,15 +95,32 @@ export function desktopEndpoint(profile) {
     : `${address} · SSH ${profile.port} → VNC ${profile.vncHost || '127.0.0.1'}:${profile.vncPort}`;
 }
 
-export function bindConnectionForm(form) {
+export function bindConnectionForm(form, showError) {
   const fields = form.elements;
   form.addEventListener('input', ({ target }) => {
+    if (target === fields.identity && fields.identity.value.trim() !== form.dataset.identity) {
+      fields.storedPassword.checked = false;
+      fields.storedSSHPassword.checked = false;
+      fields.storedWindowsPassword.checked = false;
+      syncTransport(form);
+    }
     if (['host', 'port', 'user', 'windowsAccount', 'protocol', 'identity', 'jump'].includes(target.name)) {
       fields.windowsPassword.value = '';
     }
     if (target === fields.windowsAccount || target === fields.storedWindowsPassword) {
       syncTransport(form);
       if (fields.windowsPassword.disabled) fields.windowsPassword.value = '';
+    }
+  });
+  form.elements.chooseIdentity.addEventListener('click', async () => {
+    try {
+      const path = await window.mygo.call('Manager.ChooseIdentity');
+      if (path) {
+        fields.identity.value = path;
+        fields.identity.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+    } catch (err) {
+      showError(err.message || String(err));
     }
   });
 }

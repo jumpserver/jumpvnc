@@ -8,7 +8,7 @@ if (['darwin', 'win32'].includes(window.mygo?.platform)) {
 const $ = id => document.getElementById(id);
 const call = (method, ...args) => window.mygo.call('Manager.' + method, ...args);
 const serverForm = $('server-form');
-bindConnectionForm(serverForm);
+bindConnectionForm(serverForm, message => { $('server-error').textContent = message; $('server-error').hidden = false; });
 const folderForm = $('folder-form');
 let library = { folders: [], servers: [] };
 let defaults;

@@ -8,22 +8,25 @@ import { installH264AccessUnits } from './h264-access-units.js';
 import { applyQuality, formatReceiveRate, NetworkWindow, qualityProfiles } from './performance.js';
 import { measureRFB } from './rfb-performance.js';
 import { nativeRFB } from './native-rfb.js';
+import { audioRFB } from './system-audio.js';
+import { soundControls } from './sound-controls.js';
 import { videoRFB } from './video-rfb.js';
 import { fileLocationPath, fileLocationNote } from './file-location.js';
 import { clipboardSync } from './clipboard.js';
 import { displayProfile, windowsLoginTransition, waitForSignal, recoverWindowsDisplay, authorizeRecoveredDesktop } from './windows-recovery.js';
 
 installH264AccessUnits(H264Parser);
-const MeasuredRFB = measureRFB(nativeRFB(videoRFB(RFB, encodings, supportsWebCodecsH264Decode)));
+const MeasuredRFB = measureRFB(nativeRFB(videoRFB(audioRFB(RFB), encodings, supportsWebCodecsH264Decode)));
 
 const $ = (id) => document.getElementById(id);
 const call = (method, ...args) => window.mygo.call('Viewer.' + method, ...args);
 const form = $('connect-form');
-bindConnectionForm(form);
+bindConnectionForm(form, showConnectionError);
 const filesPanel = $('files-panel');
 const list = $('file-list');
 const diagnostics = $('session-diagnostics');
 const signalButton = $('status-indicator');
+const setSoundDesktop = soundControls($('sound-toggle'), $('sound-dialog'));
 
 let client;
 let connected = false;
@@ -31,6 +34,8 @@ let filesAvailable = false;
 let connecting = false;
 let disconnecting = false;
 let recovery;
+let savedProfile;
+let rejectedVNCRevision;
 let profileReady = false;
 let savingConnection = false;
 let editingSnapshot;
@@ -256,13 +261,19 @@ function connectOptions() {
   return profileFromForm(form);
 }
 
-async function saveProfile(profile) {
-  const server = await call('SaveProfile', profileToSave(profile));
+function applySavedServer(server) {
+  savedProfile = server.profile;
   serverName = server.name;
-  $('connection-name').textContent = serverName;
-  setProfile(form, server.profile);
+  document.title = serverName + ' · JumpVNC';
+  $('connection-name').textContent = serverName || server.profile.jump || server.profile.host || 'JumpVNC';
+  setProfile(form, server.profile, rejectedVNCRevision);
   $('stored-row').hidden = !server.profile.storedPassword;
   $('state-endpoint').textContent = desktopEndpoint(server.profile);
+}
+
+async function saveProfile(profile) {
+  const server = await call('SaveProfile', profileToSave(profile));
+  applySavedServer(server);
   return server;
 }
 
@@ -288,33 +299,46 @@ function updateCredentialFields(profile) {
   form.elements.vncUsername.value = profile.vncUsername || '';
   form.elements.storedPassword.checked = profile.storedPassword;
   form.elements.storedSSHPassword.checked = profile.storedSSHPassword;
+  form.elements.storedWindowsPassword.checked = profile.storedWindowsPassword;
 }
 
-async function connect(event) {
-  event?.preventDefault();
-  if (!profileReady || savingConnection || connecting || connected || disconnecting || recovery) return;
-  if (!form.checkValidity()) {
-    status('需要补充连接信息');
-    if (!$('connection-dialog').open) showConnectionForm();
-    form.reportValidity();
-    return;
-  }
-  if ($('connection-dialog').open) {
-    editingSnapshot = undefined;
-    $('connection-dialog').close();
-  }
-  showConnectionError('');
+async function connect({ reloadSaved = false } = {}) {
+  if ((!profileReady && !reloadSaved) || savingConnection || connecting || connected || disconnecting || recovery) return;
   const revision = connectionRevision;
-  const profile = connectOptions();
   connecting = true;
-  showPanel(null);
-  $('connection-name').textContent = serverName || profile.jump || profile.host;
   syncControls();
-  status(profile.transport === 'subsystem' ? '正在连接 SVNC' : '正在连接 VNC', 'connecting');
+  showConnectionError('');
+  let profile;
   try {
+    if (reloadSaved) {
+      status('正在读取连接', 'connecting');
+      const server = await call('Defaults');
+      if (revision !== connectionRevision || !connecting) return;
+      applySavedServer(server);
+      profileReady = true;
+    }
+    if (!form.checkValidity()) {
+      connecting = false;
+      syncControls();
+      status('需要补充连接信息');
+      if (!$('connection-dialog').open) showConnectionForm();
+      form.reportValidity();
+      return;
+    }
+    if ($('connection-dialog').open) {
+      editingSnapshot = undefined;
+      $('connection-dialog').close();
+    }
+    profile = connectOptions();
+    $('state-endpoint').textContent = desktopEndpoint(profile);
+    showPanel(null);
+    $('connection-name').textContent = serverName || profile.jump || profile.host;
+    status(profile.transport === 'subsystem' ? '正在连接 SVNC' : '正在连接 VNC', 'connecting');
     const missing = missingCredentials(profile);
     if (missing.length) {
-      if (!await promptCredentials(profile, missing, '', saveProfile)) { await disconnect(); return; }
+      const message = missing.includes('vncPassword') && savedProfile.storedPassword && rejectedVNCRevision === (savedProfile.passwordRef || '')
+        ? '上次 VNC 认证失败，请重新输入 VNC 密码。' : '';
+      if (!await promptCredentials(profile, missing, message, saveProfile)) { await disconnect(); return; }
       updateCredentialFields(profile);
     }
     let connection;
@@ -349,8 +373,10 @@ async function connect(event) {
   } catch (err) {
     if (revision === connectionRevision && !disconnecting && connecting) await disconnect(errorMessage(err));
   } finally {
-    profile.windowsPassword = '';
-    if (revision === connectionRevision) form.elements.windowsPassword.value = '';
+    if (profile) {
+      profile.windowsPassword = '';
+      if (revision === connectionRevision) form.elements.windowsPassword.value = '';
+    }
   }
 }
 
@@ -411,16 +437,27 @@ function attachDesktop(profile, connection, resume) {
     rfb.focus();
     syncControls();
     listMessage(filesAvailable ? '打开文件管理后显示远程文件' : '文件传输不可用，桌面仍可正常使用');
+    const previous = savedProfile;
+    if (profile.identity && profile.identity !== previous.identity) {
+      const { host, port, user, transport, jump, identity, knownHosts, hostKeyAlias, vncHost, vncPort, vncUsername } = profile;
+      call('RememberIdentity', { host, port, user, transport, jump, identity, knownHosts, hostKeyAlias, vncHost, vncPort, vncUsername,
+        windowsAccount: connection.managedAccount ? '' : account || '', passwordRef: previous.passwordRef }, previous.identity || '')
+        .then(updated => {
+          if (updated && savedProfile === previous && current()) applySavedServer({ name: serverName, profile: updated });
+        })
+        .catch(err => window.alert('连接成功，但私钥路径保存失败：' + errorMessage(err)));
+    }
     startPerformance(rfb, connection.id, profile.transport);
     startClipboard(rfb, connection.id);
+    setSoundDesktop(rfb);
   };
   const restore = () => restoreAfterWindowsLogin(transition, account, displayProfile(profile, profile.vncPassword || connection.password));
   rfb.addEventListener('securityfailure', () => {
-    if (current() && (!resume || connected)) {
-      form.elements.vncPassword.value = '';
-      form.elements.storedPassword.checked = false;
-      disconnect('VNC 认证失败，请重新填写密码');
-    }
+    if (!current()) return;
+    if (savedProfile.storedPassword) rejectedVNCRevision = savedProfile.passwordRef || '';
+    form.elements.vncPassword.value = '';
+    form.elements.storedPassword.checked = false;
+    if (!resume || connected) disconnect('VNC 认证失败，请重新填写密码');
   });
   rfb.addEventListener('credentialsrequired', async ({ detail }) => {
     if (!current() || (resume && !connected)) return;
@@ -469,6 +506,7 @@ function attachDesktop(profile, connection, resume) {
 }
 
 function resetDesktop(message = '') {
+  setSoundDesktop(undefined);
   connecting = false;
   connected = false;
   filesAvailable = false;
@@ -728,7 +766,10 @@ filesPanel.addEventListener('dragover', (event) => {
   dragTimer = setTimeout(() => filesPanel.classList.remove('dropping'), 160);
 });
 
-form.addEventListener('submit', connect);
+form.addEventListener('submit', event => {
+  event.preventDefault();
+  connect();
+});
 $('clipboard-toggle').addEventListener('click', () => {
   clipboard?.sync().catch(clipboardError);
   $('clipboard-dialog').showModal();
@@ -833,21 +874,7 @@ async function init() {
     if (Object.hasOwn(qualityProfiles, saved)) $('quality-profile').value = saved;
   } catch { /* Use video if preference storage is unavailable. */ }
   selectQuality();
-  try {
-    const server = await call('Defaults');
-    const profile = server.profile;
-    serverName = server.name;
-    document.title = serverName + ' · JumpVNC';
-    $('connection-name').textContent = serverName || profile.jump || profile.host || 'JumpVNC';
-    setProfile(form, profile);
-    profileReady = true;
-    $('stored-row').hidden = !profile.storedPassword;
-    $('state-endpoint').textContent = desktopEndpoint(profile);
-    await connect();
-  } catch (err) {
-    status('无法读取连接');
-    showConnectionError(errorMessage(err));
-  }
+  await connect({ reloadSaved: true });
 }
 
 function changeProtocol() {
@@ -858,7 +885,7 @@ function changeProtocol() {
 form.elements.protocol.addEventListener('change', changeProtocol);
 form.elements.sshTunnel.addEventListener('change', changeProtocol);
 
-$('reconnect').addEventListener('click', () => connect());
+$('reconnect').addEventListener('click', () => connect({ reloadSaved: true }));
 $('edit-connection').addEventListener('click', showConnectionForm);
 $('connection-cancel').addEventListener('click', cancelConnectionForm);
 $('connection-dialog').addEventListener('cancel', event => { event.preventDefault(); cancelConnectionForm(); });

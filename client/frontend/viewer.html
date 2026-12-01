@@ -19,11 +19,17 @@
       </div>
     </div>
     <nav class="toolbar" aria-label="桌面工具">
+      <button id="sound-toggle" class="tool-button" type="button" title="声音" aria-haspopup="dialog" aria-controls="sound-dialog" aria-expanded="false" disabled><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9h4l5-4v14l-5-4H3zM16 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/></svg><span>声音</span></button>
       <button id="clipboard-toggle" class="tool-button" type="button" title="剪贴板" disabled><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="4" width="14" height="17" rx="2"/><path d="M16 4V2H3v16h4"/></svg><span>剪贴板</span></button>
       <button id="files-toggle" class="tool-button" type="button" title="文件管理" aria-controls="files-panel" aria-expanded="false" disabled><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7V5a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z"/></svg><span>文件管理</span><i id="transfer-dot" hidden></i></button>
       <button id="settings-toggle" class="tool-button" type="button" title="设置" aria-controls="settings-panel" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="m10 3-.6 2.3-2 .9L5.2 5.5 3 9.3l1.7 1.6v2.2L3 14.7l2.2 3.8 2.2-.7 2 .9L10 21h4l.6-2.3 2-.9 2.2.7 2.2-3.8-1.7-1.6v-2.2L21 9.3l-2.2-3.8-2.2.7-2-.9L14 3Z"/><circle cx="12" cy="12" r="3"/></svg><span>设置</span></button>
     </nav>
   </header>
+  <dialog id="sound-dialog" aria-label="声音">
+    <label class="sound-row"><span>播放远端声音</span><input type="checkbox" role="switch"></label>
+    <label class="sound-row"><span>音量</span><input type="range" min="0" max="100" value="75"></label>
+    <p role="status" hidden></p>
+  </dialog>
   <main class="workspace">
     <section class="desktop" aria-label="远程桌面">
       <div id="vnc-screen" hidden></div>
@@ -140,7 +146,7 @@
                   <label class="wide" data-ssh-tunnel hidden>SSH 密码<input name="sshPassword" type="password" autocomplete="off" placeholder="可选，也可使用本机身份"></label>
                   <label class="checkbox-row wide" data-ssh-tunnel hidden><input name="storedSSHPassword" type="checkbox">使用已保存的 SSH 密码</label>
                   <label class="wide" data-ssh-tunnel hidden>SSH 跳板机<input name="jump" autocomplete="off" placeholder="可选"></label>
-                  <label class="wide" data-ssh>SSH 私钥文件<input name="identity" autocomplete="off" placeholder="可选，默认使用本机身份"></label>
+                  <div class="wide identity-field" data-ssh><label for="identity-path">SSH 私钥文件</label><div><input id="identity-path" name="identity" autocomplete="off" placeholder="可选，默认使用本机身份"><button type="button" name="chooseIdentity">选择文件</button></div></div>
                 </div>
               </details>
             </div>

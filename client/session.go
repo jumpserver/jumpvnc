@@ -27,6 +27,7 @@ type session struct {
 	rttMu           sync.RWMutex
 	rtt             time.Duration
 	rttAt           time.Time
+	rttHistory      []rttSample
 	ssh             *ssh.Client
 	desktopChannel  ssh.Channel // The session's accepted, host-key-verified VNC subsystem.
 	desktopAttached atomic.Bool
@@ -132,9 +133,8 @@ func (s *session) keepAlive() {
 			return
 		}
 		if ok {
-			s.rttMu.Lock()
-			s.rtt, s.rttAt = time.Since(start), time.Now()
-			s.rttMu.Unlock()
+			now := time.Now()
+			s.recordRTT(now, now.Sub(start))
 		}
 		select {
 		case <-s.ctx.Done():

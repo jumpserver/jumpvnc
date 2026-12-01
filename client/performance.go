@@ -3,16 +3,34 @@ package main
 import (
 	"errors"
 	"io"
+	"slices"
 	"sync/atomic"
 	"time"
 )
 
+type rttSample struct {
+	at    time.Time
+	delay time.Duration
+}
+
+func (s *session) recordRTT(now time.Time, delay time.Duration) {
+	s.rttMu.Lock()
+	defer s.rttMu.Unlock()
+	s.rttAt, s.rtt = now, delay
+	for len(s.rttHistory) > 0 && now.Sub(s.rttHistory[0].at) >= time.Minute {
+		s.rttHistory = s.rttHistory[1:]
+	}
+	s.rttHistory = append(s.rttHistory, rttSample{now, delay})
+}
+
 type Performance struct {
-	ID             string   `json:"id"`
-	ElapsedSeconds float64  `json:"elapsedSeconds"`
-	ReceivedBytes  int64    `json:"receivedBytes"`
-	SentBytes      int64    `json:"sentBytes"`
-	RTTMillis      *float64 `json:"rttMillis"`
+	RTTMedianMillis *float64 `json:"rttMedianMillis"`
+	RTTMaxMillis    *float64 `json:"rttMaxMillis"`
+	ID              string   `json:"id"`
+	ElapsedSeconds  float64  `json:"elapsedSeconds"`
+	ReceivedBytes   int64    `json:"receivedBytes"`
+	SentBytes       int64    `json:"sentBytes"`
+	RTTMillis       *float64 `json:"rttMillis"`
 }
 
 // Performance only counts the VNC channel, excluding SFTP and SSH overhead.
@@ -37,6 +55,17 @@ func (s *session) performance(now time.Time) Performance {
 	if !s.rttAt.IsZero() && now.Sub(s.rttAt) <= 15*time.Second {
 		millis := float64(s.rtt) / float64(time.Millisecond)
 		p.RTTMillis = &millis
+	}
+	var delays []float64
+	for _, sample := range s.rttHistory {
+		if now.Sub(sample.at) < time.Minute {
+			delays = append(delays, float64(sample.delay)/float64(time.Millisecond))
+		}
+	}
+	if n := len(delays); n > 0 {
+		slices.Sort(delays)
+		median := (delays[(n-1)/2] + delays[n/2]) / 2
+		p.RTTMedianMillis, p.RTTMaxMillis = &median, &delays[n-1]
 	}
 	return p
 }

@@ -23,5 +23,11 @@ const windows = { ...base, user: 'gateway', windowsAccount: '.\\alice', storedPa
 assert.deepEqual(missingCredentials(windows), ['windowsPassword']);
 assert.deepEqual(missingCredentials({ ...windows, storedWindowsPassword: true }), []);
 assert.deepEqual(missingCredentials({ ...windows, transport: 'forward' }), []);
-assert.equal(profileToSave(windows, { windowsPassword: 'temporary' }).windowsPassword, '');
+assert.equal(profileToSave({ ...windows, windowsPassword: 'temporary' }).windowsPassword, '');
+const savedBoth = profileToSave(windows, { windowsPassword: 'win-test', vncPassword: 'vnc-test' });
+assert.equal(savedBoth.storedWindowsPassword, true);
+assert.equal(savedBoth.windowsPassword, 'win-test');
+assert.equal(savedBoth.storedPassword, true);
+assert.equal(savedBoth.vncPassword, 'vnc-test');
+assert.ok(!applyCredentials({ ...windows }, { windowsPassword: 'one-use' }).storedWindowsPassword);
 assert.equal(profileToSave({ ...windows, storedWindowsPassword: true }, { windowsPassword: 'chosen' }).windowsPassword, 'chosen');

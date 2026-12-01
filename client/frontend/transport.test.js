@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { syncTransport, setProfile, profileFromForm, desktopEndpoint } from './transport.js';
+import { bindConnectionForm, syncTransport, setProfile, profileFromForm, desktopEndpoint } from './transport.js';
 
 function field(value = '') {
   let text = String(value);
@@ -7,7 +7,7 @@ function field(value = '') {
 }
 function fixture() {
   const elements = Object.fromEntries(['protocol', 'transport', 'host', 'port', 'user', 'sshTunnel', 'sshHost', 'sshPort', 'sshUser',
-    'jump', 'identity', 'knownHosts', 'hostKeyAlias', 'storedPassword', 'vncPassword', 'sshPassword', 'storedSSHPassword',
+    'jump', 'identity', 'knownHosts', 'hostKeyAlias', 'storedPassword', 'vncUsername', 'vncPassword', 'sshPassword', 'storedSSHPassword',
     'windowsAccount', 'windowsPassword', 'storedWindowsPassword'].map(name => [name, field()]));
   elements.sshTunnel.type = elements.storedPassword.type = elements.storedSSHPassword.type = elements.storedWindowsPassword.type = 'checkbox';
   const advanced = { open: false };
@@ -98,3 +98,47 @@ assert.equal(form.elements.sshPort.disabled, true);
 assert.equal(desktopEndpoint(p), 'vncuser@desktop · SVNC 5922');
 assert.equal(desktopEndpoint(plain), 'desktop · VNC 5900');
 assert.equal(desktopEndpoint(tunnel), 'vncuser@bastion · SSH 2222 → VNC private-desktop:5905');
+
+// An open Viewer reloads the saved profile on reconnect. Optional credential
+// fields omitted by the manager must clear values from the old connection.
+const reopened = fixture();
+setProfile(reopened, { ...p, windowsAccount: 'Administrator', windowsPassword: 'old-windows',
+  storedWindowsPassword: true, vncUsername: 'old-vnc-user', vncPassword: 'old-vnc',
+  sshPassword: 'old-ssh', storedSSHPassword: true });
+setProfile(reopened, { ...p, windowsAccount: 'wrd', storedPassword: false });
+const refreshed = profileFromForm(reopened);
+assert.equal(refreshed.windowsAccount, 'wrd');
+assert.equal(refreshed.windowsPassword, '');
+assert.equal(refreshed.vncUsername, '');
+assert.equal(refreshed.vncPassword, '');
+assert.equal(reopened.elements.sshPassword.value, '');
+assert.equal(refreshed.storedWindowsPassword, false);
+assert.equal(reopened.elements.storedSSHPassword.checked, false);
+assert.equal(refreshed.storedPassword, false);
+
+// Reconnect still reloads edits from the manager while skipping the failed VNC revision.
+for (const revision of ['', 'old-keychain-item']) {
+  const saved = { ...p, passwordRef: revision, windowsAccount: 'wrd', storedWindowsPassword: true };
+  setProfile(reopened, saved, revision);
+  assert.equal(profileFromForm(reopened).storedPassword, false);
+  assert.equal(reopened.elements.storedWindowsPassword.checked, true);
+  setProfile(reopened, { ...saved, passwordRef: 'replacement' }, revision);
+  assert.equal(profileFromForm(reopened).storedPassword, true);
+}
+
+const keyForm = fixture();
+let onInput;
+keyForm.addEventListener = (_, callback) => { onInput = callback; };
+keyForm.elements.chooseIdentity = { addEventListener() {} };
+bindConnectionForm(keyForm, assert.fail);
+setProfile(keyForm, { ...p, storedPassword: true, storedSSHPassword: true, storedWindowsPassword: true });
+const checkRemembered = expected => {
+  for (const name of ['storedPassword', 'storedSSHPassword', 'storedWindowsPassword']) {
+    assert.equal(keyForm.elements[name].checked, expected);
+  }
+};
+onInput({ target: keyForm.elements.identity });
+checkRemembered(true);
+keyForm.elements.identity.value = '/new/test-key';
+onInput({ target: keyForm.elements.identity });
+checkRemembered(false);

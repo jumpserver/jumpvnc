@@ -3,6 +3,7 @@
 // Encoding selection adapter for the pinned noVNC 1.7.0. Keep its capability
 // checks and pseudo encodings; advertise H.264 only in the explicit video mode.
 // The corresponding noVNC implementation is MPL-2.0 (bundled with the app).
+import { qemuAudioEncoding } from './system-audio.js';
 import { captureStatusEncoding } from './rfb-performance.js';
 
 export function videoRFB(BaseRFB, encodings, supportsH264) {
@@ -34,7 +35,7 @@ export function videoRFB(BaseRFB, encodings, supportsH264) {
         'ExtendedDesktopSize', 'Xvp', 'Fence', 'ContinuousUpdates', 'DesktopName',
         'ExtendedClipboard', 'ExtendedMouseButtons']) list.push(e['pseudoEncoding' + name]);
       if (this._fbDepth === 24) list.push(e.pseudoEncodingVMwareCursor, e.pseudoEncodingCursor);
-      list.push(captureStatusEncoding);
+      list.push(captureStatusEncoding, qemuAudioEncoding);
       BaseRFB.messages.clientEncodings(this._sock, list);
     }
   };

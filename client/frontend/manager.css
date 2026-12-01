@@ -180,6 +180,7 @@ dialog input:not([type="checkbox"]), dialog select { display: block; width: 100%
   transform: translateY(-65%) rotate(45deg);
   pointer-events: none;
 }
+.identity-field > div { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; margin-top: 6px; }
 .wide { grid-column: 1 / -1; }
 
 .windows-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }

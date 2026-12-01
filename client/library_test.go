@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"path/filepath"
 	"sync"
@@ -261,5 +262,50 @@ func TestViewerProfileSavePreservesConnectionMetadata(t *testing.T) {
 	}
 	if _, err := s.saveConnectionProfile("", profile); err == nil {
 		t.Fatal("viewer save created an unnamed connection")
+	}
+}
+
+func TestRememberIdentityOnConnectionAndReload(t *testing.T) {
+	s := testLibrary(t)
+	server := testServer()
+	server.Profile.Transport = "subsystem"
+	server.Profile.Identity = ""
+	server.Profile.StoredPassword = true
+	server.Profile.StoredWindowsPassword = true
+	server.Profile.WindowsAccount, server.Profile.WindowsPassword = "wrd", "windows-fixture"
+	lib, err := s.saveServer(server)
+	if err != nil {
+		t.Fatal(err)
+	}
+	saved := lib.Servers[0]
+	target := saved.Profile
+	target.Identity = "/demo/client_key"
+	for _, change := range []func(*Profile){
+		func(p *Profile) { p.PasswordRef = "older-revision" },
+		func(p *Profile) { p.KnownHosts = "/another/trust-file" },
+		func(p *Profile) { p.WindowsAccount = "different-user" },
+	} {
+		other := target
+		change(&other)
+		if updated, err := s.rememberIdentity(saved.ID, other, ""); err != nil || updated != nil {
+			t.Fatalf("unexpected result for a stale target: updated %v, error %v", updated != nil, err)
+		}
+	}
+	updated, err := s.rememberIdentity(saved.ID, target, "")
+	if err != nil || updated == nil || updated.StoredPassword || updated.StoredWindowsPassword || updated.PasswordRef != "" {
+		t.Fatalf("key path change retained credentials or failed: %v", err)
+	}
+	if _, err := s.passwords.Get(saved.Profile.PasswordRef); !errors.Is(err, errPasswordNotFound) {
+		t.Fatal("old credential bundle was not retired")
+	}
+	stale := target
+	stale.Identity = "/demo/older-window"
+	if updated, err := s.rememberIdentity(saved.ID, stale, ""); err != nil || updated != nil {
+		t.Fatalf("stale window changed the identity: %v", err)
+	}
+	reopened := &libraryStore{filename: s.filename}
+	lib, err = reopened.read()
+	if err != nil || lib.Servers[0].Profile.Identity != target.Identity {
+		t.Fatalf("private key path did not survive reload: %v", err)
 	}
 }

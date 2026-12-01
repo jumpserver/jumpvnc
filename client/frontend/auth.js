@@ -18,6 +18,7 @@ export function profileToSave(profile, values = {}) {
   const next = applyCredentials({ ...profile }, values);
   next.storedPassword = !!next.vncPassword || profile.storedPassword;
   next.storedSSHPassword = !!next.sshPassword || profile.storedSSHPassword;
+  if (profile.transport === 'subsystem' && profile.windowsAccount && values.windowsPassword) next.storedWindowsPassword = true;
   if (!next.storedWindowsPassword) next.windowsPassword = '';
   return next;
 }
@@ -31,8 +32,10 @@ export async function promptCredentials(profile, fields, message, onSave) {
   const form = document.getElementById('credentials-form');
   const save = document.getElementById('credentials-save');
   form.querySelectorAll('button').forEach(button => { button.disabled = false; });
-  save.textContent = '保存';
-  save.hidden = !onSave || (fields.length === 1 && fields[0] === 'windowsPassword' && !profile.storedWindowsPassword);
+  const savingPassword = fields.some(name => name.endsWith('Password'));
+  const saveLabel = savingPassword ? '保存到本机钥匙串' : '保存';
+  save.textContent = saveLabel;
+  save.hidden = !onSave || (savingPassword && window.mygo?.platform !== 'darwin');
   document.getElementById('credentials-message').textContent = message || (fields.includes('windowsPassword')
     ? `登录 ${profile.windowsAccount}` : '请填写连接所需的账号和密码。');
   for (const row of form.querySelectorAll('[data-credential]')) {
@@ -64,7 +67,7 @@ export async function promptCredentials(profile, fields, message, onSave) {
   });
   let saving = false;
   save.onclick = async () => {
-    if (saving) return;
+    if (saving || !form.reportValidity()) return;
     const values = Object.fromEntries(new FormData(form));
     const next = profileToSave(profile, values);
     saving = true;
@@ -82,7 +85,7 @@ export async function promptCredentials(profile, fields, message, onSave) {
     } finally {
       saving = false;
       if (!finished) {
-        save.textContent = '保存';
+        save.textContent = saveLabel;
         controls.forEach((input, i) => { input.disabled = disabled[i]; });
       }
     }

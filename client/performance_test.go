@@ -58,3 +58,18 @@ func TestPerformanceRejectsOldConnectionAndExpiresRTT(t *testing.T) {
 		t.Fatal("reported an RTT before the first successful probe")
 	}
 }
+
+func TestRollingRTTUsesSuccessfulProbesOnce(t *testing.T) {
+	now := time.Now()
+	s := &session{}
+	for i, delay := range []time.Duration{100, 8, 16, 4, 6} {
+		s.recordRTT(now.Add(time.Duration(i)*5*time.Second-time.Minute), delay*time.Millisecond)
+	}
+	p := s.performance(now)
+	if *p.RTTMedianMillis != 7 || *p.RTTMaxMillis != 16 {
+		t.Fatalf("unexpected rolling RTT: %+v", p)
+	}
+	if p := s.performance(now.Add(time.Minute)); p.RTTMedianMillis != nil || p.RTTMaxMillis != nil {
+		t.Fatal("expired window still has RTT statistics")
+	}
+}

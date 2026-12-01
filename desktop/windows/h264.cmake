@@ -28,6 +28,12 @@ svnc_replace("            case 0x574d5664:" "            case SVNC_CAPTURE_STATU
 svnc_replace("    rfbBool sendServerIdentity = FALSE;" "    int captureStatus = svncPendingCapture(cl);\n    rfbBool sendServerIdentity = FALSE;")
 svnc_replace("!!sendSupportedEncodings + !!sendServerIdentity));" "!!sendSupportedEncodings + !!sendServerIdentity + (captureStatus >= 0)));")
 svnc_replace("   if (sendCursorShape) {" "   if (captureStatus >= 0) svncAppendCapture(cl, captureStatus);\n   if (sendCursorShape) {")
+# Negotiate QEMU Audio on authenticated RFB clients, independently of video quality.
+svnc_replace("#include \"capture_status.h\"" "#include \"capture_status.h\"\n#include \"system_audio.h\"")
+svnc_replace("    uint32_t lastPreferredEncoding = -1;" "    rfbBool audioOffered = FALSE;\n    uint32_t lastPreferredEncoding = -1;")
+svnc_replace("            case SVNC_CAPTURE_STATUS:" "            case (uint32_t)-259: audioOffered = TRUE; break;\n            case SVNC_CAPTURE_STATUS:")
+svnc_replace("        if (cl->preferredEncoding == -1) {" "        svncAudioOffer(cl, audioOffered);\n        if (cl->preferredEncoding == -1) {")
+svnc_replace("    case rfbSetPixelFormat:" "    case 255: svncAudioControl(cl); return;\n    case rfbSetPixelFormat:")
 file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/rfbserver-h264.c" "${rfbserver}")
 get_target_property(vncserver_sources vncserver SOURCES)
 list(FILTER vncserver_sources EXCLUDE REGEX "/rfbserver\\.c$")

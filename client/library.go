@@ -308,3 +308,41 @@ func (s *libraryStore) favorite(id string, favorite bool) (Library, error) {
 		return errors.New("连接不存在，请刷新")
 	})
 }
+
+func (s *libraryStore) rememberIdentity(id string, target Profile, previous string) (*Profile, error) {
+	if target.Identity == "" || target.Identity == previous || target.Transport == "vnc" {
+		return nil, nil
+	}
+	var updated *Profile
+	var oldRef string
+	_, err := s.update(func(lib *Library) error {
+		for i := range lib.Servers {
+			server := &lib.Servers[i]
+			if server.ID != id {
+				continue
+			}
+			old := server.Profile
+			expected := target
+			expected.Identity = previous
+			if !sameCredentialTarget(old.withDefaults(), expected.withDefaults()) ||
+				old.PasswordRef != expected.PasswordRef || old.WindowsAccount != expected.WindowsAccount {
+				return nil // The saved endpoint or its credentials changed in another window.
+			}
+			next := old
+			next.Identity = target.Identity
+			if _, err := s.preparePasswords(&next, old); err != nil {
+				return err
+			}
+			oldRef = old.PasswordRef
+			server.Profile = next
+			updated = &next
+			return nil
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	s.cleanupPassword(oldRef)
+	return updated, nil
+}

@@ -22,6 +22,7 @@ using Microsoft::WRL::ComPtr;
 #include "h264_bridge.h"
 #include "cursor_bridge.h"
 #include "capture_status.h"
+#include "system_audio.h"
 #include "keyboard_input.h"
 struct ClientInput {
     std::set<WORD> keys;
@@ -57,6 +58,29 @@ static unsigned buttonOwners[3]{};
 static unsigned clientCount = 0;
 static DWORD consoleAgentPid = 0;
 static HANDLE sasRequest = nullptr;
+// Capture and keyboard callbacks run on the same RFB event-loop thread.
+static struct {
+    rfbClientPtr client = nullptr;
+    ULONGLONG start = 0, nextSample = 0, frames = 0, changedFrames = 0;
+    const char *method = "pending";
+} sasCapture;
+
+static void logSasCapture(const char *phase) {
+    wchar_t threadDesktop[256]{}, inputDesktop[256]{};
+    HDESK input = OpenInputDesktop(0, FALSE, DESKTOP_READOBJECTS);
+    bool hasInput = getDesktopName(input, inputDesktop);
+    DWORD inputError = hasInput ? ERROR_SUCCESS : GetLastError();
+    if (input)
+        CloseDesktop(input);
+    bool hasThread = getDesktopName(GetThreadDesktop(GetCurrentThreadId()), threadDesktop);
+    fprintf(stderr, "sas.capture phase=%s click_tick=%llu elapsed_ms=%llu active_session=%lu "
+                    "thread_desktop=%ls input_desktop=%ls input_error=%lu method=%s available=%d "
+                    "frames=%llu changed_frames=%llu rfb_updates=%d\n",
+            phase, sasCapture.start, GetTickCount64() - sasCapture.start, WTSGetActiveConsoleSessionId(),
+            hasThread ? threadDesktop : L"unknown", hasInput ? inputDesktop : L"unknown", inputError,
+            sasCapture.method, (int)desktopAvailable, sasCapture.frames, sasCapture.changedFrames,
+            rfbStatGetMessageCountSent(sasCapture.client, rfbFramebufferUpdate));
+}
 static int originX, originY;
 static bool inputAllowed(rfbClientPtr cl, const char *kind) {
     const bool active = onActiveDesktop();
@@ -102,8 +126,19 @@ static void keyboard(rfbBool down, rfbKeySym sym, rfbClientPtr cl) {
     WORD vk = virtualKeyForKeysym(sym);
     if (sasRequest && vk == VK_DELETE && (state.keys.count(VK_LCONTROL) || state.keys.count(VK_RCONTROL)) &&
         (state.keys.count(VK_LMENU) || state.keys.count(VK_RMENU))) {
-        if (down)
-            SetEvent(sasRequest);
+        if (down) {
+            sasCapture.client = cl;
+            sasCapture.start = GetTickCount64();
+            sasCapture.nextSample = sasCapture.start + 1000;
+            logSasCapture("before");
+            const BOOL signaled = SetEvent(sasRequest);
+            const DWORD error = signaled ? ERROR_SUCCESS : GetLastError();
+            SYSTEMTIME now;
+            GetLocalTime(&now);
+            fprintf(stderr, "%04u-%02u-%02uT%02u:%02u:%02u.%03u sas.signal result=%s win32=%lu\n",
+                    now.wYear, now.wMonth, now.wDay, now.wHour, now.wMinute, now.wSecond,
+                    now.wMilliseconds, signaled ? "sent" : "failed", error);
+        }
         return;
     }
     if (vk) {
@@ -192,6 +227,11 @@ static void releaseKeys(rfbClientPtr cl) {
     state.buttons = 0;
 }
 static void disconnected(rfbClientPtr cl) {
+    if (sasCapture.client == cl) {
+        logSasCapture("disconnect");
+        sasCapture.client = nullptr;
+    }
+    svncAudioForget(cl);
     svncH264Reset(cl);
     svncCursorReset(cl);
     releaseKeys(cl);
@@ -420,6 +460,7 @@ struct Capture {
     }
     void updatePixels(rfbScreenInfoPtr screen, const char *pixels, size_t pitch) const {
         // Coalesce changed 64x64 tiles into horizontal runs. Never send unchanged pixels.
+        bool frameChanged = false;
         for (int y = 0; y < height; y += 64) {
             int y2 = std::min(y + 64, height), run = -1;
             for (int x = 0; x < width; x += 64) {
@@ -430,6 +471,7 @@ struct Capture {
                         memcmp(screen->frameBuffer + ((size_t)row * width + x) * 4,
                                pixels + (size_t)row * pitch + x * 4, (x2 - x) * 4) != 0;
                 if (changed) {
+                    frameChanged = true;
                     for (int row = y; row < y2; row++)
                         memcpy(screen->frameBuffer + ((size_t)row * width + x) * 4,
                                pixels + (size_t)row * pitch + x * 4, (x2 - x) * 4);
@@ -443,6 +485,9 @@ struct Capture {
             if (run >= 0)
                 rfbMarkRectAsModified(screen, run, y, width, y2);
         }
+        ++sasCapture.frames;
+        if (frameChanged)
+            ++sasCapture.changedFrames;
     }
 };
 static void serverFormat(rfbScreenInfoPtr screen) {
@@ -683,6 +728,7 @@ int wmain(int argc, wchar_t **argv) {
             pollClipboard(s);
         }
         // One owner for LibVNCServer and framebuffer memory; no concurrent writes during encoding.
+        sasCapture.method = !captureReady ? "pending" : (capture.gdi.pixels ? "gdi" : "dxgi");
         const auto method = !captureReady ? CaptureMethod::Unavailable :
                             capture.gdi.pixels ? CaptureMethod::GDI : CaptureMethod::DXGI;
         if (method != captureMethod) {
@@ -690,6 +736,13 @@ int wmain(int argc, wchar_t **argv) {
             // Wake incremental requests even when the first recovered frame is unchanged.
             rfbMarkRectAsModified(s, 0, 0, 1, 1);
         }
+        if (sasCapture.client && now >= sasCapture.nextSample) {
+            logSasCapture("after");
+            sasCapture.nextSample = now + 1000;
+            if (now - sasCapture.start >= 5000)
+                sasCapture.client = nullptr;
+        }
+        svncAudioPoll(s);
         rfbProcessEvents(s, 1000);
     }
     rfbShutdownServer(s, TRUE);

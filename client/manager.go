@@ -38,6 +38,16 @@ func (m *Manager) Favorite(id string, favorite bool) (Library, error) {
 	return m.store.favorite(id, favorite)
 }
 
+func (*Manager) ChooseIdentity(ctx context.Context) (string, error) {
+	paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
+		Parent: mygo.CallerWindow(ctx), Title: "选择 SSH 私钥文件", ShowHiddenFiles: true,
+	})
+	if err != nil || len(paths) == 0 {
+		return "", err
+	}
+	return paths[0], nil
+}
+
 func (m *Manager) OpenServer(id string) error {
 	var server Server
 	_, err := m.store.update(func(lib *Library) error {
@@ -169,6 +179,16 @@ func (v *Viewer) Connect(ctx context.Context, p Profile) (Connection, error) {
 		}
 	}
 	return connection, err
+}
+
+// Remember only the path for the same saved SSH endpoint. Another window may
+// have edited the profile while this connection was authenticating.
+func (v *Viewer) RememberIdentity(ctx context.Context, target Profile, previous string) (*Profile, error) {
+	state, err := v.caller(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return state.store.rememberIdentity(state.server.ID, target, previous)
 }
 
 func (v *Viewer) Disconnect(ctx context.Context) error {
