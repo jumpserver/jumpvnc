@@ -1,3 +1,6 @@
+import { t } from './i18n.js';
+import { localizeBackendMessage } from './backend-messages.js';
+
 // A successful Windows logon can move the desktop to the console and restart
 // the display service. Only the original login request can arm this recovery.
 export function windowsLoginTransition(request, now = Date.now) {
@@ -63,16 +66,18 @@ export function authorizeRecoveredDesktop(rfb, signal, verify, remaining = 12000
         resolve();
       }
     }
-    const cancel = () => finish(signal.reason || new Error('已取消恢复'));
+    const cancel = () => finish(signal.reason || new Error(t('recovery.cancelled')));
     async function checkAccount() {
       try {
         const active = await verify();
         if (settled) return;
         if (active === true) finish();
         else if (active === false) retry = setTimeout(checkAccount, 500);
-        else finish(new Error('服务端未返回 Windows 账号状态。'));
+        else finish(new Error(t('recovery.noAccountState')));
       } catch (error) {
-        finish(new Error('桌面账号确认失败：' + (error?.message || String(error))));
+        finish(new Error(t('recovery.accountCheckFailed', {
+          message: localizeBackendMessage(error?.message || String(error)),
+        })));
       }
     }
     const handlers = {
@@ -81,15 +86,15 @@ export function authorizeRecoveredDesktop(rfb, signal, verify, remaining = 12000
         verifying = true;
         checkAccount();
       },
-      securityfailure: () => finish(new Error('VNC 认证失败，请手动连接。')),
-      credentialsrequired: () => finish(new Error('VNC 要求重新认证，请手动连接。')),
+      securityfailure: () => finish(new Error(t('recovery.vncAuthFailed'))),
+      credentialsrequired: () => finish(new Error(t('recovery.vncReauth'))),
       disconnect() {
         if (socketClosed(rfb.failureReason)) finish(new DisplayTransportClosed());
-        else finish(new Error('无法恢复 VNC 桌面：' + rfb.failureReason));
+        else finish(new Error(t('recovery.restoreFailed', { reason: rfb.failureReason })));
       },
     };
     const timer = setTimeout(() => finish(verifying
-      ? new Error('未能确认目标 Windows 账号已解锁。请检查账号、密码和控制台登录状态后重试。') : new DisplayTransportClosed()), Math.min(12000, remaining));
+      ? new Error(t('recovery.unlockTimeout')) : new DisplayTransportClosed()), Math.min(12000, remaining));
     for (const [event, handler] of Object.entries(handlers)) rfb.addEventListener(event, handler);
     signal.addEventListener('abort', cancel, { once: true });
     if (signal.aborted) cancel();
@@ -122,8 +127,8 @@ export async function recoverWindowsDisplay({ profile, open, attach, close, sign
       throw error;
     }
     if (signal.aborted) throw signal.reason;
-    if (connection.hostKey) throw new Error('服务器身份需要重新确认。请手动连接并核对 SSH 指纹。');
-    if (connection.auth) throw new Error('服务器要求重新认证。请手动连接。');
+    if (connection.hostKey) throw new Error(t('recovery.hostKeyChanged'));
+    if (connection.auth) throw new Error(t('recovery.reauth'));
     const remaining = deadline - now();
     if (remaining <= 0) break;
     try {
@@ -134,5 +139,5 @@ export async function recoverWindowsDisplay({ profile, open, attach, close, sign
       await close();
     }
   }
-  throw new Error('Windows 桌面服务暂时不可用，请稍后重新连接。');
+  throw new Error(t('recovery.serviceUnavailable'));
 }

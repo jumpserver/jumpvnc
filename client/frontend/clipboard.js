@@ -1,3 +1,5 @@
+import { t } from './i18n.js';
+
 const normalize = text => text.replace(/\r\n|\r/g, '\n');
 
 // Serialize native reads/writes so a delayed read cannot echo a remote update.
@@ -20,7 +22,7 @@ export function clipboardSync({ read, write, send, changed = () => {}, report = 
         send(text);
         lastText = text;
         changed(text);
-        report('已同步本机文本到远端剪贴板');
+        report(t('viewer.clipboard.syncedToRemote'));
       });
     },
     receive(value) {
@@ -29,7 +31,7 @@ export function clipboardSync({ read, write, send, changed = () => {}, report = 
         changed(text);
         if (await write(text) && !stopped) {
           lastText = text;
-          report('已同步远端文本到本机剪贴板');
+          report(t('viewer.clipboard.syncedToLocal'));
         }
       });
     },
@@ -40,7 +42,7 @@ export function clipboardSync({ read, write, send, changed = () => {}, report = 
         if (stopped) return;
         send(text);
         lastText = text;
-        report('已发送到远端剪贴板，请在远端应用中粘贴');
+        report(t('viewer.clipboard.sent'));
       });
     },
     stop() { stopped = true; },

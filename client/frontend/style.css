@@ -134,7 +134,7 @@ summary { cursor: pointer; }
 .setting-section h3 { font-size: 12px; font-weight: 550; color: #515d69; margin-bottom: 5px; }
 .setting-row { display: flex; align-items: center; justify-content: space-between; color: #303641; }
 .setting-row select { width: auto; min-width: 110px; padding: 4px 8px; }
-.setting-note { color: #586572; font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
+.setting-note { color: #586572; font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; text-wrap: pretty; }
 #quality-settings { margin-top: 5px; }
 .connection-info { font-size: 13px; font-weight: 550; line-height: 1.5; overflow-wrap: anywhere; user-select: text; }
 #connection-backend { margin: 2px 0 8px; }

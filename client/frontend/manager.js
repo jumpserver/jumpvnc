@@ -1,5 +1,9 @@
 import { selectServers } from './catalog.js';
 import { bindConnectionForm, syncTransport, setProfile, profileFromForm, desktopEndpoint } from './transport.js';
+import { getLocale, initializeI18n, setLocale, t } from './i18n.js';
+import { errorText, localizeBackendMessage } from './backend-messages.js';
+
+initializeI18n();
 
 if (['darwin', 'win32'].includes(window.mygo?.platform)) {
   document.documentElement.classList.add('native-material');
@@ -41,7 +45,6 @@ function element(tag, className, text) {
   return node;
 }
 
-function errorText(error) { return error?.message || String(error); }
 function errorAt(id, message = '') {
   $(id).textContent = message;
   $(id).hidden = !message;
@@ -73,7 +76,10 @@ function navigate(next, id = '') {
 function renderNavigation() {
   $('all-count').textContent = library.servers.length;
   $('favorite-count').textContent = library.servers.filter(s => s.favorite).length;
-  $('workspace-count').textContent = `${library.servers.length} 个连接 · ${library.folders.length} 个分类`;
+  $('workspace-count').textContent = t('manager.workspace.count', {
+    servers: library.servers.length,
+    folders: library.folders.length,
+  });
   for (const button of document.querySelectorAll('[data-view]')) {
     const selected = button.dataset.view === view;
     button.classList.toggle('selected', selected);
@@ -81,7 +87,7 @@ function renderNavigation() {
     else button.removeAttribute('aria-current');
   }
   $('folders').replaceChildren();
-  const uncategorized = { id: '', name: '未分类' };
+  const uncategorized = { id: '', name: t('common.uncategorized') };
   for (const folder of [...library.folders, uncategorized]) {
     const button = element('button', 'nav-item');
     button.type = 'button';
@@ -96,7 +102,7 @@ function renderNavigation() {
   }
 }
 
-function folderName(id) { return library.folders.find(f => f.id === id)?.name || '未分类'; }
+function folderName(id) { return library.folders.find(f => f.id === id)?.name || t('common.uncategorized'); }
 
 function closeMenus(except) {
   for (const menu of document.querySelectorAll('.card-menu[open], #workspace-menu[open]')) {
@@ -111,7 +117,7 @@ function card(server) {
   article.dataset.tone = String([...server.name].reduce((n, c) => n + c.codePointAt(0), 0) % 4);
   const open = element('button', 'server-open');
   open.type = 'button';
-  open.title = `在新窗口中打开 ${server.name}\n${desktopEndpoint(profile)}${profile.jump ? '\n跳板机：' + profile.jump : ''}`;
+  open.title = t('manager.card.open', { name: server.name }) + `\n${desktopEndpoint(profile)}${profile.jump ? '\n' + t('manager.card.jump', { jump: profile.jump }) : ''}`;
   const tile = element('span', 'server-icon');
   tile.append(icon('monitor'));
   const info = element('span', 'server-info');
@@ -121,12 +127,12 @@ function card(server) {
   const folder = element('span', 'folder-tag');
   folder.title = folderName(server.folderId);
   folder.append(icon('folder'), element('span', '', folderName(server.folderId)));
-  const protocol = element('span', 'server-protocol', profile.transport === 'subsystem' ? 'SVNC' : profile.transport === 'vnc' ? 'VNC' : 'VNC · SSH 隧道');
+  const protocol = element('span', 'server-protocol', profile.transport === 'subsystem' ? 'SVNC' : profile.transport === 'vnc' ? 'VNC' : t('manager.card.protocolTunnel'));
   const actions = element('div', 'card-actions');
   const favorite = element('button', 'icon-button favorite');
   favorite.type = 'button';
-  favorite.title = server.favorite ? '取消收藏' : '收藏连接';
-  favorite.setAttribute('aria-label', `${favorite.title}：${server.name}`);
+  favorite.title = server.favorite ? t('manager.card.favoriteRemove') : t('manager.card.favoriteAdd');
+  favorite.setAttribute('aria-label', `${favorite.title}: ${server.name}`);
   favorite.setAttribute('aria-pressed', String(server.favorite));
   favorite.disabled = mutating;
   favorite.append(icon('star'));
@@ -135,22 +141,22 @@ function card(server) {
   });
   const menu = element('details', 'card-menu');
   const summary = element('summary', 'icon-button');
-  summary.title = '更多操作';
-  summary.setAttribute('aria-label', `${server.name}的更多操作`);
+  summary.title = t('manager.card.more');
+  summary.setAttribute('aria-label', t('manager.card.moreFor', { name: server.name }));
   summary.append(icon('more'));
   const items = element('div', 'menu-items');
-  const edit = element('button', '', '编辑连接');
+  const edit = element('button', '', t('manager.card.edit'));
   edit.type = 'button';
   edit.addEventListener('click', () => { menu.open = false; showServer(server); });
-  const exportFile = element('button', '', '导出 .svnc');
+  const exportFile = element('button', '', t('manager.card.export'));
   exportFile.type = 'button';
   exportFile.addEventListener('click', async () => {
     menu.open = false;
     try {
-      if (await call('ExportServer', server.id)) toast('连接已导出');
+      if (await call('ExportServer', server.id)) toast(t('manager.toast.exported'));
     } catch (error) { errorAt('error', errorText(error)); }
   });
-  const remove = element('button', 'delete-action', '删除连接');
+  const remove = element('button', 'delete-action', t('manager.card.delete'));
   remove.type = 'button';
   remove.addEventListener('click', () => {
     menu.open = false;
@@ -159,10 +165,10 @@ function card(server) {
   items.append(edit, exportFile, remove);
   menu.append(summary, items);
   summary.addEventListener('click', () => closeMenus(menu));
-  const connect = element('button', 'connect-button', opening.has(server.id) ? '打开中…' : '连接');
+  const connect = element('button', 'connect-button', opening.has(server.id) ? t('manager.card.opening') : t('manager.card.connect'));
   connect.type = 'button';
   connect.disabled = opening.has(server.id);
-  connect.setAttribute('aria-label', `连接 ${server.name}`);
+  connect.setAttribute('aria-label', t('manager.card.connectTo', { name: server.name }));
   connect.append(icon('arrow'));
   actions.append(favorite, menu, connect);
   footer.append(folder, protocol, actions);
@@ -176,30 +182,32 @@ function card(server) {
 
 function render() {
   renderNavigation();
-  const name = view === 'all' ? '所有连接' : view === 'favorites' ? '我的收藏' : folderName(folderID);
+  const name = view === 'all' ? t('manager.nav.all') : view === 'favorites' ? t('manager.nav.favorites') : folderName(folderID);
   $('breadcrumb-name').textContent = name;
   $('breadcrumb-icon').querySelector('use').setAttribute('href', '#i-' + (view === 'all' ? 'grid' : view === 'favorites' ? 'star' : 'folder'));
   $('page-title').textContent = name;
-  $('page-description').textContent = view === 'all' ? '集中管理你的远程桌面。'
-    : view === 'favorites' ? '常用连接，随手可达。' : '按分类查找和管理你的连接。';
+  $('page-description').textContent = view === 'all' ? t('manager.page.allDescription')
+    : view === 'favorites' ? t('manager.page.favoritesDescription') : t('manager.page.folderDescription');
   $('folder-actions').hidden = view !== 'folder' || !folderID;
   const query = $('search').value;
   const servers = selectServers(library, view, folderID, query, $('sort').value);
   $('servers').replaceChildren(...servers.map(card));
   $('result-count').textContent = servers.length;
-  $('status-count').textContent = query.trim() ? `找到 ${servers.length} 个连接 · 共 ${library.servers.length} 个`
-    : `${servers.length} 个连接${view !== 'all' ? ' · 共 ' + library.servers.length + ' 个' : ''}`;
+  $('status-count').textContent = query.trim()
+    ? t('manager.status.countOf', { shown: servers.length, total: library.servers.length })
+    : t('common.connectionCount', { n: servers.length }) + (view !== 'all'
+      ? ' · ' + t('manager.status.total', { total: library.servers.length }) : '');
   $('empty').hidden = servers.length > 0 || !ready;
   $('empty-add').hidden = !!query.trim() || view === 'favorites';
   if (query.trim()) {
-    $('empty-title').textContent = '没有找到匹配的连接';
-    $('empty-description').textContent = '试试连接名称、主机地址，或其他关键词。';
+    $('empty-title').textContent = t('manager.empty.searchTitle');
+    $('empty-description').textContent = t('manager.empty.searchDescription');
   } else if (view === 'favorites') {
-    $('empty-title').textContent = '还没有收藏的连接';
-    $('empty-description').textContent = '点击连接卡片上的星标，将常用桌面收藏到这里。';
+    $('empty-title').textContent = t('manager.empty.favoritesTitle');
+    $('empty-description').textContent = t('manager.empty.favoritesDescription');
   } else {
-    $('empty-title').textContent = view === 'folder' ? '这个分类还没有连接' : '添加你的第一个连接';
-    $('empty-description').textContent = '保存常用的 VNC 服务器，随时在独立窗口中连接。';
+    $('empty-title').textContent = view === 'folder' ? t('manager.empty.folderTitle') : t('manager.empty.addTitle');
+    $('empty-description').textContent = t('manager.empty.addDescription');
   }
   syncControls();
 }
@@ -226,7 +234,7 @@ async function refresh() {
     errorAt('error');
     accept(next);
   } catch (error) {
-    if (!ready) $('status-count').textContent = '连接配置读取失败';
+    if (!ready) $('status-count').textContent = t('manager.status.loadFailed');
     errorAt('error', errorText(error));
   } finally {
     reading = false;
@@ -260,11 +268,12 @@ function acceptImport(result) {
   if (result.added || result.skipped) {
     $('search').value = '';
     navigate('all');
-    const message = `已导入 ${result.added} 个连接${result.skipped ? `，跳过 ${result.skipped} 个重复连接` : ''}`;
+    const message = t('manager.import.imported', { added: result.added }) +
+      (result.skipped ? t('manager.import.skipped', { skipped: result.skipped }) : '');
     toast(message);
-    $('status-count').textContent = `${library.servers.length} 个连接 · ${message}`;
+    $('status-count').textContent = `${t('common.connectionCount', { n: library.servers.length })} · ${message}`;
   }
-  errorAt('error', result.errors.join('\n'));
+  errorAt('error', result.errors.map(localizeBackendMessage).join('\n'));
 }
 
 async function importConnections(method) {
@@ -311,7 +320,7 @@ async function openServer(server) {
 }
 
 function fillFolders(selected) {
-  const options = [{ id: '', name: '未分类' }, ...library.folders].map(folder => {
+  const options = [{ id: '', name: t('common.uncategorized') }, ...library.folders].map(folder => {
     const option = element('option', '', folder.name);
     option.value = folder.id;
     return option;
@@ -327,11 +336,14 @@ function syncStoredPassword() {
   const current = profileFromForm(serverForm);
   const matches = saved && keys.every(key =>
     String(current[key] ?? '').trim() === String(saved[key] ?? ''));
-  serverForm.elements.vncPassword.placeholder = matches && saved.storedPassword ? '已保存，留空保留原密码' : '可选，连接时填写';
-  serverForm.elements.sshPassword.placeholder = matches && saved.storedSSHPassword ? '已保存，留空保留原密码' : '可选，也可使用本机身份';
+  serverForm.elements.vncPassword.placeholder = matches && saved.storedPassword
+    ? t('manager.password.saved') : t('manager.dialog.vncPasswordPlaceholder');
+  serverForm.elements.sshPassword.placeholder = matches && saved.storedSSHPassword
+    ? t('manager.password.saved') : t('manager.dialog.sshPasswordPlaceholder');
   const windowsPassword = serverForm.elements.windowsPassword;
   windowsPassword.placeholder = matches && current.windowsAccount === saved.windowsAccount && current.storedWindowsPassword && saved.storedWindowsPassword
-    ? '已保存，留空保留原密码' : windowsPassword.disabled ? '连接时输入' : '输入要保存的密码';
+    ? t('manager.password.saved')
+    : windowsPassword.disabled ? t('manager.dialog.windowsPasswordPlaceholder') : t('manager.password.enter');
 }
 
 function showServer(server) {
@@ -346,7 +358,7 @@ function showServer(server) {
   serverForm.elements.storedSSHPassword.checked = true;
   serverForm.elements.name.value = server?.name || '';
   fillFolders(server ? server.folderId : view === 'folder' ? folderID : '');
-  $('server-dialog-title').textContent = server ? '编辑连接' : '添加连接';
+  $('server-dialog-title').textContent = server ? t('manager.dialog.editTitle') : t('manager.dialog.addTitle');
   syncStoredPassword();
   $('server-dialog').showModal();
   serverForm.elements.name.focus();
@@ -357,8 +369,8 @@ function showFolder(folder) {
   editingFolder = folder;
   folderForm.reset();
   errorAt('folder-error');
-  $('folder-dialog-title').textContent = folder ? '重命名分类' : '新建分类';
-  $('save-folder').textContent = folder ? '保存名称' : '创建分类';
+  $('folder-dialog-title').textContent = folder ? t('manager.dialog.renameFolderTitle') : t('manager.dialog.newFolderTitle');
+  $('save-folder').textContent = folder ? t('manager.dialog.saveFolderName') : t('manager.dialog.createFolder');
   folderForm.elements.name.value = folder?.name || '';
   $('folder-dialog').showModal();
   folderForm.elements.name.focus();
@@ -366,12 +378,12 @@ function showFolder(folder) {
 
 function confirmDelete(kind, id, name) {
   if (mutating) return;
-  deletion = { kind, id };
+  deletion = { kind, id, name };
   errorAt('confirm-error');
-  $('confirm-title').textContent = kind === 'server' ? '删除连接？' : '删除分类？';
+  $('confirm-title').textContent = kind === 'server' ? t('manager.confirm.deleteConnectionTitle') : t('manager.confirm.deleteFolderTitle');
   $('confirm-description').textContent = kind === 'server'
-    ? `将删除“${name}”的本地连接配置，已打开的桌面窗口可继续使用。`
-    : `将删除“${name}”，其中的连接会移到“未分类”。`;
+    ? t('manager.confirm.deleteConnection', { name })
+    : t('manager.confirm.deleteFolder', { name });
   $('confirm-dialog').showModal();
   $('confirm-dialog').querySelector('.dialog-close').focus();
 }
@@ -384,7 +396,7 @@ serverForm.addEventListener('submit', async event => {
   const server = { id: editingServer?.id || '', name, folderId, profile, favorite: editingServer?.favorite || false };
   if (await mutate(() => call('SaveServer', server), 'server-error')) {
     $('server-dialog').close();
-    toast(editingServer ? '连接已更新' : '连接已添加');
+    toast(editingServer ? t('manager.toast.updated') : t('manager.toast.added'));
   }
 });
 serverForm.addEventListener('input', syncStoredPassword);
@@ -398,7 +410,7 @@ folderForm.addEventListener('submit', async event => {
   event.preventDefault();
   if (await mutate(() => call('SaveFolder', { id: editingFolder?.id || '', name: folderForm.elements.name.value }), 'folder-error')) {
     $('folder-dialog').close();
-    toast(editingFolder ? '分类已重命名' : '分类已创建');
+    toast(editingFolder ? t('manager.toast.folderRenamed') : t('manager.toast.folderAdded'));
   }
 });
 
@@ -408,7 +420,7 @@ $('confirm-form').addEventListener('submit', async event => {
   if (!target) return;
   if (await mutate(() => call(target.kind === 'server' ? 'DeleteServer' : 'DeleteFolder', target.id), 'confirm-error')) {
     $('confirm-dialog').close();
-    toast(target.kind === 'server' ? '连接已删除' : '分类已删除，连接已移到未分类');
+    toast(target.kind === 'server' ? t('manager.toast.connectionDeleted') : t('manager.toast.folderDeleted'));
   }
 });
 
@@ -443,7 +455,7 @@ $('sort').addEventListener('change', () => { render(); savePreference('sort', $(
 function setLayout(list) {
   $('servers').classList.toggle('list-view', list);
   $('layout').setAttribute('aria-pressed', String(list));
-  $('layout').title = list ? '切换为卡片视图' : '切换为列表视图';
+  $('layout').title = list ? t('manager.toolbar.cardView') : t('manager.toolbar.listView');
   $('layout').setAttribute('aria-label', $('layout').title);
   $('layout').querySelector('use').setAttribute('href', '#i-' + (list ? 'grid' : 'list'));
 }
@@ -457,7 +469,7 @@ function setSidebarCollapsed(collapsed) {
   $('connection-sidebar').inert = collapsed;
   $('connection-sidebar').setAttribute('aria-hidden', String(collapsed));
   $('sidebar-toggle').setAttribute('aria-expanded', String(!collapsed));
-  const label = collapsed ? '展开侧栏' : '收起侧栏';
+  const label = collapsed ? t('manager.sidebar.expand') : t('manager.sidebar.collapse');
   $('sidebar-toggle').title = label;
   $('sidebar-toggle').setAttribute('aria-label', label);
 }
@@ -490,7 +502,31 @@ try {
   setLayout(localStorage.getItem('sshvnc.manager.layout') === 'list');
   setSidebarCollapsed(localStorage.getItem('sshvnc.manager.sidebarCollapsed') === 'true');
 } catch { /* Defaults work without localStorage. */ }
+$('language').value = getLocale();
+$('language').addEventListener('change', event => setLocale(event.target.value));
+window.addEventListener('jumpvnc:localechange', () => {
+  if (!ready) $('status-count').textContent = t('manager.status.reading');
+  render();
+  setLayout($('servers').classList.contains('list-view'));
+  setSidebarCollapsed(document.body.classList.contains('sidebar-collapsed'));
+  if ($('server-dialog').open) {
+    $('server-dialog-title').textContent = editingServer ? t('manager.dialog.editTitle') : t('manager.dialog.addTitle');
+    syncStoredPassword();
+  }
+  if ($('folder-dialog').open) {
+    $('folder-dialog-title').textContent = editingFolder ? t('manager.dialog.renameFolderTitle') : t('manager.dialog.newFolderTitle');
+    $('save-folder').textContent = editingFolder ? t('manager.dialog.saveFolderName') : t('manager.dialog.createFolder');
+  }
+  if ($('confirm-dialog').open) {
+    $('confirm-title').textContent = deletion?.kind === 'server'
+      ? t('manager.confirm.deleteConnectionTitle') : t('manager.confirm.deleteFolderTitle');
+    $('confirm-description').textContent = deletion?.kind === 'server'
+      ? t('manager.confirm.deleteConnection', { name: deletion.name })
+      : t('manager.confirm.deleteFolder', { name: deletion.name });
+  }
+});
 if (window.mygo?.platform !== 'darwin') document.querySelector('.search kbd').textContent = 'Ctrl K';
+if (!ready) $('status-count').textContent = t('manager.status.reading');
 syncControls();
 refresh();
 window.addEventListener('focus', () => { if (ready && !mutating) refresh(); });

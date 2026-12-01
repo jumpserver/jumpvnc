@@ -6,6 +6,8 @@ JumpVNC 是 JumpServer 团队开发的远程桌面工具：VNC 提供桌面操�
 
 提供 macOS、Windows、Linux 客户端，以及 Windows、Linux 服务端。JumpVNC 是产品名，SVNC 是接入协议名，可独立使用，无需部署 JumpServer。
 
+Viewer 界面支持简体中文和 English，首次启动跟随系统语言；可在连接管理页左下角的本地工作空间菜单中切换，之后打开的桌面窗口沿用该选择。
+
 **连接管理**
 
 ![JumpVNC Viewer 连接管理](docs/images/connection-manager.png)

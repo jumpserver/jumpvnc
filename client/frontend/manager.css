@@ -78,6 +78,8 @@ input::placeholder { color: #9aa29e; }
 .workspace-popover { position: absolute; z-index: 6; bottom: calc(100% + 6px); left: 0; right: 0; padding: 5px; background: #fbfbfcf5; border: 1px solid #00000012; border-radius: 9px; box-shadow: 0 6px 24px #172c391c; backdrop-filter: blur(20px); }
 .workspace-info { padding: 9px 8px 12px; margin-bottom: 4px; border-bottom: 1px solid #0000000b; }
 .workspace-info > span { display: block; font-size: 10px; color: #8a928d; margin-top: 5px; }
+.workspace-language { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 7px 8px; color: #6f7873; font-size: 11px; }
+.workspace-language select { width: auto; min-width: 96px; padding: 4px 7px; border: 1px solid #00000012; border-radius: 5px; background: #fff; color: #41464c; font-size: 11px; }
 .workspace-popover button { width: 100%; justify-content: start; padding: 7px 8px; border: 0; background: transparent; font-size: 11px; }
 .workspace-popover button:hover:enabled { background: #00000007; }
 .workspace-popover .icon { width: 14px; height: 14px; color: #7a8780; }
@@ -119,7 +121,7 @@ h1 { font-size: 24px; font-weight: 650; letter-spacing: -.5px; overflow-wrap: an
 .server-info { min-width: 0; flex: 1; }
 .server-info strong { display: block; font-size: 14px; font-weight: 600; color: #37423e; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.6; }
 .server-info > span { display: block; font-size: 11px; color: #929b97; margin-top: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.server-footer { display: flex; align-items: center; gap: 7px; padding: 0 16px 13px 21px; }
+.server-footer { display: flex; align-items: center; gap: 5px; padding: 0 16px 13px 21px; }
 .folder-tag { display: flex; align-items: center; gap: 5px; color: #a0a7a3; font-size: 10px; min-width: 0; }
 .folder-tag .icon { width: 12px; height: 12px; }
 .folder-tag span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -130,7 +132,7 @@ h1 { font-size: 24px; font-weight: 650; letter-spacing: -.5px; overflow-wrap: an
 .favorite { color: #bac3bd; }
 .favorite[aria-pressed="true"] { color: #cfab5b; }
 .favorite[aria-pressed="true"] .icon { fill: #edcf873d; }
-.connect-button { border: 0; background: #ecf6f1; color: #298e6f; font-size: 10px; font-weight: 550; padding: 5px 9px; border-radius: 5px; margin-left: 3px; }
+.connect-button { border: 0; background: #ecf6f1; color: #298e6f; font-size: 10px; font-weight: 550; padding: 5px 8px; border-radius: 5px; margin-left: 3px; }
 .connect-button:hover:enabled { background: #dff0e7; }
 .connect-button .icon { width: 12px; height: 12px; }
 .card-menu { position: relative; }

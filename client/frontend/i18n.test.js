@@ -1,0 +1,91 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { catalogs, getLocale, interpolate, normalizeLocale, resolveLocale, setLocale, t } from './i18n.js';
+import { localizeBackendMessage } from './backend-messages.js';
+
+const frontend = fileURLToPath(new URL('.', import.meta.url));
+const localizedFiles = [
+  'index.html',
+  'viewer.html',
+  'app.js',
+  'manager.js',
+  'auth.js',
+  'catalog.js',
+  'clipboard.js',
+  'file-location.js',
+  'sound-controls.js',
+  'transport.js',
+  'ultravnc.js',
+  'windows-recovery.js',
+];
+
+test('both catalogs expose the same complete keys', () => {
+  const zh = Object.keys(catalogs['zh-CN']).sort();
+  const en = Object.keys(catalogs.en).sort();
+  assert.deepEqual(en, zh);
+  for (const locale of ['zh-CN', 'en']) {
+    for (const [key, value] of Object.entries(catalogs[locale])) {
+      assert.equal(typeof value, 'string', key);
+      assert.ok(value.trim(), key);
+    }
+  }
+});
+
+test('source files only reference keys that exist in both catalogs', () => {
+  const used = new Set();
+  for (const file of localizedFiles) {
+    const source = readFileSync(frontend + file, 'utf8');
+    for (const match of source.matchAll(/\bt\('([^']+)'/g)) used.add(match[1]);
+    for (const match of source.matchAll(/data-i18n(?:-[a-z-]+)?="([^"]+)"/g)) used.add(match[1]);
+  }
+  const missing = [...used].filter(key => !(key in catalogs['zh-CN']) || !(key in catalogs.en)).sort();
+  assert.deepEqual(missing, []);
+});
+
+test('interpolation supports values and simple English plurals', () => {
+  assert.equal(interpolate('{n} 个连接', { n: 3 }), '3 个连接');
+  assert.equal(interpolate('{n:# connection|# connections}', { n: 1 }), '1 connection');
+  assert.equal(interpolate('{n:# connection|# connections}', { n: 2 }), '2 connections');
+  assert.equal(interpolate('{shown} of {total:# connection|# connections}', { shown: 2, total: 1 }), '2 of 1 connection');
+});
+
+test('locale resolution prefers stored locale then browser languages', () => {
+  assert.equal(normalizeLocale('zh'), 'zh-CN');
+  assert.equal(normalizeLocale('zh-TW'), 'zh-CN');
+  assert.equal(normalizeLocale('en-GB'), 'en');
+  assert.equal(normalizeLocale('fr-FR'), '');
+  assert.equal(resolveLocale(['fr-FR', 'en-US']), 'en');
+  assert.equal(resolveLocale(['zh-Hant']), 'zh-CN');
+  assert.equal(resolveLocale([]), 'zh-CN');
+});
+
+test('switching locale changes t() and restores the default', () => {
+  assert.equal(getLocale(), 'zh-CN');
+  assert.equal(t('common.connect'), '连接');
+  setLocale('en', { persist: false });
+  assert.equal(getLocale(), 'en');
+  assert.equal(t('common.connect'), 'Connect');
+  assert.equal(t('manager.workspace.count', { servers: 1, folders: 2 }), '1 connection · 2 categories');
+  setLocale('zh-CN', { persist: false });
+});
+
+test('backend messages translate exact sources and wrapped errors', () => {
+  setLocale('en', { persist: false });
+  assert.equal(localizeBackendMessage('已有连接，请先断开'), 'A connection already exists. Disconnect first.');
+  assert.equal(localizeBackendMessage('连接已被删除，请刷新'), 'This connection was deleted. Refresh and try again.');
+  assert.equal(localizeBackendMessage('连接 Agent: dial tcp 127.0.0.1:5922: connection refused'),
+    'Connect to Agent: dial tcp 127.0.0.1:5922: connection refused');
+  assert.equal(localizeBackendMessage('第 2 个连接: .svnc 文件应包含 1–1000 个连接'),
+    'Connection 2: The .svnc file must contain 1–1000 connections.');
+  assert.equal(localizeBackendMessage('第 2 个连接: 无效的 .svnc 配置: json: cannot unmarshal string'),
+    'Connection 2: Invalid .svnc configuration: json: cannot unmarshal string');
+  assert.equal(localizeBackendMessage('连接跳板机 bastion: 读取私钥: open id: no such file'),
+    'Connect to jump host bastion: Read private key: open id: no such file');
+  assert.equal(localizeBackendMessage('已上传 1 项，a.txt: 远程目录已有同名文件'),
+    'Uploaded 1 item, a.txt: A file with the same name already exists in the remote folder.');
+  assert.equal(localizeBackendMessage('unknown backend message'), 'unknown backend message');
+  setLocale('zh-CN', { persist: false });
+  assert.equal(localizeBackendMessage('已有连接，请先断开'), '已有连接，请先断开');
+});

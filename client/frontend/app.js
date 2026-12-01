@@ -14,7 +14,10 @@ import { videoRFB } from './video-rfb.js';
 import { fileLocationPath, fileLocationNote } from './file-location.js';
 import { clipboardSync } from './clipboard.js';
 import { displayProfile, windowsLoginTransition, waitForSignal, recoverWindowsDisplay, authorizeRecoveredDesktop } from './windows-recovery.js';
+import { initializeI18n, t } from './i18n.js';
+import { errorText as errorMessage } from './backend-messages.js';
 
+initializeI18n();
 installH264AccessUnits(H264Parser);
 const MeasuredRFB = measureRFB(nativeRFB(videoRFB(audioRFB(RFB), encodings, supportsWebCodecsH264Decode)));
 
@@ -57,7 +60,7 @@ let clipboardTimer;
 function clipboardStatus(message, failed = false) {
   $('clipboard-status').textContent = message;
   $('clipboard-status').dataset.error = String(failed);
-  $('clipboard-toggle').title = '文本剪贴板自动同步 · ' + message;
+  $('clipboard-toggle').title = t('viewer.clipboard.tooltip', { message });
 }
 
 function clipboardError(error) { clipboardStatus(errorMessage(error), true); }
@@ -85,7 +88,7 @@ function startClipboard(rfb, id) {
     try { await sync.sync(); } catch (error) { if (clipboard === sync) clipboardError(error); }
     if (clipboard === sync) clipboardTimer = setTimeout(tick, 250);
   }
-  clipboardStatus('自动同步已开启');
+  clipboardStatus(t('viewer.clipboard.autoSync'));
   tick();
 }
 
@@ -103,11 +106,12 @@ function selectQuality() {
   const profile = qualityProfiles[name];
   if (client) applyQuality(client, name);
   $('quality-settings').textContent = profile.video
-    ? (supportsWebCodecsH264Decode ? '适合动态画面和连续滚动，不支持视频编码时自动使用兼容编码。'
-      : '当前窗口不支持视频解码，已使用兼容编码。')
-    : '适合文字办公，保留小字和细线的清晰度。';
-  $('header-quality').textContent = profile.label;
-  $('header-quality').title = `画质请求：${profile.label}`;
+    ? (supportsWebCodecsH264Decode ? t('viewer.settings.qualityVideoNote')
+      : t('viewer.settings.qualityVideoFallback'))
+    : t('viewer.settings.qualitySharpNote');
+  const label = t(name === 'sharp' ? 'viewer.settings.qualitySharp' : 'viewer.settings.qualityVideo');
+  $('header-quality').textContent = label;
+  $('header-quality').title = t('viewer.settings.qualityRequest', { quality: label });
   try { localStorage.setItem('sshvnc.quality', name); } catch { /* Optional preference storage. */ }
 }
 
@@ -124,7 +128,7 @@ function resetPerformance() {
 function updateLatency(millis) {
   signalButton.dataset.level = millis === null ? '0' : millis <= 30 ? '4' : millis <= 80 ? '3' : millis <= 150 ? '2' : '1';
   const rtt = millis === null ? '—' : millis.toFixed(1) + ' ms';
-  signalButton.title = `Session diagnostics · SSH RTT ${rtt}`;
+  signalButton.title = `${t('viewer.diagnostics.title')} · SSH RTT ${rtt}`;
   $('diag-rtt').textContent = rtt;
   diagnostics.style.setProperty('--signal-color', getComputedStyle(signalButton).color);
 }
@@ -133,7 +137,11 @@ function startPerformance(rfb, id, transport) {
   stopPerformance?.();
   const network = new NetworkWindow();
   const overlay = $('connection-overlay');
-  $('diag-transport').textContent = { subsystem: 'SVNC · SSH over TCP', forward: 'VNC · SSH tunnel', vnc: 'VNC · TCP' }[transport];
+  $('diag-transport').textContent = {
+    subsystem: 'SVNC · SSH over TCP',
+    forward: t('manager.card.protocolTunnel'),
+    vnc: 'VNC · TCP',
+  }[transport];
   let stopped = false;
   let timer;
   stopPerformance = () => { stopped = true; clearTimeout(timer); };
@@ -145,18 +153,19 @@ function startPerformance(rfb, id, transport) {
     if (sample) {
       $('diag-encoding').textContent = sample.encodings.length
         ? sample.encodings.map(([name, count]) => `${name} · ${count} rect${count === 1 ? '' : 's'}`).join(' · ')
-        : sample.lastEncoding ? sample.lastEncoding + ' · idle' : '—';
+        : sample.lastEncoding ? sample.lastEncoding + ' · ' + t('viewer.diagnostics.idle') : '—';
       $('diag-decode').textContent = millis(sample.decodeMillis);
       $('diag-capture').textContent = sample.captureMethod;
       $('diag-encoder').textContent = sample.encoderMode;
       $('diag-paint').textContent = millis(sample.paintMillis);
       $('diag-wait').textContent = millis(sample.waitMillis);
-      $('diag-queue').textContent = `${sample.queue} · peak ${sample.peakQueue}`;
+      $('diag-queue').textContent = t('viewer.diagnostics.queue', { queue: sample.queue, peak: sample.peakQueue });
       $('diag-backlog').textContent = formatSize(sample.receiveBacklog);
       $('header-resolution').textContent = sample.width + ' × ' + sample.height;
-      $('diag-cursor').textContent = !sample.cursorShapeUpdates ? 'Not reported'
+      $('diag-cursor').textContent = !sample.cursorShapeUpdates ? t('viewer.diagnostics.notReported')
         : sample.cursorWidth && sample.cursorHeight
-          ? `Local · ${sample.cursorWidth} × ${sample.cursorHeight}` : 'Hidden';
+          ? t('viewer.diagnostics.localCursor', { width: sample.cursorWidth, height: sample.cursorHeight })
+          : t('viewer.diagnostics.hidden');
     }
     let duration = '—';
     let receiveMbps = null;
@@ -186,7 +195,7 @@ function startPerformance(rfb, id, transport) {
         $('overlay-duration').textContent = duration;
         const updates = sample ? sample.updatesPerSecond.toFixed(1) : '—';
         $('overlay-updates').textContent = updates;
-        $('diag-updates').textContent = sample ? updates + ' updates/s' : '—';
+        $('diag-updates').textContent = sample ? updates + ' ' + t('viewer.overlay.updates') : '—';
         $('overlay-receive').textContent = value;
         $('overlay-rate-unit').textContent = unit ? unit + ' ' : '';
         $('overlay-rtt').textContent = rtt;
@@ -213,13 +222,9 @@ function showConnectionError(message) {
   $('state-error').hidden = !message;
 }
 
-function errorMessage(error) {
-  return error?.message || String(error);
-}
-
 function syncControls() {
   $('connect').disabled = !profileReady || savingConnection || connecting || connected || disconnecting || !!recovery;
-  $('connect').textContent = connecting ? '连接中…' : '连接';
+  $('connect').textContent = connecting ? t('common.connecting') : t('common.connect');
   $('state-actions').hidden = !profileReady || savingConnection || connecting || connected || disconnecting || !!recovery;
   $('cancel-recovery').hidden = !recovery;
   $('cancel-recovery').disabled = !!recovery?.signal.aborted;
@@ -234,7 +239,8 @@ function syncControls() {
   $('send-secure-attention').disabled = !connected;
   $('settings-offline').hidden = connected || connecting || !!recovery;
   $('transfer-dot').hidden = !transferring;
-  $('drop-label').textContent = connected && !filesAvailable ? '文件传输不可用' : transferring ? '正在传输文件' : '将文件拖到这里上传';
+  $('drop-label').textContent = connected && !filesAvailable ? t('viewer.files.unavailable')
+    : transferring ? t('viewer.files.transferring') : t('viewer.files.dropHere');
 }
 
 function listMessage(message) {
@@ -252,7 +258,7 @@ function showFilesOffline() {
   $('breadcrumbs').textContent = '/';
   fileLocation = undefined;
   $('file-location').hidden = true;
-  listMessage('连接后显示远程文件');
+  listMessage(t('viewer.files.offline'));
   $('transfer-area').hidden = true;
   syncControls();
 }
@@ -311,7 +317,7 @@ async function connect({ reloadSaved = false } = {}) {
   let profile;
   try {
     if (reloadSaved) {
-      status('正在读取连接', 'connecting');
+      status(t('viewer.status.readingConnection'), 'connecting');
       const server = await call('Defaults');
       if (revision !== connectionRevision || !connecting) return;
       applySavedServer(server);
@@ -320,7 +326,7 @@ async function connect({ reloadSaved = false } = {}) {
     if (!form.checkValidity()) {
       connecting = false;
       syncControls();
-      status('需要补充连接信息');
+      status(t('viewer.status.needsInfo'));
       if (!$('connection-dialog').open) showConnectionForm();
       form.reportValidity();
       return;
@@ -333,11 +339,11 @@ async function connect({ reloadSaved = false } = {}) {
     $('state-endpoint').textContent = desktopEndpoint(profile);
     showPanel(null);
     $('connection-name').textContent = serverName || profile.jump || profile.host;
-    status(profile.transport === 'subsystem' ? '正在连接 SVNC' : '正在连接 VNC', 'connecting');
+    status(profile.transport === 'subsystem' ? t('viewer.status.connectingSvnc') : t('viewer.status.connectingVnc'), 'connecting');
     const missing = missingCredentials(profile);
     if (missing.length) {
       const message = missing.includes('vncPassword') && savedProfile.storedPassword && rejectedVNCRevision === (savedProfile.passwordRef || '')
-        ? '上次 VNC 认证失败，请重新输入 VNC 密码。' : '';
+        ? t('viewer.status.previousAuthFailed') : '';
       if (!await promptCredentials(profile, missing, message, saveProfile)) { await disconnect(); return; }
       updateCredentialFields(profile);
     }
@@ -353,7 +359,7 @@ async function connect({ reloadSaved = false } = {}) {
       }
       if (!connection.hostKey) break;
       const identity = connection.hostKey;
-      if (confirmedHosts.has(identity.host)) throw new Error('服务器身份发生变化，请重新连接并核对指纹');
+      if (confirmedHosts.has(identity.host)) throw new Error(t('viewer.status.hostChanged'));
       $('host-key-host').textContent = identity.host;
       $('host-key-fingerprint').textContent = `${identity.algorithm} · ${identity.fingerprint}`;
       const dialog = $('host-key-dialog');
@@ -385,7 +391,7 @@ function attachDesktop(profile, connection, resume) {
   const signal = resume?.signal;
   const account = resume?.account || connection.managedAccount || (profile.transport === 'subsystem' && profile.windowsAccount);
   screen.hidden = !!account;
-  status(resume ? '正在恢复 Windows 桌面' : '正在连接桌面', 'connecting');
+  status(resume ? t('viewer.status.restoringWindows') : t('viewer.status.connectingDesktop'), 'connecting');
   const rfb = new MeasuredRFB(screen, connection.url, {
     shared: true,
     credentials: connection.password ? { username: profile.vncUsername, password: connection.password } : {},
@@ -403,7 +409,7 @@ function attachDesktop(profile, connection, resume) {
     $('diag-endpoint').textContent = `${host.includes(':') && !host.startsWith('[') ? '[' + host + ']' : host}:${port}`;
     $('desktop-host').title = `${profile.jump ? profile.jump + ' · ' : ''}${endpoint}${desktopName ? ' · ' + desktopName : ''}`;
     $('connection-endpoint').textContent = `${profile.jump ? profile.jump + ' → ' : ''}${endpoint}`;
-    $('connection-backend').textContent = desktopName || '等待服务端桌面名称';
+    $('connection-backend').textContent = desktopName || t('viewer.status.awaitingDesktopName');
   };
   rfb.addEventListener('desktopname', ({ detail }) => {
     desktopName = detail.name;
@@ -433,10 +439,10 @@ function attachDesktop(profile, connection, resume) {
     $('connection-view').hidden = true;
     form.elements.vncPassword.value = '';
     form.elements.sshPassword.value = '';
-    status('已连接', 'connected');
+    status(t('viewer.status.connected'), 'connected');
     rfb.focus();
     syncControls();
-    listMessage(filesAvailable ? '打开文件管理后显示远程文件' : '文件传输不可用，桌面仍可正常使用');
+    listMessage(filesAvailable ? t('viewer.files.offlineAfterConnect') : t('viewer.files.unavailableDesktop'));
     const previous = savedProfile;
     if (profile.identity && profile.identity !== previous.identity) {
       const { host, port, user, transport, jump, identity, knownHosts, hostKeyAlias, vncHost, vncPort, vncUsername } = profile;
@@ -445,7 +451,7 @@ function attachDesktop(profile, connection, resume) {
         .then(updated => {
           if (updated && savedProfile === previous && current()) applySavedServer({ name: serverName, profile: updated });
         })
-        .catch(err => window.alert('连接成功，但私钥路径保存失败：' + errorMessage(err)));
+        .catch(err => window.alert(t('viewer.status.identitySaveFailed', { message: errorMessage(err) })));
     }
     startPerformance(rfb, connection.id, profile.transport);
     startClipboard(rfb, connection.id);
@@ -457,12 +463,12 @@ function attachDesktop(profile, connection, resume) {
     if (savedProfile.storedPassword) rejectedVNCRevision = savedProfile.passwordRef || '';
     form.elements.vncPassword.value = '';
     form.elements.storedPassword.checked = false;
-    if (!resume || connected) disconnect('VNC 认证失败，请重新填写密码');
+    if (!resume || connected) disconnect(t('viewer.status.vncAuthFailed'));
   });
   rfb.addEventListener('credentialsrequired', async ({ detail }) => {
     if (!current() || (resume && !connected)) return;
     const fields = detail.types.map(type => ({ username: 'vncUsername', password: 'vncPassword' })[type]).filter(Boolean);
-    if (!fields.length) { await disconnect('服务器要求的认证方式暂不支持'); return; }
+    if (!fields.length) { await disconnect(t('viewer.status.unsupportedAuth')); return; }
     const accepted = await promptCredentials(profile, fields, '', saveProfile);
     if (client !== rfb) return;
     if (!accepted) { await disconnect(); return; }
@@ -478,18 +484,18 @@ function attachDesktop(profile, connection, resume) {
       restore();
       return;
     }
-    disconnect(rfb.failureReason || (connected && event.detail.clean ? '远程桌面已关闭' : '无法继续连接远程桌面，请重试'));
+    disconnect(rfb.failureReason || (connected && event.detail.clean ? t('viewer.status.desktopClosed') : t('viewer.status.retry')));
   });
   if (resume) {
     return authorizeRecoveredDesktop(rfb, signal, () => {
-      status('正在确认 Windows 桌面账号 ' + account, 'connecting');
+      status(t('viewer.status.confirmingAccount', { account }), 'connecting');
       return call('WindowsDesktopActive', connection.id, resume.account);
     }, resume.remaining).then(showDesktop);
   }
   rfb.addEventListener('connect', async () => {
     if (!current()) return;
     if (!account) return showDesktop();
-    status('正在确认 Windows 桌面账号 ' + account, 'connecting');
+    status(t('viewer.status.confirmingAccount', { account }), 'connecting');
     try {
       transition = windowsLoginTransition(call('WindowsLogin', connection.id));
       const outcome = await transition.result;
@@ -498,9 +504,9 @@ function attachDesktop(profile, connection, resume) {
       // A submission is only an acknowledgement from LogonUI. Older servers
       // answer account checks on a fresh display channel after a submission.
       if (outcome === 'submitted' || outcome === 'unconfirmed') return restore();
-      throw new Error('服务端未确认 Windows 登录结果');
+      throw new Error(t('viewer.status.windowsUnconfirmed'));
     } catch (err) {
-      if (current()) await disconnect('无法打开 ' + account + ' 的桌面。' + errorMessage(err));
+      if (current()) await disconnect(t('viewer.status.windowsOpenFailed', { account, message: errorMessage(err) }));
     }
   }, { once: true });
 }
@@ -529,9 +535,9 @@ function resetDesktop(message = '') {
   $('vnc-screen').replaceChildren();
   $('connection-view').hidden = false;
   $('desktop-host').title = '';
-  $('connection-endpoint').textContent = '尚未连接';
+  $('connection-endpoint').textContent = t('viewer.settings.notConnected');
   $('connection-backend').textContent = '';
-  status('未连接');
+  status(t('viewer.status.notConnected'));
   showFilesOffline();
   showConnectionError(message);
 }
@@ -539,7 +545,7 @@ function resetDesktop(message = '') {
 async function disconnect(message = '') {
   if (recovery) {
     recovery.abort();
-    status('正在取消恢复');
+    status(t('viewer.status.cancellingRecovery'));
     syncControls();
     return;
   }
@@ -562,10 +568,10 @@ async function restoreAfterWindowsLogin(transition, account, profile) {
   const signal = controller.signal;
   connectionRevision++;
   resetDesktop();
-  status('正在等待 Windows 切换桌面', 'connecting');
+  status(t('viewer.status.waitingWindowsSwitch'), 'connecting');
   try {
     const outcome = await waitForSignal(transition.result, signal);
-    if (outcome !== 'submitted' && outcome !== 'unconfirmed') throw new Error('远程桌面已关闭');
+    if (outcome !== 'submitted' && outcome !== 'unconfirmed') throw new Error(t('viewer.status.desktopClosed'));
     await call('Disconnect');
     await recoverWindowsDisplay({
       profile, signal,
@@ -573,7 +579,7 @@ async function restoreAfterWindowsLogin(transition, account, profile) {
       attach: (connection, remaining) => attachDesktop(profile, connection, { account, signal, remaining }),
       close: async () => {
         resetDesktop();
-        status('正在等待 Windows 桌面服务', 'connecting');
+        status(t('viewer.status.waitingWindowsService'), 'connecting');
         await call('Disconnect');
       },
     });
@@ -599,7 +605,7 @@ function join(directory, name) {
 
 function updateFileLocation() {
   $('file-location').hidden = !filesAvailable;
-  $('file-location-path').textContent = fileLocationPath(fileLocation, directory) || '由服务端指定';
+  $('file-location-path').textContent = fileLocationPath(fileLocation, directory) || t('viewer.files.serverPath');
   $('file-location-note').textContent = fileLocationNote(fileLocation);
 }
 
@@ -608,7 +614,7 @@ function renderBreadcrumbs() {
   crumbs.replaceChildren();
   let prefix = '';
   const names = directory.split('/').filter(Boolean);
-  for (const [index, name] of [fileLocation?.home ? 'HOME' : '文件目录', ...names].entries()) {
+  for (const [index, name] of [fileLocation?.home ? t('viewer.files.home') : t('viewer.files.folderLabel'), ...names].entries()) {
     if (index > 0) {
       prefix += '/' + name;
       crumbs.append(' / ');
@@ -628,7 +634,7 @@ function renderBreadcrumbs() {
 function renderFiles() {
   list.replaceChildren();
   if (!entries.length) {
-    listMessage('此目录为空');
+    listMessage(t('viewer.files.empty'));
     return;
   }
   for (const entry of entries) {
@@ -672,7 +678,7 @@ async function readDirectory(target) {
   const request = ++listRequest;
   selection = undefined;
   syncControls();
-  listMessage('正在读取目录…');
+  listMessage(t('viewer.files.reading'));
   try {
     const next = await call('List', target);
     if (request !== listRequest) return;
@@ -700,7 +706,7 @@ async function transfer(operation, target, refreshAfter) {
   const revision = connectionRevision;
   transferring = true;
   syncControls();
-  transferMessage('准备传输…');
+  transferMessage(t('viewer.files.preparing'));
   try {
     const message = await operation();
     if (connectionRevision === revision) transferMessage(message);
@@ -721,7 +727,7 @@ function download() {
   const target = directory;
   transfer(async () => {
     const complete = await call('Download', join(target, selected.name));
-    return complete ? '已下载 ' + selected.name : '';
+    return complete ? t('viewer.files.downloaded', { name: selected.name }) : '';
   }, target, false);
 }
 
@@ -739,7 +745,9 @@ window.mygo.on('mygo:file-drop', ({ paths, x, y }) => {
   if (!connected || !filesAvailable || transferring || !document.elementFromPoint(x, y)?.closest('#files-panel') ||
       !paths.length || $('drop-dialog').open) return;
   pendingDrop = { paths, target: directory };
-  $('drop-destination').textContent = '目标目录 ' + (fileLocationPath(fileLocation, directory) || directory);
+  $('drop-destination').textContent = t('viewer.files.dropDestination', {
+    path: fileLocationPath(fileLocation, directory) || directory,
+  });
   $('drop-files').replaceChildren(...paths.map((file) => {
     const item = document.createElement('li');
     item.textContent = file.split(/[\\/]/).pop();
@@ -755,7 +763,7 @@ $('drop-dialog').addEventListener('close', () => {
   if (!drop || $('drop-dialog').returnValue !== 'upload') return;
   transfer(async () => {
     const count = await call('UploadDrop', drop.paths, drop.target);
-    return '已上传 ' + count + ' 项';
+    return t('viewer.files.uploaded', { count });
   }, drop.target, true);
 });
 
@@ -844,7 +852,7 @@ $('upload').addEventListener('click', () => {
   const target = directory;
   transfer(async () => {
     const count = await call('UploadDialog', target);
-    return count ? '已上传 ' + count + ' 项' : '';
+    return count ? t('viewer.files.uploaded', { count }) : '';
   }, target, true);
 });
 $('download').addEventListener('click', download);
@@ -868,6 +876,8 @@ $('folder-dialog').addEventListener('close', async () => {
 async function init() {
   showFilesOffline();
   resetPerformance();
+  $('connection-endpoint').textContent = t('viewer.settings.notConnected');
+  $('connection-status').textContent = t('viewer.status.notConnected');
   try {
     $('overlay-enabled').checked = localStorage.getItem('sshvnc.overlay') !== 'false';
     const saved = localStorage.getItem('sshvnc.quality');
@@ -899,7 +909,7 @@ $('save-connection').addEventListener('click', async () => {
     await saveProfile(connectOptions());
     editingSnapshot = undefined;
     $('connection-dialog').close();
-    status('连接已保存');
+    status(t('viewer.status.saved'));
     showConnectionError('');
   } catch (err) {
     showConnectionError(errorMessage(err));

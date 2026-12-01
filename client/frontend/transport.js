@@ -1,3 +1,5 @@
+import { localizeBackendMessage } from './backend-messages.js';
+
 const defaultPorts = { svnc: 5922, vnc: 5900 };
 
 export function syncTransport(form) {
@@ -120,7 +122,7 @@ export function bindConnectionForm(form, showError) {
         fields.identity.dispatchEvent(new Event('input', { bubbles: true }));
       }
     } catch (err) {
-      showError(err.message || String(err));
+      showError(localizeBackendMessage(err.message || String(err)));
     }
   });
 }

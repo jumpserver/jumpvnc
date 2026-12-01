@@ -1,4 +1,5 @@
 import RFB from '@novnc/novnc';
+import { t } from './i18n.js';
 
 // UltraVNC 1.8.3.2: dmExtendOnly requests a display owned by this connection.
 // This adapter uses noVNC 1.7.0 internals; recheck it when upgrading noVNC.
@@ -14,7 +15,7 @@ export default class UltraVNCRFB extends RFB {
     if (virtualSize) {
       this.virtualTimer = setTimeout(() => {
         this.dispatchEvent(new CustomEvent('virtualdisplayerror', {
-          detail: { message: '未能创建虚拟屏，请检查 UltraVNC 虚拟显示驱动和抓屏设置' },
+          detail: { message: t('ultravnc.virtualScreenFailed') },
         }));
       }, 20000);
       this.addEventListener('disconnect', () => clearTimeout(this.virtualTimer));
@@ -37,7 +38,9 @@ export default class UltraVNCRFB extends RFB {
     if (this.virtualRequested && (!width || !height)) return true;
     if (!this.virtualRequested ||
         x + width > this._fbWidth || y + height > this._fbHeight) {
-      return this._fail(`UltraVNC 虚拟屏范围无效：${x},${y} ${width}×${height}，画布 ${this._fbWidth}×${this._fbHeight}`);
+      return this._fail(t('ultravnc.invalidScreen', {
+        x, y, width, height, fbWidth: this._fbWidth, fbHeight: this._fbHeight,
+      }));
     }
     this.virtualViewport = { x, y, width, height };
     clearTimeout(this.virtualTimer);
