@@ -4,12 +4,15 @@
 #include <winsock2.h>
 #include "h264_bridge.h"
 #include "h264_encoder.h"
+#include "video_region.h"
 #include <cstdio>
 #include <map>
 #include <memory>
 
 struct VideoClient {
     H264Encoder encoder;
+    VideoRegion region;
+    int left = 0, top = 0;
     bool reset = true;
     bool reportEncoder = false;
     ULONGLONG lastFrame = 0;
@@ -46,14 +49,21 @@ extern "C" void svncH264Offered(rfbClientPtr cl, unsigned encoding) {
         found->second->fallback = rfbEncodingTight;
 }
 
-extern "C" rfbBool svncH264Send(rfbClientPtr cl) {
+extern "C" rfbBool svncH264Send(rfbClientPtr cl, int x, int y, int w, int h) {
     auto found = clients.find(cl);
     if (found == clients.end()) return FALSE;
     auto& video = *found->second;
     bool ok = cl->screen == cl->scaledScreen;
-    if (ok && (video.encoder.width() != static_cast<unsigned>(cl->screen->width) ||
-               video.encoder.height() != static_cast<unsigned>(cl->screen->height))) {
-        ok = video.encoder.init(cl->screen->width, cl->screen->height);
+    VideoRect rect{0, 0, cl->screen->width, cl->screen->height};
+    if (ok && !video.encoder.hardware()) {
+        rect = video.region.select(rect.width(), rect.height(), {x, y, x + w, y + h}, GetTickCount64());
+    }
+    if (ok && (video.encoder.width() != static_cast<unsigned>(rect.width()) ||
+               video.encoder.height() != static_cast<unsigned>(rect.height()) ||
+               video.left != rect.left || video.top != rect.top)) {
+        ok = video.encoder.init(rect.width(), rect.height(), video.encoder.hardware());
+        video.left = rect.left;
+        video.top = rect.top;
         video.reset = true;
     }
     // Bound cadence without creating a queue of historical input frames.
@@ -64,17 +74,18 @@ extern "C" rfbBool svncH264Send(rfbClientPtr cl) {
     now = GetTickCount64();
     video.lastFrame = now;
     std::vector<uint8_t> bytes;
-    ok = ok && video.encoder.encode(reinterpret_cast<const uint8_t*>(cl->screen->frameBuffer),
+    const auto pixels = reinterpret_cast<const uint8_t*>(cl->screen->frameBuffer);
+    ok = ok && video.encoder.encode(pixels + size_t(rect.top) * cl->screen->paddedWidthInBytes + rect.left * 4,
                                      cl->screen->paddedWidthInBytes, now * 10000, bytes);
     if (!ok) {
         const int fallback = video.fallback;
         fprintf(stderr, "h264.failed hr=0x%08lx; switching to encoding=%d\n",
                 static_cast<unsigned long>(video.encoder.error()), fallback);
         clients.erase(found);
-        // This update already announced one full-screen rectangle. Raw has
+        // This update already announced one rectangle. Raw has
         // exactly one rectangle; Tight can split it, so switch on the next update.
         cl->preferredEncoding = fallback;
-        return rfbSendRectEncodingRaw(cl, 0, 0, cl->scaledScreen->width, cl->scaledScreen->height);
+        return rfbSendRectEncodingRaw(cl, x, y, w, h);
     }
     video.encodeMs += GetTickCount64() - now;
     if (video.generation != video.encoder.generation()) {
@@ -84,11 +95,11 @@ extern "C" rfbBool svncH264Send(rfbClientPtr cl) {
     video.bytes += bytes.size();
     ++video.frames;
     if (now - video.reportAt >= 5000) {
-        fprintf(stderr, "h264.stats hardware=%d fps=%.1f mbps=%.3f encode_ms=%.1f\n",
+        fprintf(stderr, "h264.stats hardware=%d fps=%.1f mbps=%.3f encode_ms=%.1f rect=%d,%d %dx%d\n",
                 static_cast<int>(video.encoder.hardware()),
                 video.frames * 1000.0 / (now - video.reportAt),
                 video.bytes * 8.0 / (now - video.reportAt) / 1000,
-                video.encodeMs * 1.0 / video.frames);
+                video.encodeMs * 1.0 / video.frames, rect.left, rect.top, rect.width(), rect.height());
         video.frames = video.bytes = video.encodeMs = 0;
         video.reportAt = now;
     }
@@ -102,7 +113,7 @@ extern "C" rfbBool svncH264Send(rfbClientPtr cl) {
     auto dword = [&](int offset, unsigned value) {
         word(offset, value >> 16); word(offset + 2, value);
     };
-    word(4, cl->screen->width); word(6, cl->screen->height);
+    word(0, rect.left); word(2, rect.top); word(4, rect.width()); word(6, rect.height());
     dword(8, 50); dword(12, static_cast<unsigned>(bytes.size()));
     unsigned flags = video.reset ? 2 : 0;
     if (video.reportEncoder) flags |= video.encoder.hardware() ? 0x200 : 0x100;
@@ -115,6 +126,6 @@ extern "C" rfbBool svncH264Send(rfbClientPtr cl) {
         return FALSE;
     }
     rfbStatRecordEncodingSent(cl, 50, static_cast<int>(sizeof(header) + bytes.size()),
-                              cl->screen->width * cl->screen->height * 4);
+                              rect.area() * 4);
     return TRUE;
 }

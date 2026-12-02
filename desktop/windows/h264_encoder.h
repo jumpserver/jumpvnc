@@ -41,6 +41,10 @@ public:
 #endif
 
 private:
+#ifdef SVNC_X264
+    struct x264_t* x264_ = nullptr;
+    int64_t nextPts_ = 0;
+#endif
     Microsoft::WRL::ComPtr<IMFTransform> transform_;
     Microsoft::WRL::ComPtr<ICodecAPI> codec_;
     Microsoft::WRL::ComPtr<IMFActivate> activation_;

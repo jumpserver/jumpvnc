@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Synthetic motion only: never captures a desktop or injects input.
 #include "h264_encoder.h"
+#include "video_region.h"
 #include <cstdio>
 #include <chrono>
 #include <algorithm>
@@ -26,7 +27,28 @@ static bool hasResetPicture(const std::vector<uint8_t>& data) {
     return sps && pps && idr;
 }
 
+static bool checkVideoRegion() {
+    VideoRegion region;
+    const VideoRect full{0, 0, 1680, 1050}, movie{300, 200, 1360, 800};
+    auto select = [&](VideoRect dirty, uint64_t now) {
+        return region.select(full.width(), full.height(), dirty, now);
+    };
+    if (!select(full, 0).contains(full)) return false;
+    select(movie, 1000);
+    VideoRect crop = select(movie, 2000);
+    if (!crop.contains(movie) || crop.area() >= full.area()) return false;
+    if (select({400, 300, 500, 400}, 2033).area() != crop.area()) return false;
+    if (!select(full, 2066).contains(full)) return false;
+    const VideoRect corner{1678, 1048, 1680, 1050};
+    select(corner, 3000);
+    crop = select(corner, 4000);
+    if (!crop.contains(corner) || !full.contains(crop) ||
+        crop.width() < 64 || crop.height() < 64 || (crop.width() | crop.height()) % 2) return false;
+    return region.select(1280, 720, {0, 0, 64, 64}, 4010).contains({0, 0, 1280, 720});
+}
+
 int main(int argc, char** argv) {
+    if (!checkVideoRegion()) { fprintf(stderr, "video region check failed\n"); return 10; }
     H264Runtime runtime;
     H264Encoder encoder;
     const unsigned width = 2560, height = 1440, frames = 120;
@@ -43,6 +65,9 @@ int main(int argc, char** argv) {
     }
     printf("encoder=%s hardware=%d generation=%llu\n", encoder.name(), int(encoder.hardware()),
            static_cast<unsigned long long>(encoder.generation()));
+#ifdef SVNC_X264
+    if (software && strcmp(encoder.name(), "x264-ultrafast") != 0) return 11;
+#endif
     FILE* file = fopen(argv[1], "wb");
     if (!file) return 2;
     std::vector<uint8_t> image(static_cast<size_t>(width) * height * 4);

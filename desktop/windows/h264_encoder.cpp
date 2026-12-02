@@ -6,6 +6,11 @@
 #include <algorithm>
 #include <cstring>
 #include <cstdio>
+#ifdef SVNC_X264
+extern "C" {
+#include <x264.h>
+}
+#endif
 
 using Microsoft::WRL::ComPtr;
 
@@ -32,6 +37,10 @@ static bool videoType(IMFMediaType* type, const GUID& subtype, unsigned w, unsig
 H264Encoder::~H264Encoder() { close(); }
 
 void H264Encoder::close() {
+#ifdef SVNC_X264
+    if (x264_) x264_encoder_close(x264_);
+    x264_ = nullptr;
+#endif
     events_.Reset();
     codec_.Reset();
     if (transform_) {
@@ -42,6 +51,7 @@ void H264Encoder::close() {
     if (activation_) activation_->ShutdownObject();
     activation_.Reset();
     inputCredits_ = outputCredits_ = 0;
+    width_ = height_ = 0;
 }
 
 bool H264Encoder::init(unsigned width, unsigned height, bool preferHardware) {
@@ -92,6 +102,36 @@ bool H264Encoder::initHardware(unsigned width, unsigned height) {
 bool H264Encoder::initSoftware(unsigned width, unsigned height) {
     close();
     hardware_ = false;
+#ifdef SVNC_X264
+    x264_param_t p;
+    if (x264_param_default_preset(&p, "ultrafast", "zerolatency") == 0) {
+        p.i_csp = X264_CSP_NV12;
+        p.i_width = width;
+        p.i_height = height;
+        p.i_fps_num = fps;
+        p.i_fps_den = 1;
+        p.i_threads = GetActiveProcessorCount(ALL_PROCESSOR_GROUPS) > 1 ? 2 : 1;
+        p.i_keyint_max = fps * 2;
+        p.rc.i_rc_method = X264_RC_ABR;
+        p.rc.i_bitrate = p.rc.i_vbv_max_bitrate = bitrate / 1000;
+        p.rc.i_vbv_buffer_size = p.rc.i_bitrate * 4 / fps;
+        p.b_annexb = p.b_repeat_headers = 1;
+        p.i_log_level = X264_LOG_WARNING;
+        if (x264_param_apply_profile(&p, "baseline") == 0)
+            x264_ = x264_encoder_open(&p);
+        x264_param_cleanup(&p);
+    }
+    if (x264_) {
+        width_ = width;
+        height_ = height;
+        nv12_.resize(size_t(width) * height * 3 / 2);
+        nextPts_ = 0;
+        name_ = "x264-ultrafast";
+        ++generation_;
+        return check(S_OK);
+    }
+    fprintf(stderr, "h264.x264_unavailable width=%u height=%u; using Windows software encoder\n", width, height);
+#endif
     name_ = "Microsoft-software";
     if (!check(CoCreateInstance(CLSID_CMSH264EncoderMFT, nullptr, CLSCTX_INPROC_SERVER,
                                IID_PPV_ARGS(&transform_)))) return false;
@@ -163,7 +203,7 @@ static uint8_t clip(int value) { return static_cast<uint8_t>(std::clamp(value, 0
 bool H264Encoder::encode(const uint8_t* bgra, size_t pitch, int64_t time100ns,
                          std::vector<uint8_t>& annexB) {
     annexB.clear();
-    if (!transform_ || !bgra || pitch < static_cast<size_t>(width_) * 4)
+    if (!bgra || pitch < static_cast<size_t>(width_) * 4 || !width_ || !height_)
         return check(E_INVALIDARG);
     // BT.601 limited-range NV12. Chroma averages all four source pixels.
     for (unsigned y = 0; y < height_; y += 2) {
@@ -218,6 +258,25 @@ bool H264Encoder::waitCredit(bool input, ULONGLONG deadline) {
 }
 
 bool H264Encoder::submit(int64_t time100ns, std::vector<uint8_t>& annexB) {
+#ifdef SVNC_X264
+    if (x264_) {
+        x264_picture_t picture, output;
+        x264_picture_init(&picture);
+        picture.img.i_csp = X264_CSP_NV12;
+        picture.img.i_plane = 2;
+        picture.img.plane[0] = nv12_.data();
+        picture.img.plane[1] = nv12_.data() + size_t(width_) * height_;
+        picture.img.i_stride[0] = picture.img.i_stride[1] = width_;
+        picture.i_pts = nextPts_++;
+        x264_nal_t* nals = nullptr;
+        int count = 0;
+        const int size = x264_encoder_encode(x264_, &nals, &count, &picture, &output);
+        if (size <= 0 || size > 16 * 1024 * 1024 || !count) return check(E_UNEXPECTED);
+        annexB.assign(nals[0].p_payload, nals[0].p_payload + size);
+        return true;
+    }
+#endif
+    if (!transform_) return check(E_UNEXPECTED);
     // Event waits are bounded, including drivers that request more input but
     // never return the first picture. Never buffer additional desktop frames.
     const ULONGLONG deadline = GetTickCount64() + (first_ ? 1000 : 200);

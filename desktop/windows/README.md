@@ -4,11 +4,11 @@
 
 `svnc-desktop.exe` 使用 LibVNCServer 0.9.15、libjpeg-turbo 和 DXGI Desktop Duplication，共享当前登录用户的主屏。Go Agent 管理后端生命周期，并提供 SSH 转发、SFTP、授权和审计。文件传输只使用 SFTP；后端禁用 UltraVNC 文件传输，不编译 TightVNC 文件扩展。
 
-支持客户端默认优先请求的 H.264 视频模式：RFB 编码 50（与 LibVNCServer 头文件中的 `rfbEncodingH264` 不是同一种封装），通过原 SSH 桌面通道传输。优先枚举 Media Foundation 硬件编码器，初始化或运行失败时回退 Windows 内置的同步软件编码器。图像使用 NV12 / 4:2:0、Baseline、无 B 帧，平均码率目标 6 Mbps、最高 30 FPS；尚未提供自适应码率或 UDP 媒体通道。请求码率和驱动回读不代表严格的输出上限，实际流量应单独采样。只在画面变化或客户端请求刷新时编码，最多两个视频客户端，支持正偶数尺寸且不超过 4096×2160；不满足条件时保留原 RFB 编码协商。软件编码也失败时先发送一个 Raw 矩形以保持已宣布的矩形数量一致，随后回退普通编码。
+支持客户端默认优先请求的 H.264 视频模式：RFB 编码 50（与 LibVNCServer 头文件中的 `rfbEncodingH264` 不是同一种封装），通过原 SSH 桌面通道传输。优先枚举 Media Foundation 硬件编码器，初始化或运行失败时转入软件编码。默认构建使用 Windows 内置的同步软件编码器。图像使用 NV12 / 4:2:0、Baseline、无 B 帧，平均码率目标 6 Mbps、最高 30 FPS；尚未提供自适应码率或 UDP 媒体通道。请求码率和驱动回读不代表严格的输出上限，实际流量应单独采样。只在画面变化或客户端请求刷新时编码，最多两个视频客户端，支持正偶数尺寸且不超过 4096×2160；不满足条件时保留原 RFB 编码协商。软件编码也失败时先发送一个 Raw 矩形以保持已宣布的矩形数量一致，随后回退普通编码。
 
 硬件 MFT 解锁异步接口后按 NeedInput / HaveOutput 事件处理，应用最多保留一幅在途画面；首帧事件等待上限为 1 秒，后续为 200 ms，超时回退软件。驱动 API 调用本身不受这些事件等待上限约束。失败后销毁硬件实例，用同一幅 NV12 图像重试软件 IDR，并通知 RFB 重置客户端解码上下文。格式协商后重新应用码率控制并记录可用的属性回读。采集回读和 BGRA → NV12 转换仍在 CPU 上，没有实现 DXGI 纹理直接送编码器。当前实机验证了 NVIDIA RTX 3060 Laptop GPU；其他厂商驱动需单独验收。
 
-`h264.cmake` 为固定版本的 LibVNCServer 在构建目录生成编码协商/发送的覆盖源文件，不修改依赖检出；原源码钩子不匹配时构建失败。每个视频客户端独立维护编码上下文，重连、重新协商、尺寸改变或硬件回退时重建，并在新编码流首帧携带解码上下文重置标志。完整帧按顺序编码，不排队保存历史画面。`h264.config`、`h264.ready`、`h264.hardware_unavailable`、`h264.hardware_failed`、`h264.unavailable`、`h264.failed`、`h264.stats` 日志可用于排查编码器、码率和编码耗时；`hardware=1` 表示当前使用硬件 MFT，`hardware=0` 表示软件。
+`h264.cmake` 为固定版本的 LibVNCServer 在构建目录生成编码协商/发送的覆盖源文件，不修改依赖检出；原源码钩子不匹配时构建失败。每个视频客户端独立维护编码上下文，重连、重新协商、尺寸改变或硬件回退时重建，并在新编码流首帧携带解码上下文重置标志。软件模式按变化区域的包围矩形编码，保留桌面像素尺寸。矩形的位置或尺寸改变时发送新的独立解码帧。硬件模式编码完整画面。`h264.config`、`h264.ready`、`h264.hardware_unavailable`、`h264.hardware_failed`、`h264.unavailable`、`h264.failed`、`h264.stats` 日志可用于排查编码器、码率和编码耗时；`hardware=1` 表示当前使用硬件 MFT，`hardware=0` 表示软件。
 
 光标独立于桌面视频传输。通过黑/白背景的 Windows 原生光标合成恢复 Alpha 与未预乘颜色；客户端声明 VMware Cursor 伪编码 `0x574d5664` 时发送 subtype 1 的 RGBA 光标，保留自定义图案、半透明边缘和阴影。能力按连接保存，重新协商和断开时清空；旧客户端继续使用 RichCursor/XCursor 的二值遮罩。此扩展与 H.264 编码、画质选项无关。
 
@@ -27,6 +27,8 @@ Windows x64 需要 Visual Studio 2022 C++ Build Tools、Windows SDK、CMake、NA
 ```
 
 可用 `-Dependencies C:\path\to\sources` 指向已准备的源码。输出为 `build\Release\svnc-desktop.exe`。构建使用动态 MSVC CRT，目标 Windows 需要匹配的 x64 Visual C++ 运行库。不要使用实验目录的旧二进制；正式后端有独立的命令行参数和权限控制。
+
+测试 x264 软件编码时，从 VideoLAN x264 的固定提交 `31e19f92f00c7003fa115047ce50978bc98c3a0d` 构建带 x86 汇编优化的 Windows x64 静态库。使用与后端匹配的工具链，configure 参数为 `--enable-static --disable-cli --disable-opencl --bit-depth=8 --chroma-format=420`。将安装前缀传给 `.\build.ps1 -X264Root C:\path\to\x264`，交叉构建可传 `-DSVNC_X264_ROOT=<prefix>`。测试版在软件路径使用 `ultrafast` 和 `zerolatency`，启动日志显示 `encoder=x264-ultrafast hardware=0`；x264 初始化失败时仍可使用 Windows 内置编码器。分发测试二进制时请附上匹配的 x264 源码和 COPYING。对比两种编码器时，用 `Get-Process svnc-desktop | Select-Object PriorityClass` 核对两个进程的优先级，并保持 RDP 播放状态一致。
 
 不操作当前桌面的光标/按键检查：
 
