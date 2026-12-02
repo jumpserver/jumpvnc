@@ -45,6 +45,12 @@ function socketClosed(failure) {
   return !failure || /^(?:Connection closed|Unexpected server disconnect)\b/.test(failure);
 }
 
+export function desktopDisconnectMessage(connected, clean, reason) {
+  if (connected && clean && !reason) return t('viewer.status.desktopClosed');
+  if ((connected || reason) && socketClosed(reason)) return t('viewer.status.interrupted');
+  return reason || t('viewer.status.retry');
+}
+
 // A new console may show a different user. Keep noVNC input disabled and the
 // screen hidden in the caller until the authenticated SSH channel confirms it.
 export function authorizeRecoveredDesktop(rfb, signal, verify, remaining = 12000) {

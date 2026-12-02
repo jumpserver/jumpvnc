@@ -81,11 +81,17 @@ test('backend messages translate exact sources and wrapped errors', () => {
     'Connection 2: The .svnc file must contain 1–1000 connections.');
   assert.equal(localizeBackendMessage('第 2 个连接: 无效的 .svnc 配置: json: cannot unmarshal string'),
     'Connection 2: Invalid .svnc configuration: json: cannot unmarshal string');
+  assert.equal(localizeBackendMessage('研发: lab.SVNC: 第 2 个连接: 请填写有效的服务器地址'),
+    '研发: lab.SVNC: Connection 2: Enter a valid server address.');
+  assert.equal(localizeBackendMessage('lab.svnc: 无效的 .svnc 配置: json: unknown field "serverr"'),
+    'lab.svnc: Invalid .svnc configuration: json: unknown field "serverr"');
   assert.equal(localizeBackendMessage('连接跳板机 bastion: 读取私钥: open id: no such file'),
     'Connect to jump host bastion: Read private key: open id: no such file');
   assert.equal(localizeBackendMessage('已上传 1 项，a.txt: 远程目录已有同名文件'),
     'Uploaded 1 item, a.txt: A file with the same name already exists in the remote folder.');
   assert.equal(localizeBackendMessage('unknown backend message'), 'unknown backend message');
   setLocale('zh-CN', { persist: false });
+  assert.equal(localizeBackendMessage('lab.svnc: 第 2 个连接: 请填写有效的服务器地址'),
+    'lab.svnc: 第 2 个连接: 请填写有效的服务器地址');
   assert.equal(localizeBackendMessage('已有连接，请先断开'), '已有连接，请先断开');
 });

@@ -13,7 +13,7 @@ import { soundControls } from './sound-controls.js';
 import { videoRFB } from './video-rfb.js';
 import { fileLocationPath, fileLocationNote } from './file-location.js';
 import { clipboardSync } from './clipboard.js';
-import { displayProfile, windowsLoginTransition, waitForSignal, recoverWindowsDisplay, authorizeRecoveredDesktop } from './windows-recovery.js';
+import { desktopDisconnectMessage, displayProfile, windowsLoginTransition, waitForSignal, recoverWindowsDisplay, authorizeRecoveredDesktop } from './windows-recovery.js';
 import { initializeI18n, t } from './i18n.js';
 import { errorText as errorMessage } from './backend-messages.js';
 
@@ -137,11 +137,7 @@ function startPerformance(rfb, id, transport) {
   stopPerformance?.();
   const network = new NetworkWindow();
   const overlay = $('connection-overlay');
-  $('diag-transport').textContent = {
-    subsystem: 'SVNC · SSH over TCP',
-    forward: t('manager.card.protocolTunnel'),
-    vnc: 'VNC · TCP',
-  }[transport];
+  $('diag-transport').textContent = { subsystem: 'SVNC · SSH over TCP', forward: 'VNC · SSH tunnel', vnc: 'VNC · TCP' }[transport];
   let stopped = false;
   let timer;
   stopPerformance = () => { stopped = true; clearTimeout(timer); };
@@ -153,19 +149,18 @@ function startPerformance(rfb, id, transport) {
     if (sample) {
       $('diag-encoding').textContent = sample.encodings.length
         ? sample.encodings.map(([name, count]) => `${name} · ${count} rect${count === 1 ? '' : 's'}`).join(' · ')
-        : sample.lastEncoding ? sample.lastEncoding + ' · ' + t('viewer.diagnostics.idle') : '—';
+        : sample.lastEncoding ? sample.lastEncoding + ' · idle' : '—';
       $('diag-decode').textContent = millis(sample.decodeMillis);
       $('diag-capture').textContent = sample.captureMethod;
       $('diag-encoder').textContent = sample.encoderMode;
       $('diag-paint').textContent = millis(sample.paintMillis);
       $('diag-wait').textContent = millis(sample.waitMillis);
-      $('diag-queue').textContent = t('viewer.diagnostics.queue', { queue: sample.queue, peak: sample.peakQueue });
+      $('diag-queue').textContent = `${sample.queue} · peak ${sample.peakQueue}`;
       $('diag-backlog').textContent = formatSize(sample.receiveBacklog);
       $('header-resolution').textContent = sample.width + ' × ' + sample.height;
-      $('diag-cursor').textContent = !sample.cursorShapeUpdates ? t('viewer.diagnostics.notReported')
+      $('diag-cursor').textContent = !sample.cursorShapeUpdates ? 'Not reported'
         : sample.cursorWidth && sample.cursorHeight
-          ? t('viewer.diagnostics.localCursor', { width: sample.cursorWidth, height: sample.cursorHeight })
-          : t('viewer.diagnostics.hidden');
+          ? `Local · ${sample.cursorWidth} × ${sample.cursorHeight}` : 'Hidden';
     }
     let duration = '—';
     let receiveMbps = null;
@@ -195,7 +190,7 @@ function startPerformance(rfb, id, transport) {
         $('overlay-duration').textContent = duration;
         const updates = sample ? sample.updatesPerSecond.toFixed(1) : '—';
         $('overlay-updates').textContent = updates;
-        $('diag-updates').textContent = sample ? updates + ' ' + t('viewer.overlay.updates') : '—';
+        $('diag-updates').textContent = sample ? updates + ' updates/s' : '—';
         $('overlay-receive').textContent = value;
         $('overlay-rate-unit').textContent = unit ? unit + ' ' : '';
         $('overlay-rtt').textContent = rtt;
@@ -215,7 +210,8 @@ function status(message, state = '') {
   $('state-title').textContent = message;
 }
 
-function showConnectionError(message) {
+function showConnectionError(message, detail = '') {
+  $('connect-error').title = $('state-error').title = detail;
   $('connect-error').textContent = message;
   $('connect-error').hidden = !message;
   $('state-error').textContent = message;
@@ -484,7 +480,7 @@ function attachDesktop(profile, connection, resume) {
       restore();
       return;
     }
-    disconnect(rfb.failureReason || (connected && event.detail.clean ? t('viewer.status.desktopClosed') : t('viewer.status.retry')));
+    disconnect(desktopDisconnectMessage(connected, event.detail.clean, rfb.failureReason), rfb.failureReason);
   });
   if (resume) {
     return authorizeRecoveredDesktop(rfb, signal, () => {
@@ -511,7 +507,7 @@ function attachDesktop(profile, connection, resume) {
   }, { once: true });
 }
 
-function resetDesktop(message = '') {
+function resetDesktop(message = '', detail = '') {
   setSoundDesktop(undefined);
   connecting = false;
   connected = false;
@@ -539,10 +535,10 @@ function resetDesktop(message = '') {
   $('connection-backend').textContent = '';
   status(t('viewer.status.notConnected'));
   showFilesOffline();
-  showConnectionError(message);
+  showConnectionError(message, detail);
 }
 
-async function disconnect(message = '') {
+async function disconnect(message = '', detail = '') {
   if (recovery) {
     recovery.abort();
     status(t('viewer.status.cancellingRecovery'));
@@ -552,7 +548,7 @@ async function disconnect(message = '') {
   if (disconnecting) return;
   disconnecting = true;
   connectionRevision++;
-  resetDesktop(message);
+  resetDesktop(message, detail);
   try {
     await call('Disconnect');
   } catch (err) {

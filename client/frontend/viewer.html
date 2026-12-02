@@ -35,7 +35,7 @@
       <div id="vnc-screen" hidden></div>
       <div id="connection-overlay" aria-label="连接统计" data-i18n-aria-label="viewer.overlay.connectionStats" role="group" hidden>
         <div><span id="overlay-duration" data-metric>—</span></div>
-        <div><span id="overlay-updates" data-metric>—</span> <small data-i18n="viewer.overlay.updates">更新/秒</small></div>
+        <div><span id="overlay-updates" data-metric>—</span> <small lang="en">updates/s</small></div>
         <div><span id="overlay-receive" data-metric>—</span> <small><span id="overlay-rate-unit"></span>↓</small></div>
         <div><span id="overlay-rtt" data-metric>—</span> <small>ms RTT</small></div>
         <div><span id="overlay-resolution" data-metric>—</span></div>
@@ -94,29 +94,29 @@
   <dialog id="session-diagnostics" aria-label="会话诊断" data-i18n-aria-label="viewer.diagnostics.title" autofocus>
     <div class="diagnostic-card">
       <h2><svg viewBox="0 0 18 16" aria-hidden="true" fill="currentColor"><use href="#signal-bars"/></svg>SSH RTT <span id="diag-rtt" data-metric>—</span></h2>
-      <dl>
-        <dt data-i18n="viewer.diagnostics.updateRate">更新速率</dt><dd id="diag-updates" data-metric>—</dd>
-        <dt data-i18n="viewer.diagnostics.receiveThroughput">接收吞吐</dt><dd id="diag-receive" data-metric>—</dd>
-        <dt data-i18n="viewer.diagnostics.resolution">分辨率</dt><dd id="diag-resolution" data-metric>—</dd>
+      <dl lang="en">
+        <dt>Update rate</dt><dd id="diag-updates" data-metric>—</dd>
+        <dt>Receive throughput</dt><dd id="diag-receive" data-metric>—</dd>
+        <dt>Resolution</dt><dd id="diag-resolution" data-metric>—</dd>
       </dl>
-      <dl>
-        <dt data-i18n="viewer.diagnostics.totalReceived">累计接收</dt><dd id="diag-received" data-metric>—</dd>
-        <dt data-i18n="viewer.diagnostics.transport">传输方式</dt><dd id="diag-transport" data-metric>—</dd>
-        <dt data-i18n="viewer.diagnostics.remoteEndpoint">远端地址</dt><dd id="diag-endpoint" data-metric>—</dd>
+      <dl lang="en">
+        <dt>Total received</dt><dd id="diag-received" data-metric>—</dd>
+        <dt>Transport</dt><dd id="diag-transport" data-metric>—</dd>
+        <dt>Remote endpoint</dt><dd id="diag-endpoint" data-metric>—</dd>
       </dl>
-      <dl>
-        <dt title="最近一次采样中已完成的矩形，按编码分组" data-i18n-title="viewer.diagnostics.framebufferEncodingHint" data-i18n="viewer.diagnostics.framebufferEncoding">帧缓冲编码</dt><dd id="diag-encoding" data-metric>—</dd>
-        <dt data-i18n="viewer.diagnostics.captureMethod">采集方式</dt><dd id="diag-capture" data-metric>—</dd>
-        <dt data-i18n="viewer.diagnostics.h264Encoder">H.264 编码器</dt><dd id="diag-encoder" data-metric>—</dd>
+      <dl lang="en">
+        <dt title="Completed rectangles in the latest sample, grouped by encoding">Framebuffer encoding</dt><dd id="diag-encoding" data-metric>—</dd>
+        <dt>Capture method</dt><dd id="diag-capture" data-metric>—</dd>
+        <dt>Server H.264 encoder</dt><dd id="diag-encoder" data-metric>—</dd>
       </dl>
-      <dl aria-label="客户端渲染" data-i18n-aria-label="viewer.diagnostics.clientRendering">
-        <dt title="每个矩形的平均同步解码耗时" data-i18n-title="viewer.diagnostics.decodeTimeHint" data-i18n="viewer.diagnostics.decodeTime">解码耗时</dt><dd id="diag-decode" data-metric>—</dd>
-        <dt title="平均同步 Canvas 拷贝耗时" data-i18n-title="viewer.diagnostics.paintTimeHint" data-i18n="viewer.diagnostics.paintTime">绘制耗时</dt><dd id="diag-paint" data-metric>—</dd>
-        <dt data-i18n="viewer.diagnostics.renderQueueWait">渲染队列等待</dt><dd id="diag-wait" data-metric>—</dd>
-        <dt data-i18n="viewer.diagnostics.renderQueueDepth">渲染队列深度</dt><dd id="diag-queue" data-metric>—</dd>
-        <dt data-i18n="viewer.diagnostics.receiveBacklog">接收积压</dt><dd id="diag-backlog" data-metric>—</dd>
-        <dt data-i18n="viewer.diagnostics.cursor">光标</dt><dd id="diag-cursor" data-metric>—</dd>
-        <dt data-i18n="viewer.diagnostics.rfbClient">RFB 客户端</dt><dd>noVNC 1.7.0</dd>
+      <dl lang="en" aria-label="Client rendering">
+        <dt title="Average synchronous decoder time per rectangle">Decode time</dt><dd id="diag-decode" data-metric>—</dd>
+        <dt title="Average synchronous Canvas copy time">Paint time</dt><dd id="diag-paint" data-metric>—</dd>
+        <dt>Render queue wait</dt><dd id="diag-wait" data-metric>—</dd>
+        <dt>Render queue depth</dt><dd id="diag-queue" data-metric>—</dd>
+        <dt>Receive backlog</dt><dd id="diag-backlog" data-metric>—</dd>
+        <dt>Cursor</dt><dd id="diag-cursor" data-metric>—</dd>
+        <dt>RFB client</dt><dd>noVNC 1.7.0</dd>
       </dl>
       <label class="setting-row overlay-setting" for="overlay-enabled" title="在远程桌面右下角显示实时连接信息" data-i18n-title="viewer.diagnostics.networkOverlayHint"><span data-i18n="viewer.diagnostics.networkOverlay">网络状态</span><input id="overlay-enabled" type="checkbox" role="switch" aria-controls="connection-overlay" checked></label>
     </div>
@@ -129,8 +129,9 @@
               <label><span data-i18n="viewer.connection.host">服务器地址</span><input name="host" required autocomplete="off" placeholder="IP 地址或主机名" data-i18n-placeholder="viewer.connection.hostPlaceholder"></label>
               <label><span data-i18n="viewer.connection.port">端口</span><input name="port" type="number" min="1" max="65535" placeholder="5922"></label>
               <div class="wide windows-fields" data-windows>
-                <label><span data-i18n="viewer.connection.windowsAccount">Windows 账号</span><input name="windowsAccount" placeholder="留空以使用服务端托管账号" data-i18n-placeholder="viewer.connection.windowsAccountPlaceholder" autocomplete="off" spellcheck="false"></label>
+                <label><span data-i18n="viewer.connection.windowsAccount">Windows 账号</span><input name="windowsAccount" placeholder="可选" data-i18n-placeholder="common.optional" aria-describedby="managed-account-hint" autocomplete="off" spellcheck="false"></label>
                 <label><span data-i18n="viewer.connection.windowsPassword">Windows 密码</span><input name="windowsPassword" type="password" autocomplete="off" placeholder="连接时输入" data-i18n-placeholder="viewer.connection.windowsPasswordPlaceholder"></label>
+                <p class="wide field-hint" id="managed-account-hint" data-i18n="connection.managedAccountHint">服务器已启用托管账号时，留空即可使用。</p>
                 <label class="checkbox-row wide" data-windows-keychain hidden><input name="storedWindowsPassword" type="checkbox"><span data-i18n="viewer.connection.rememberWindowsPassword">在本机钥匙串中记住 Windows 密码</span></label>
               </div>
               <details class="wide connection-advanced">
@@ -143,10 +144,10 @@
                   <label data-ssh-tunnel hidden><span data-i18n="viewer.connection.sshHost">SSH 服务器</span><input name="sshHost" autocomplete="off" disabled></label>
                   <label data-ssh-tunnel hidden><span data-i18n="viewer.connection.sshPort">SSH 端口</span><input name="sshPort" type="number" min="1" max="65535" value="22" disabled></label>
                   <label class="wide" data-ssh-tunnel hidden><span data-i18n="viewer.connection.sshUser">SSH 用户名</span><input name="sshUser" autocomplete="off" disabled></label>
-                  <label class="wide" data-ssh-tunnel hidden><span data-i18n="viewer.connection.sshPassword">SSH 密码</span><input name="sshPassword" type="password" autocomplete="off" placeholder="可选，也可使用本机身份" data-i18n-placeholder="viewer.connection.sshPasswordPlaceholder"></label>
+                  <label class="wide" data-ssh-tunnel hidden><span data-i18n="viewer.connection.sshPassword">SSH 密码</span><input name="sshPassword" type="password" autocomplete="off" placeholder="使用 SSH 密钥时可留空" data-i18n-placeholder="viewer.connection.sshPasswordPlaceholder"></label>
                   <label class="checkbox-row wide" data-ssh-tunnel hidden><input name="storedSSHPassword" type="checkbox"><span data-i18n="viewer.connection.useSavedSsh">使用已保存的 SSH 密码</span></label>
                   <label class="wide" data-ssh-tunnel hidden><span data-i18n="viewer.connection.jump">SSH 跳板机</span><input name="jump" autocomplete="off" placeholder="可选" data-i18n-placeholder="viewer.connection.jumpPlaceholder"></label>
-                  <div class="wide identity-field" data-ssh><label for="identity-path" data-i18n="viewer.connection.identity">SSH 私钥文件</label><div><input id="identity-path" name="identity" autocomplete="off" placeholder="可选，默认使用本机身份" data-i18n-placeholder="viewer.connection.identityPlaceholder"><button type="button" name="chooseIdentity" data-i18n="viewer.connection.chooseFile">选择文件</button></div></div>
+                  <div class="wide identity-field" data-ssh><label for="identity-path" data-i18n="viewer.connection.identity">SSH 私钥文件</label><div><input id="identity-path" name="identity" autocomplete="off" placeholder="可选" data-i18n-placeholder="common.optional" aria-describedby="identity-hint"><button type="button" name="chooseIdentity" data-i18n="viewer.connection.chooseFile">选择文件</button></div><p class="field-hint" id="identity-hint" data-i18n="connection.identityHint">留空时尝试默认 SSH 私钥或 SSH agent。</p></div>
                 </div>
               </details>
             </div>
@@ -191,8 +192,8 @@
   </dialog>
   <dialog id="credentials-dialog" aria-labelledby="credentials-title">
     <form method="dialog" id="credentials-form">
-      <h2 id="credentials-title" data-i18n="viewer.credentials.title">填写账号和密码</h2>
-      <p id="credentials-message" data-i18n="viewer.credentials.message">请填写连接所需的账号和密码。</p>
+      <h2 id="credentials-title" data-i18n="viewer.credentials.title">补全连接信息</h2>
+      <p id="credentials-message" aria-live="polite"></p>
       <div class="fields">
         <label class="wide" data-credential="windowsPassword"><span data-i18n="viewer.credentials.windowsPassword">Windows 密码</span><input name="windowsPassword" type="password" autocomplete="off"></label>
         <label class="wide" data-credential="user"><span data-i18n="viewer.credentials.user">SSH 用户名</span><input name="user" autocomplete="username"></label>

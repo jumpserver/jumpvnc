@@ -1,9 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  authorizeRecoveredDesktop, displayProfile, DisplayTransportClosed, recoverWindowsDisplay,
+  authorizeRecoveredDesktop, desktopDisconnectMessage, displayProfile, DisplayTransportClosed, recoverWindowsDisplay,
   waitForSignal, windowsLoginTransition,
 } from './windows-recovery.js';
+
+test('distinguishes clean disconnects, transport loss and specific protocol errors', () => {
+  assert.equal(desktopDisconnectMessage(true, true), '远程桌面连接已断开。');
+  assert.equal(desktopDisconnectMessage(true, false, 'Unexpected server disconnect (code: 1006)'),
+    '与服务器的连接意外中断，请重新连接。');
+  assert.equal(desktopDisconnectMessage(false, false, 'Unsupported security types (types: 19)'),
+    'Unsupported security types (types: 19)');
+});
 
 function deferred() {
   let resolve, reject;

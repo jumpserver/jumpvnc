@@ -30,6 +30,15 @@ let activeCancel;
 
 export function cancelCredentials() { activeCancel?.(); }
 
+export function credentialsTitle(fields) {
+  if (fields.length === 1) {
+    if (fields[0] === 'vncPassword') return t('viewer.credentials.enterVncPassword');
+    if (fields[0] === 'windowsPassword') return t('viewer.credentials.enterWindowsPassword');
+    if (fields[0] === 'sshPassword') return t('viewer.credentials.enterSshPassword');
+  }
+  return t('viewer.credentials.title');
+}
+
 export async function promptCredentials(profile, fields, message, onSave) {
   const dialog = document.getElementById('credentials-dialog');
   const form = document.getElementById('credentials-form');
@@ -39,11 +48,12 @@ export async function promptCredentials(profile, fields, message, onSave) {
   const saveLabel = savingPassword ? t('viewer.credentials.saveToKeychain') : t('common.save');
   save.textContent = saveLabel;
   save.hidden = !onSave || (savingPassword && window.mygo?.platform !== 'darwin');
+  document.getElementById('credentials-title').textContent = credentialsTitle(fields);
   document.getElementById('credentials-message').textContent = message
     ? localizeBackendMessage(message)
     : (fields.includes('windowsPassword')
       ? t('viewer.credentials.loginWindows', { account: profile.windowsAccount })
-      : t('viewer.credentials.message'));
+      : '');
   for (const row of form.querySelectorAll('[data-credential]')) {
     const name = row.dataset.credential;
     const input = form.elements[name];

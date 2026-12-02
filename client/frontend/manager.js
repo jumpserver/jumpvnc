@@ -186,8 +186,8 @@ function render() {
   $('breadcrumb-name').textContent = name;
   $('breadcrumb-icon').querySelector('use').setAttribute('href', '#i-' + (view === 'all' ? 'grid' : view === 'favorites' ? 'star' : 'folder'));
   $('page-title').textContent = name;
-  $('page-description').textContent = view === 'all' ? t('manager.page.allDescription')
-    : view === 'favorites' ? t('manager.page.favoritesDescription') : t('manager.page.folderDescription');
+  $('page-description').hidden = view === 'favorites';
+  $('page-description').textContent = view === 'all' ? t('manager.page.allDescription') : t('manager.page.folderDescription');
   $('folder-actions').hidden = view !== 'folder' || !folderID;
   const query = $('search').value;
   const servers = selectServers(library, view, folderID, query, $('sort').value);
