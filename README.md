@@ -42,10 +42,10 @@ Linux 当前支持 X11，Windows 共享控制台桌面。多个连接访问同�
 
 | 用途 | 平台 | 下载产物 |
 | --- | --- | --- |
-| 客户端 | macOS（Apple Silicon / Intel） | `jumpvnc-viewer-macos-universal` |
+| 客户端 | macOS（Apple Silicon / Intel） | `jumpvnc-viewer-macos-universal.zip` |
 | 客户端 | Windows（amd64） | `jumpvnc-viewer-windows-amd64-setup.exe` / `jumpvnc-viewer-windows-amd64.zip` |
 | 客户端 | Linux（amd64 / arm64） | `jumpvnc-viewer-linux-amd64.tar.gz` / `jumpvnc-viewer-linux-arm64.tar.gz` |
-| 服务端 | Linux（amd64 / arm64） | `jumpvnc-server-linux-amd64` / `jumpvnc-server-linux-arm64` |
+| 服务端 | Linux（amd64 / arm64） | `jumpvnc-server-linux-amd64.tar.gz` / `jumpvnc-server-linux-arm64.tar.gz` |
 | 服务端 | Windows（amd64） | `jumpvnc-server-windows-amd64-setup.exe` |
 
 ### 2. 安装服务端

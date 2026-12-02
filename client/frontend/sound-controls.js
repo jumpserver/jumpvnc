@@ -14,6 +14,7 @@ export function soundControls(button, dialog) {
     toggle.disabled = !supported;
     toggle.checked = !!player;
     volume.disabled = !supported;
+    volume.style.setProperty('--volume', volume.value + '%');
     note.textContent = message || (supported ? '' : t('viewer.sound.unsupported'));
     note.hidden = !note.textContent;
   }

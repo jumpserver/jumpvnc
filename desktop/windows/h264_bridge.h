@@ -9,7 +9,7 @@ extern "C" {
 rfbBool svncH264Select(rfbClientPtr client);
 void svncH264Reset(rfbClientPtr client);
 void svncH264Offered(rfbClientPtr client, unsigned encoding);
-rfbBool svncH264Send(rfbClientPtr client);
+rfbBool svncH264Send(rfbClientPtr client, int x, int y, int w, int h);
 #ifdef __cplusplus
 }
 #endif

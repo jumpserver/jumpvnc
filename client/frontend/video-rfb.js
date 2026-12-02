@@ -12,12 +12,45 @@ export function videoRFB(BaseRFB, encodings, supportsH264) {
     set preferVideo(value) {
       const changed = this.preferVideo !== Boolean(value);
       this._preferVideo = Boolean(value);
+      if (!this._preferVideo) this._stopVideoRequests();
       if (changed && this._rfbConnectionState === 'connected') {
         this._sendEncodings();
         // Switching back to lossless-capable RFB must replace all video pixels,
         // including static areas that would not otherwise be marked dirty.
         BaseRFB.messages.fbUpdateRequest(this._sock, false, 0, 0, this._fbWidth, this._fbHeight);
       }
+    }
+
+    _framebufferUpdate() {
+      const complete = super._framebufferUpdate();
+      if (complete && this.preferVideo && !this._enabledContinuousUpdates) {
+        // noVNC sends the normal request immediately. A throttled WebView timer must never gate it.
+        this._stopVideoRequests();
+        this._requestsSinceUpdate = 0;
+        this._videoRequestTimer = setInterval(() => this._requestVideoUpdate(), 33);
+      }
+      return complete;
+    }
+
+    _requestVideoUpdate() {
+      if (this._rfbConnectionState !== 'connected' || this._enabledContinuousUpdates ||
+          this._flushing || this._display.pending() || this._sock.rQlen() >= 64 * 1024) {
+        this._stopVideoRequests();
+        return;
+      }
+      BaseRFB.messages.fbUpdateRequest(this._sock, true, 0, 0, this._fbWidth, this._fbHeight);
+      // The normal request and at most three speculative ones can be coalesced by the server.
+      if (++this._requestsSinceUpdate >= 3) this._stopVideoRequests();
+    }
+
+    _stopVideoRequests() {
+      clearInterval(this._videoRequestTimer);
+      this._videoRequestTimer = null;
+    }
+
+    _disconnect() {
+      this._stopVideoRequests();
+      super._disconnect();
     }
 
     _sendEncodings() {

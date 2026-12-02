@@ -7,14 +7,29 @@ import { applyQuality } from './performance.js';
 function fixture(support = true) {
   const sent = [];
   class Base {
+    // Model noVNC's normal FramebufferUpdate dispatch, including its immediate request.
+    _normalMsg() {
+      if (!this._FBU.rects && this._sock.rQpeek8() !== 0) return 'stock';
+      if (!this._FBU.rects) this._sock.rQshift8();
+      const complete = this._framebufferUpdate();
+      if (complete && !this._enabledContinuousUpdates)
+        Base.messages.fbUpdateRequest(this._sock, true, 0, 0, this._fbWidth, this._fbHeight);
+      return complete;
+    }
+    _framebufferUpdate() { return this.complete; }
+    _disconnect() { this._rfbConnectionState = 'disconnected'; }
     static messages = {
       clientEncodings(sock, list) { sent.push({ list }); },
       fbUpdateRequest(...args) { sent.push({ refresh: args }); },
     };
   }
   const client = new (videoRFB(Base, encodings, support))();
+  const sock = { type: 0, buffered: 0, headers: 0,
+    rQpeek8() { return this.type; }, rQshift8() { this.headers++; return this.type; },
+    rQlen() { return this.buffered; } };
   Object.assign(client, { _fbDepth: 24, _qualityLevel: 6, _compressionLevel: 2,
-    _fbWidth: 2560, _fbHeight: 1440, _sock: {}, _rfbConnectionState: 'connected' });
+    _fbWidth: 2560, _fbHeight: 1440, _sock: sock, _rfbConnectionState: 'connected',
+    _FBU: { rects: 0 }, _display: { pending: () => false }, complete: true });
   return { client, sent };
 }
 
@@ -35,6 +50,76 @@ test('normal RFB never advertises video; explicit video needs WebCodecs and full
     client._sendEncodings();
     assert(!sent.at(-1).list.includes(50));
   }
+});
+
+test('video requests are paced, stop on idle and restart after a coalesced response', t => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const { client, sent } = fixture();
+  applyQuality(client, 'video');
+  sent.length = 0;
+  assert.equal(client._normalMsg(), true);
+  t.mock.timers.tick(32);
+  assert.equal(sent.length, 1); // A background WebView may throttle all timer callbacks.
+  client._fbWidth = 1280;
+  for (let i = 0; i < 8; i++) t.mock.timers.tick(33);
+  assert.equal(sent.length, 4);
+  assert.deepEqual(sent[1].refresh.slice(1), [true, 0, 0, 1280, 1440]);
+  client._normalMsg();
+  client._normalMsg();
+  assert.equal(sent.length, 6);
+  t.mock.timers.tick(33);
+  assert.equal(sent.length, 7);
+  client._disconnect();
+  t.mock.timers.tick(33);
+  assert.equal(sent.length, 7);
+});
+
+test('backpressure suspends prefetch while each complete update still gets its normal request', t => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const { client, sent } = fixture();
+  applyQuality(client, 'video');
+  sent.length = 0;
+  client._display.pending = () => true;
+  client._normalMsg();
+  t.mock.timers.tick(33);
+  assert.equal(sent.length, 1);
+  client._display.pending = () => false;
+  client._sock.buffered = 128 * 1024;
+  client._normalMsg();
+  t.mock.timers.tick(33);
+  assert.equal(sent.length, 2);
+  client._sock.buffered = 0;
+  client._normalMsg();
+  t.mock.timers.tick(33);
+  assert.equal(sent.length, 4);
+  applyQuality(client, 'sharp');
+  client._normalMsg();
+  const afterSwitch = sent.length;
+  t.mock.timers.tick(33);
+  assert.equal(sent.length, afterSwitch);
+});
+
+test('audio, incomplete updates and continuous updates never start video prefetch', t => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const { client, sent } = fixture();
+  applyQuality(client, 'video');
+  sent.length = 0;
+  client._sock.type = 255;
+  assert.equal(client._normalMsg(), 'stock');
+  client._sock.type = 0;
+  client.complete = false;
+  assert.equal(client._normalMsg(), false);
+  t.mock.timers.tick(33);
+  assert.equal(sent.length, 0);
+  client._FBU.rects = 1;
+  client.complete = true;
+  assert.equal(client._normalMsg(), true);
+  assert.equal(sent.length, 1);
+  assert.equal(client._sock.headers, 1);
+  client._enabledContinuousUpdates = true;
+  client._normalMsg();
+  t.mock.timers.tick(33);
+  assert.equal(sent.length, 1);
 });
 
 test('switching modes refreshes every pixel; repeated selection preserves encoder context', () => {
