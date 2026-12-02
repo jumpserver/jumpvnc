@@ -1,7 +1,7 @@
 import { selectServers } from './catalog.js';
 import { bindConnectionForm, syncTransport, setProfile, profileFromForm, desktopEndpoint } from './transport.js';
 import { getLocale, initializeI18n, setLocale, t } from './i18n.js';
-import { errorText, localizeBackendMessage } from './backend-messages.js';
+import { errorText, localizeImportError } from './backend-messages.js';
 
 initializeI18n();
 
@@ -273,7 +273,7 @@ function acceptImport(result) {
     toast(message);
     $('status-count').textContent = `${t('common.connectionCount', { n: library.servers.length })} · ${message}`;
   }
-  errorAt('error', result.errors.map(localizeBackendMessage).join('\n'));
+  errorAt('error', result.errors.map(localizeImportError).join('\n'));
 }
 
 async function importConnections(method) {

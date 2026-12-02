@@ -94,7 +94,6 @@ const english = new Map(Object.entries({
 }));
 
 const patterns = [
-  [/^([\s\S]+?\.svnc): ([\s\S]+)$/i, '$1: $2'],
   [/^连接 VNC: ([\s\S]+)$/, 'Connect VNC: $1'],
   [/^打开本机 VNC 桥接: ([\s\S]+)$/, 'Open local VNC bridge: $1'],
   [/^打开桌面通道: ([\s\S]+)$/, 'Open desktop channel: $1'],
@@ -148,6 +147,12 @@ export function localizeBackendMessage(message) {
   const text = message == null ? '' : String(message);
   if (!text || getLocale() === 'zh-CN') return text;
   return translateWrapped(text);
+}
+
+export function localizeImportError(message) {
+  // The import bridge prefixes errors with the original file name.
+  const prefix = message.match(/^.*?\.svnc: /is)?.[0] || '';
+  return prefix + localizeBackendMessage(message.slice(prefix.length));
 }
 
 export function errorText(error) {
