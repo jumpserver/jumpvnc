@@ -31,7 +31,7 @@ func h264TestEndpoint(t *testing.T) (string, []byte) {
 	return address, bytes.TrimRight(password, "\r\n")
 }
 
-func h264TestFrame(t *testing.T, p *rfbProbe, encodings []uint32, want uint32) []byte {
+func h264TestFrame(t *testing.T, p *rfbProbe, encodings []uint32, want uint32, target ...uint32) []byte {
 	t.Helper()
 	p.SetDeadline(time.Now().Add(15 * time.Second))
 	if encodings != nil {
@@ -84,7 +84,12 @@ func h264TestFrame(t *testing.T, p *rfbProbe, encodings []uint32, want uint32) [
 		if encodings != nil {
 			flags = 2
 		}
-		if length == 0 || length > 16*1024*1024 || binary.BigEndian.Uint32(video[4:]) != flags {
+		actual := binary.BigEndian.Uint32(video[4:])
+		if len(target) != 0 {
+			flags |= target[0]
+			actual &^= 0xc00 // Capture capability and per-frame budget telemetry.
+		}
+		if length == 0 || length > 16*1024*1024 || actual != flags {
 			t.Fatal("new encoder did not return a bounded reset access unit")
 		}
 		return read(int(length))
@@ -116,6 +121,26 @@ func TestLibVNCH264ClientLimitAndReconnect(t *testing.T) {
 	h264TestFrame(t, first, []uint32{0}, 0)
 	fresh := connect()
 	h264TestFrame(t, fresh, []uint32{50, 0}, 50)
+}
+
+func TestLibVNCH264QualityNegotiation(t *testing.T) {
+	address, password := h264TestEndpoint(t)
+	connect := func() *rfbProbe {
+		t.Helper()
+		p, err := connectRFB(address, password, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { p.Close() })
+		return p
+	}
+	first, second := connect(), connect()
+	h264TestFrame(t, first, []uint32{0x4a51060f, 50, 0}, 50, 6<<24|15<<16)
+	h264TestFrame(t, second, []uint32{0x4a51081e, 50, 0}, 50, 8<<24|30<<16)
+	h264TestFrame(t, first, []uint32{0x4a510e1e, 50, 0}, 50, 14<<24|30<<16)
+	h264TestFrame(t, second, nil, 50, 8<<24|30<<16)
+	h264TestFrame(t, first, []uint32{0x4a51ffff, 50, 0}, 50)
+	h264TestFrame(t, second, []uint32{0}, 0)
 }
 
 func TestLibVNCH264RawPreference(t *testing.T) {

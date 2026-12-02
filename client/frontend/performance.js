@@ -1,14 +1,50 @@
-export const qualityProfiles = Object.freeze({
-  video: { quality: 3, compression: 1, video: true },
-  sharp: { quality: 8, compression: 2 },
-});
+const tiers = [
+  { mbps: 3, fps: 15 }, { mbps: 6, fps: 30 }, { mbps: 8, fps: 30 }, { mbps: 14, fps: 60 },
+];
 
-export function applyQuality(rfb, name) {
-  const profile = qualityProfiles[name] || qualityProfiles.video;
-  rfb.qualityLevel = profile.quality;
-  rfb.compressionLevel = profile.compression;
-  rfb.preferVideo = Boolean(profile.video);
-  return profile;
+export function qualityPreference(name, fps) {
+  return {
+    name: ['auto', '6', '8', '14', 'sharp'].includes(name) ? name : 'auto',
+    fps: [15, 30, 60].includes(Number(fps)) ? Number(fps) : 0,
+  };
+}
+
+export function applyQuality(rfb, name, fps = 0, tier = 1) {
+  const preference = qualityPreference(name, fps);
+  const mbps = preference.name === 'sharp' ? 0 : Number(preference.name) || tiers[tier].mbps;
+  rfb.setVideoTarget(mbps, preference.fps || tiers[tier].fps);
+}
+
+// Sample once per metrics window. Only adapt after the peer confirms the target.
+export class AdaptiveQuality {
+  tier = 1;
+  busy = 0;
+  healthy = 0;
+  baseRTT = Infinity;
+
+  update(sample, rtt, receiveMbps, requestedMbps, requestedFps) {
+    if (rtt != null) this.baseRTT = Math.min(this.baseRTT, rtt);
+    const target = sample.videoTarget;
+    const frames = sample.encodings.find(([name]) => name === 'H.264')?.[1] || 0;
+    if (!target || !frames || target.mbps !== requestedMbps ||
+        target.fps !== Math.min(requestedFps, target.maxFps)) {
+      this.busy = this.healthy = 0;
+      return false;
+    }
+    const budget = 1000 / target.fps;
+    const pressure = sample.overBudgetFrames >= Math.ceil(frames / 2) ||
+      sample.waitMillis > budget || sample.receiveBacklog > 256 * 1024 ||
+      (rtt != null && rtt > Math.max(this.baseRTT * 1.6, this.baseRTT + 45));
+    const motion = sample.updatesPerSecond >= target.fps * 0.65 || receiveMbps >= target.mbps * 0.75;
+    this.busy = pressure ? this.busy + 1 : 0;
+    this.healthy = motion && !pressure ? this.healthy + 1 : 0;
+    const step = this.busy >= 2 ? -1 : this.healthy >= 8 ? 1 : 0;
+    const next = Math.max(0, Math.min(tiers.length - 1, this.tier + step));
+    if (next === this.tier) return false;
+    this.tier = next;
+    this.busy = this.healthy = 0;
+    return true;
+  }
 }
 
 function emptyWindow() {

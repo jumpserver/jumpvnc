@@ -23,26 +23,27 @@ export function videoRFB(BaseRFB, encodings, supportsH264) {
       this._refreshCursor();
     }
 
-    get preferVideo() { return this._preferVideo || false; }
-    set preferVideo(value) {
-      const changed = this.preferVideo !== Boolean(value);
-      this._preferVideo = Boolean(value);
-      if (!this._preferVideo) this._stopVideoRequests();
-      if (changed && this._rfbConnectionState === 'connected') {
+    setVideoTarget(mbps, fps) {
+      if (this.videoMbps === mbps && this.videoFps === fps) return;
+      this.videoMbps = mbps;
+      this.videoFps = fps;
+      this._qualityLevel = mbps === 0 || mbps === 14 ? 8 : mbps === 8 ? 6 : 3;
+      this._compressionLevel = mbps ? 1 : 2;
+      this._stopVideoRequests();
+      if (this._rfbConnectionState === 'connected') {
         this._sendEncodings();
-        // Switching back to lossless-capable RFB must replace all video pixels,
-        // including static areas that would not otherwise be marked dirty.
+        // A fresh encoder needs a keyframe; text mode must replace stale video pixels.
         BaseRFB.messages.fbUpdateRequest(this._sock, false, 0, 0, this._fbWidth, this._fbHeight);
       }
     }
 
     _framebufferUpdate() {
       const complete = super._framebufferUpdate();
-      if (complete && this.preferVideo && !this._enabledContinuousUpdates) {
+      if (complete && this.videoMbps && !this._enabledContinuousUpdates) {
         // noVNC sends the normal request immediately. A throttled WebView timer must never gate it.
         this._stopVideoRequests();
         this._requestsSinceUpdate = 0;
-        this._videoRequestTimer = setInterval(() => this._requestVideoUpdate(), 33);
+        this._videoRequestTimer = setInterval(() => this._requestVideoUpdate(), Math.floor(1000 / (this.videoTarget?.fps || this.videoFps)));
       }
       return complete;
     }
@@ -72,7 +73,9 @@ export function videoRFB(BaseRFB, encodings, supportsH264) {
       const e = encodings;
       const list = [e.encodingCopyRect];
       if (this._fbDepth === 24) {
-        if (this.preferVideo && supportsH264) list.push(e.encodingH264, 0x4a56454d); // JumpVNC encoder metadata
+        if (this.videoMbps && supportsH264) {
+          list.push(0x4a510000 | this.videoMbps << 8 | this.videoFps, e.encodingH264, 0x4a56454d);
+        }
         list.push(e.encodingTight, e.encodingTightPNG, e.encodingZRLE,
           e.encodingJPEG, e.encodingHextile, e.encodingRRE, e.encodingZlib);
       }

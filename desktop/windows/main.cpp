@@ -33,6 +33,7 @@ struct ClientInput {
 };
 enum class CaptureMethod : unsigned char { Unavailable = 0, DXGI = 1, GDI = 2 };
 static CaptureMethod captureMethod = CaptureMethod::Unavailable;
+extern "C" unsigned svncMaxVideoFps(void) { return captureMethod == CaptureMethod::DXGI ? 60 : 30; }
 static CursorPresentation cursorPresentation = CursorPresentation::Unknown;
 
 extern "C" rfbBool svncDrawCursor(void) { return cursorPresentation == CursorPresentation::Separate; }

@@ -25,12 +25,12 @@ H264Runtime::~H264Runtime() {
     if (com_) CoUninitialize();
 }
 
-static bool videoType(IMFMediaType* type, const GUID& subtype, unsigned w, unsigned h) {
+static bool videoType(IMFMediaType* type, const GUID& subtype, unsigned w, unsigned h, unsigned fps) {
     return SUCCEEDED(type->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Video)) &&
            SUCCEEDED(type->SetGUID(MF_MT_SUBTYPE, subtype)) &&
            SUCCEEDED(type->SetUINT32(MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive)) &&
            SUCCEEDED(MFSetAttributeSize(type, MF_MT_FRAME_SIZE, w, h)) &&
-           SUCCEEDED(MFSetAttributeRatio(type, MF_MT_FRAME_RATE, H264Encoder::fps, 1)) &&
+           SUCCEEDED(MFSetAttributeRatio(type, MF_MT_FRAME_RATE, fps, 1)) &&
            SUCCEEDED(MFSetAttributeRatio(type, MF_MT_PIXEL_ASPECT_RATIO, 1, 1));
 }
 
@@ -166,8 +166,8 @@ bool H264Encoder::configure(unsigned width, unsigned height) {
     setting(CODECAPI_AVEncCommonQualityVsSpeed, 20);
     ComPtr<IMFMediaType> out, in;
     if (!check(MFCreateMediaType(&out)) || !check(MFCreateMediaType(&in)) ||
-        !videoType(out.Get(), MFVideoFormat_H264, width, height) ||
-        !videoType(in.Get(), MFVideoFormat_NV12, width, height) ||
+        !videoType(out.Get(), MFVideoFormat_H264, width, height, fps) ||
+        !videoType(in.Get(), MFVideoFormat_NV12, width, height, fps) ||
         !check(out->SetUINT32(MF_MT_AVG_BITRATE, bitrate)) ||
         !check(out->SetUINT32(MF_MT_MPEG2_PROFILE, eAVEncH264VProfile_Base)) ||
         !check(transform_->SetOutputType(outputId_, out.Get(), 0)) ||

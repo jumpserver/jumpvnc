@@ -59,9 +59,14 @@ export function measureRFB(BaseRFB, clock = () => performance.now()) {
       const started = clock();
       // Encoding 50 starts with a 32-bit length and big-endian flags. Peek before
       // noVNC consumes them, and commit only after the full rectangle arrives.
-      let encoderMode = null;
+      let encoderMode = null, videoTarget = null, overBudget = false;
       if (encoding === 50 && this._sock.rQlen() >= 8) {
-        const flags = this._sock.rQpeekBytes(8, false)[6] & 3;
+        const [, , , , mbps, fps, status] = this._sock.rQpeekBytes(8, false);
+        const flags = status & 3;
+        if ([3, 6, 8, 14].includes(mbps) && [15, 30, 60].includes(fps)) {
+          videoTarget = { mbps, fps, maxFps: status & 4 ? 60 : 30 };
+          overBudget = Boolean(status & 8);
+        }
         encoderMode = flags === 2 ? 'Hardware' : flags === 1 ? 'Software' : 'Not reported';
       }
       let complete = false;
@@ -72,7 +77,11 @@ export function measureRFB(BaseRFB, clock = () => performance.now()) {
         this.metrics.decode(encodingNames.get(encoding) || String(encoding), clock() - started, complete);
         if (complete) {
           this.hadDataUpdate = true;
-          if (encoding !== 1) this.encoderMode = encoding === 50 ? encoderMode : 'Inactive';
+          if (encoding !== 1) {
+            this.encoderMode = encoding === 50 ? encoderMode : 'Inactive';
+            this.videoTarget = videoTarget;
+          }
+          if (overBudget) this.overBudgetFrames = (this.overBudgetFrames || 0) + 1;
         }
         this.metrics.queue(this._display._renderQ.length);
       }
@@ -98,7 +107,10 @@ export function measureRFB(BaseRFB, clock = () => performance.now()) {
     }
 
     performanceSnapshot() {
+      const overBudgetFrames = this.overBudgetFrames || 0;
+      this.overBudgetFrames = 0;
       return this.metrics.sample({
+        overBudgetFrames, videoTarget: this.videoTarget,
         captureMethod: this.captureMethod || 'Not reported',
         encoderMode: this.encoderMode || 'Not reported',
         width: this._fbWidth, height: this._fbHeight,

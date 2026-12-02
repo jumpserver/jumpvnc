@@ -181,3 +181,16 @@ test('removed or missing quality preferences use video with compatible encodings
     }
   }
 });
+
+test('bitrate and frame rate travel together before H.264, only on a real target change', () => {
+  const { client, sent } = fixture();
+  applyQuality(client, '14', 15);
+  const offer = sent[0].list;
+  assert.equal(offer[offer.indexOf(50) - 1], 0x4a510e0f);
+  applyQuality(client, '14', 15, 3);
+  assert.equal(sent.length, 2);
+  applyQuality(client, 'auto', 15, 0);
+  assert(sent.at(-2).list.includes(0x4a51030f));
+  applyQuality(client, 'sharp');
+  assert(!sent.at(-2).list.some(code => (code >>> 16) === 0x4a51));
+});

@@ -40,7 +40,7 @@ int main(int argc, char** argv) {
             }
             if (inject && i == 30) encoder.failHardwareForTest();
             std::vector<uint8_t> data;
-            if (!encoder.encode(pixels.data(), width * 4, i * 1000 / H264Encoder::fps, data)) return fail(encoder.error());
+            if (!encoder.encode(pixels.data(), width * 4, i * 1000 / encoder.fps, data)) return fail(encoder.error());
             if (inject && i == 30 && (encoder.hardware() || encoder.generation() == generation))
                 return fail("hardware failure did not reset to software");
             if (av_new_packet(packet, static_cast<int>(data.size())) < 0) return fail("packet allocation failed");
@@ -66,7 +66,7 @@ int main(int argc, char** argv) {
     }
     const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - started).count();
     printf("frames=%u bytes=%llu nominal_mbps=%.3f encode_decode_ms=%.2f\n", count,
-           static_cast<unsigned long long>(bytes), bytes * 8.0 * H264Encoder::fps / count / 1000000, ms * 1.0 / count);
+           static_cast<unsigned long long>(bytes), bytes * 8.0 * encoder.fps / count / 1000000, ms * 1.0 / count);
     av_packet_free(&packet); av_frame_free(&decoded); avcodec_free_context(&decoder);
     return count == 180 ? 0 : fail("incomplete output");
 }

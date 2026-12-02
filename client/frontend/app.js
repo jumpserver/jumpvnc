@@ -5,7 +5,7 @@ import { encodings } from './node_modules/@novnc/novnc/core/encodings.js';
 import { supportsWebCodecsH264Decode } from './node_modules/@novnc/novnc/core/util/browser.js';
 import { H264Parser } from './node_modules/@novnc/novnc/core/decoders/h264.js';
 import { installH264AccessUnits } from './h264-access-units.js';
-import { applyQuality, formatReceiveRate, NetworkWindow, qualityProfiles } from './performance.js';
+import { AdaptiveQuality, applyQuality, formatReceiveRate, NetworkWindow, qualityPreference } from './performance.js';
 import { measureRFB } from './rfb-performance.js';
 import { nativeRFB } from './native-rfb.js';
 import { audioRFB } from './system-audio.js';
@@ -101,23 +101,55 @@ function showPanel(name) {
   if (name === 'files' && connected && filesAvailable) readDirectory(directory);
 }
 
-function selectQuality() {
-  const name = $('quality-profile').value;
-  const profile = qualityProfiles[name];
-  if (client) applyQuality(client, name);
-  $('quality-settings').textContent = profile.video
-    ? (supportsWebCodecsH264Decode ? t('viewer.settings.qualityVideoNote')
-      : t('viewer.settings.qualityVideoFallback'))
-    : t('viewer.settings.qualitySharpNote');
-  const label = t(name === 'sharp' ? 'viewer.settings.qualitySharp' : 'viewer.settings.qualityVideo');
+let qualityKey = '';
+let adaptiveQuality = new AdaptiveQuality();
+
+function showVideoTarget(sample) {
+  const target = sample?.videoTarget;
+  const textMode = $('quality-profile').value === 'sharp';
+  $('frame-rate-row').hidden = textMode;
+  $('frame-rate').options[3].disabled = Boolean(target && target.maxFps < 60);
+  let note = '';
+  if (textMode) note = t('viewer.settings.qualitySharpNote');
+  else if (!supportsWebCodecsH264Decode) note = t('viewer.settings.qualityVideoFallback');
+  else if (target) note = t('viewer.settings.videoTarget', target);
+  else if (sample?.lastEncoding) note = t('viewer.settings.targetUnavailable');
+  $('quality-settings').textContent = note;
+  $('quality-settings').hidden = !note;
+  $('diag-video-target').textContent = target ? target.mbps + ' Mbps · ' + target.fps + ' fps' : '—';
+}
+
+function selectQuality(save = false) {
+  const select = $('quality-profile');
+  const pref = qualityPreference(select.value, $('frame-rate').value);
+  adaptiveQuality = new AdaptiveQuality();
+  if (client) applyQuality(client, pref.name, pref.fps);
+  showVideoTarget(null);
+  const label = select.selectedOptions[0].textContent;
   $('header-quality').textContent = label;
   $('header-quality').title = t('viewer.settings.qualityRequest', { quality: label });
-  try { localStorage.setItem('sshvnc.quality', name); } catch { /* Optional preference storage. */ }
+  if (save && qualityKey) {
+    try { localStorage.setItem(qualityKey, JSON.stringify(pref)); } catch { /* Session preference still applies. */ }
+  }
+}
+
+function loadQuality(id) {
+  if (!id || qualityKey === 'sshvnc.quality.' + id) return;
+  qualityKey = 'sshvnc.quality.' + id;
+  let pref = qualityPreference();
+  try {
+    const saved = JSON.parse(localStorage.getItem(qualityKey));
+    pref = qualityPreference(saved?.name ?? localStorage.getItem('sshvnc.quality'), saved?.fps);
+  } catch { /* Use the default for an unreadable preference. */ }
+  $('quality-profile').value = pref.name;
+  $('frame-rate').value = String(pref.fps);
+  selectQuality();
 }
 
 function resetPerformance() {
   stopPerformance?.();
   stopPerformance = undefined;
+  showVideoTarget(null);
   for (const element of document.querySelectorAll('[data-metric]')) element.textContent = '—';
   $('connection-overlay').hidden = true;
   if (diagnostics.open) diagnostics.close();
@@ -153,6 +185,7 @@ function startPerformance(rfb, id, transport) {
       $('diag-decode').textContent = millis(sample.decodeMillis);
       $('diag-capture').textContent = sample.captureMethod;
       $('diag-encoder').textContent = sample.encoderMode;
+      showVideoTarget(sample);
       $('diag-paint').textContent = millis(sample.paintMillis);
       $('diag-wait').textContent = millis(sample.waitMillis);
       $('diag-queue').textContent = `${sample.queue} · peak ${sample.peakQueue}`;
@@ -167,6 +200,7 @@ function startPerformance(rfb, id, transport) {
     let duration = '—';
     let receiveMbps = null;
     let rtt = '—';
+    let rttMillis = null;
     try {
       const snapshot = await call('Performance', id);
       if (!active() || snapshot.id !== id) return;
@@ -176,7 +210,8 @@ function startPerformance(rfb, id, transport) {
       const rate = network.sample(snapshot);
       receiveMbps = rate?.receiveMbps ?? null;
       if (snapshot.rttMillis !== null) rtt = snapshot.rttMillis.toFixed(1);
-      updateLatency(snapshot.rttMillis);
+      rttMillis = snapshot.rttMillis;
+      updateLatency(rttMillis);
       $('diag-received').textContent = formatSize(snapshot.receivedBytes);
     } catch {
       if (active()) {
@@ -185,6 +220,11 @@ function startPerformance(rfb, id, transport) {
       }
     } finally {
       if (active()) {
+        const name = $('quality-profile').value, fps = Number($('frame-rate').value);
+        if (sample && name !== 'sharp' && (name === 'auto' || !fps) &&
+            adaptiveQuality.update(sample, rttMillis, receiveMbps, rfb.videoMbps, rfb.videoFps)) {
+          applyQuality(rfb, name, fps, adaptiveQuality.tier);
+        }
         const { value, unit } = formatReceiveRate(receiveMbps);
         const throughput = unit ? `${value} ${unit}` : value;
         $('diag-receive').textContent = throughput;
@@ -266,6 +306,7 @@ function connectOptions() {
 }
 
 function applySavedServer(server) {
+  loadQuality(server.id);
   savedProfile = server.profile;
   serverName = server.name;
   document.title = serverName + ' · JumpVNC';
@@ -414,7 +455,8 @@ function attachDesktop(profile, connection, resume) {
     if (!account || connected) updateEndpoint();
   });
   rfb.cursorMode = $('cursor-mode').value;
-  applyQuality(rfb, $('quality-profile').value);
+  adaptiveQuality = new AdaptiveQuality();
+  applyQuality(rfb, $('quality-profile').value, $('frame-rate').value);
   rfb.scaleViewport = true;
   rfb.addEventListener('clipboard', ({ detail }) => {
     if (!current() || !connected) return;
@@ -801,7 +843,7 @@ $('overlay-enabled').addEventListener('change', event => {
   $('connection-overlay').hidden = !connected || !enabled;
   try { localStorage.setItem('sshvnc.overlay', String(enabled)); } catch { /* Session preference still applies. */ }
 });
-$('quality-profile').addEventListener('change', selectQuality);
+for (const field of ['quality-profile', 'frame-rate']) $(field).addEventListener('change', () => selectQuality(true));
 $('cursor-mode').addEventListener('change', event => {
   const mode = event.target.value;
   if (client) client.cursorMode = mode;
@@ -884,8 +926,6 @@ async function init() {
   $('connection-status').textContent = t('viewer.status.notConnected');
   try {
     $('overlay-enabled').checked = localStorage.getItem('sshvnc.overlay') !== 'false';
-    const saved = localStorage.getItem('sshvnc.quality');
-    if (Object.hasOwn(qualityProfiles, saved)) $('quality-profile').value = saved;
     const mode = localStorage.getItem('sshvnc.cursorMode');
     if (['auto', 'remote', 'local'].includes(mode)) $('cursor-mode').value = mode;
   } catch { /* Use video if preference storage is unavailable. */ }

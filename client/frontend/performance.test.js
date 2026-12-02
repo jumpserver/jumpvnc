@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { formatReceiveRate, NetworkWindow, PerformanceWindow } from './performance.js';
+import { AdaptiveQuality, qualityPreference, formatReceiveRate, NetworkWindow, PerformanceWindow } from './performance.js';
 import { captureStatusEncoding, cursorStatusEncoding, measureRFB } from './rfb-performance.js';
 
 test('capture and encoder diagnostics follow server reports, including fallback and idle periods', () => {
@@ -170,4 +170,36 @@ test('sampling retains an unfinished rectangle across windows', () => {
   metrics.decode('Tight', 3, true);
   now = 2000;
   assert.equal(metrics.sample().decodeMillis, 5);
+});
+
+test('automatic quality needs confirmed video, sustains pressure before dropping, and only recovers with motion', () => {
+  const auto = new AdaptiveQuality();
+  const sample = { videoTarget: { mbps: 6, fps: 30, maxFps: 30 }, encodings: [['H.264', 20]],
+    updatesPerSecond: 20, overBudgetFrames: 0, waitMillis: 0, receiveBacklog: 0 };
+  const tick = rtt => auto.update(sample, rtt, 2, sample.videoTarget.mbps, sample.videoTarget.fps);
+  tick(20);
+  assert.equal(tick(120), false);
+  assert.equal(tick(120), true);
+  assert.equal(auto.tier, 0);
+  sample.videoTarget = { mbps: 3, fps: 15, maxFps: 30 };
+  for (let i = 0; i < 7; i++) assert.equal(tick(20), false);
+  assert.equal(tick(20), true);
+  assert.equal(auto.tier, 1);
+  sample.encodings = [];
+  for (let i = 0; i < 15; i++) tick(300);
+  assert.equal(auto.tier, 1);
+  sample.encodings = [['H.264', 20]];
+  assert.equal(auto.update(sample, 300, 5, 14, 60), false);
+  assert.equal(auto.update({ ...sample, videoTarget: null }, null, 5, 6, 30), false);
+  assert.deepEqual(qualityPreference('video', 'invalid'), { name: 'auto', fps: 0 });
+  assert.deepEqual(qualityPreference('sharp', 60), { name: 'sharp', fps: 60 });
+});
+
+test('frame-budget pressure lowers the target without SSH RTT, including capture-limited sessions', () => {
+  const auto = new AdaptiveQuality();
+  const sample = { videoTarget: { mbps: 6, fps: 30, maxFps: 30 }, encodings: [['H.264', 4]],
+    updatesPerSecond: 4, overBudgetFrames: 2, waitMillis: 0, receiveBacklog: 0 };
+  assert.equal(auto.update(sample, null, 1, 6, 60), false);
+  assert.equal(auto.update(sample, null, 1, 6, 60), true);
+  assert.equal(auto.tier, 0);
 });

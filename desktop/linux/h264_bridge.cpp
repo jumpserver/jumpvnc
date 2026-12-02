@@ -2,10 +2,10 @@
 #include "h264_bridge.h"
 #include "h264_encoder.h"
 #include <cstdio>
+#include <algorithm>
 #include <map>
 #include <memory>
 #include <chrono>
-#include <thread>
 
 static uint64_t milliseconds() {
     return std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -14,8 +14,10 @@ static uint64_t milliseconds() {
 
 struct VideoClient {
     H264Encoder encoder;
+    unsigned requestedFps = 0;
     bool reset = true;
     bool reportEncoder = false;
+    bool writeOverBudget = false;
     uint64_t lastFrame = 0;
     uint64_t reportAt = milliseconds();
     uint64_t bytes = 0, frames = 0, encodeMs = 0;
@@ -25,10 +27,15 @@ struct VideoClient {
 // LibVNCServer and these encoders are owned by the backend event-loop thread.
 static std::map<rfbClientPtr, std::unique_ptr<VideoClient>> clients;
 
-extern "C" rfbBool svncH264Select(rfbClientPtr cl) {
+extern "C" rfbBool svncH264Select(rfbClientPtr cl, unsigned quality) {
     if (clients.size() >= 2 || cl->screen != cl->scaledScreen || cl->format.bitsPerPixel != 32 ||
         !cl->format.trueColour) return FALSE;
     auto video = std::make_unique<VideoClient>();
+    if (quality) {
+        video->requestedFps = quality & 255;
+        video->encoder.fps = std::min(video->requestedFps, 30u);
+        video->encoder.bitrate = ((quality >> 8) & 255) * 1000000;
+    }
     if (!video->encoder.init(cl->screen->width, cl->screen->height)) {
         fprintf(stderr, "h264.unavailable error=%s size=%dx%d; retaining RFB fallback\n",
                 video->encoder.error(), cl->screen->width, cl->screen->height);
@@ -36,9 +43,14 @@ extern "C" rfbBool svncH264Select(rfbClientPtr cl) {
     }
     video->generation = video->encoder.generation();
     fprintf(stderr, "h264.ready encoder=%s hardware=%d target_bps=%u max_fps=%u\n",
-            video->encoder.name(), static_cast<int>(video->encoder.hardware()), H264Encoder::bitrate, H264Encoder::fps);
+            video->encoder.name(), static_cast<int>(video->encoder.hardware()), video->encoder.bitrate, video->encoder.fps);
     clients[cl] = std::move(video);
     return TRUE;
+}
+// Leave the latest dirty region pending without blocking other clients or input.
+extern "C" rfbBool svncH264FrameDue(rfbClientPtr cl) {
+    const auto found = clients.find(cl);
+    return found == clients.end() || milliseconds() - found->second->lastFrame >= 1000 / found->second->encoder.fps;
 }
 extern "C" void svncH264Reset(rfbClientPtr cl) { clients.erase(cl); }
 extern "C" void svncH264Offered(rfbClientPtr cl, unsigned encoding) {
@@ -59,12 +71,7 @@ extern "C" rfbBool svncH264Send(rfbClientPtr cl) {
         ok = video.encoder.init(cl->screen->width, cl->screen->height, video.encoder.hardware());
         video.reset = true;
     }
-    // Bound cadence without creating a queue of historical input frames.
-    // The next capture acquires the latest available desktop image.
-    uint64_t now = milliseconds();
-    if (video.lastFrame && now - video.lastFrame < 1000 / H264Encoder::fps)
-        std::this_thread::sleep_for(std::chrono::milliseconds(1000 / H264Encoder::fps - (now - video.lastFrame)));
-    now = milliseconds();
+    const auto now = milliseconds();
     video.lastFrame = now;
     std::vector<uint8_t> bytes;
     ok = ok && video.encoder.encode(reinterpret_cast<const uint8_t*>(cl->screen->frameBuffer),
@@ -79,7 +86,8 @@ extern "C" rfbBool svncH264Send(rfbClientPtr cl) {
         cl->preferredEncoding = fallback;
         return rfbSendRectEncodingRaw(cl, 0, 0, cl->scaledScreen->width, cl->scaledScreen->height);
     }
-    video.encodeMs += milliseconds() - now;
+    const auto encodeMs = milliseconds() - now;
+    video.encodeMs += encodeMs;
     if (video.generation != video.encoder.generation()) {
         video.generation = video.encoder.generation();
         video.reset = true;
@@ -109,14 +117,20 @@ extern "C" rfbBool svncH264Send(rfbClientPtr cl) {
     dword(8, 50); dword(12, static_cast<unsigned>(bytes.size()));
     unsigned flags = video.reset ? 2 : 0;
     if (video.reportEncoder) flags |= video.encoder.hardware() ? 0x200 : 0x100;
+    if (video.requestedFps) {
+        flags |= (video.encoder.bitrate / 1000000) << 24 | video.encoder.fps << 16;
+        if (video.writeOverBudget || encodeMs * video.encoder.fps > 1000) flags |= 0x800;
+    }
     dword(16, flags);
     video.reset = false;
+    const auto writeStarted = milliseconds();
     if (rfbWriteExact(cl, reinterpret_cast<char*>(header), sizeof(header)) < 0 ||
         (!bytes.empty() && rfbWriteExact(cl, reinterpret_cast<const char*>(bytes.data()),
                                         static_cast<int>(bytes.size())) < 0)) {
         rfbCloseClient(cl);
         return FALSE;
     }
+    video.writeOverBudget = (milliseconds() - writeStarted) * video.encoder.fps > 1000;
     rfbStatRecordEncodingSent(cl, 50, static_cast<int>(sizeof(header) + bytes.size()),
                               cl->screen->width * cl->screen->height * 4);
     return TRUE;

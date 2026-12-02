@@ -38,7 +38,7 @@ button.danger:hover:enabled { background: #fff4f4; }
 #connection-name { font-size: 12px; font-weight: 550; max-width: 170px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .desktop-chip { display: flex; align-items: center; justify-content: center; gap: 7px; background: transparent; padding: 0 6px; height: 100%; flex: none; color: #606873; }
 .desktop-chip svg { width: 15px; height: 15px; }
-.connection-metrics { display: flex; align-items: center; gap: 10px; color: #777e87; font-size: 10.5px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.connection-metrics { display: flex; align-items: center; gap: 10px; color: #777e87; font-size: 11px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .signal-indicator { --app-region: no-drag; display: grid; place-items: center; width: 28px; height: 26px; padding: 0; border: 0; background: transparent; color: #a4aab3; }
 .signal-indicator[aria-expanded="true"] { background: #d1d6da; }
 .signal-indicator > svg { width: 16px; height: 15px; }
@@ -137,6 +137,7 @@ summary { cursor: pointer; }
 .setting-row { display: flex; align-items: center; justify-content: space-between; color: #303641; }
 .setting-row select { width: auto; min-width: 110px; padding: 4px 8px; }
 .setting-note { color: #586572; font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; text-wrap: pretty; }
+#frame-rate-row { margin-top: 10px; }
 #quality-settings { margin-top: 5px; }
 .connection-info { font-size: 13px; font-weight: 550; line-height: 1.5; overflow-wrap: anywhere; user-select: text; }
 #connection-backend { margin: 2px 0 8px; }

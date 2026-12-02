@@ -23,8 +23,8 @@ public:
     H264Encoder() = default;
     H264Encoder(const H264Encoder&) = delete;
     H264Encoder& operator=(const H264Encoder&) = delete;
-    static constexpr unsigned bitrate = 6000000;
-    static constexpr unsigned fps = 30;
+    unsigned bitrate = 6000000;
+    unsigned fps = 30;
     ~H264Encoder();
     bool init(unsigned width, unsigned height, bool preferHardware = true);
     bool encode(const uint8_t* bgra, size_t pitch, int64_t time100ns,

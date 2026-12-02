@@ -14,7 +14,7 @@ extern "C" {
 // produce one access unit immediately; encoders that buffer frames fall back.
 class H264Encoder {
 public:
-    static constexpr unsigned bitrate = 6000000, fps = 30;
+    unsigned bitrate = 6000000, fps = 30;
     H264Encoder() = default;
     H264Encoder(const H264Encoder&) = delete;
     H264Encoder& operator=(const H264Encoder&) = delete;

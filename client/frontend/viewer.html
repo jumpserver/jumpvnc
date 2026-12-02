@@ -15,7 +15,7 @@
         <button id="status-indicator" class="signal-indicator" type="button" data-level="0" aria-label="会话诊断" title="会话诊断" data-i18n-aria-label="viewer.diagnostics.title" data-i18n-title="viewer.diagnostics.title" aria-haspopup="dialog" aria-controls="session-diagnostics" aria-expanded="false"><svg viewBox="0 0 18 16" aria-hidden="true" fill="currentColor"><g id="signal-bars"><rect class="signal-bar" x="1" y="11" width="3" height="4" rx=".8"/><rect class="signal-bar" x="5.5" y="8" width="3" height="7" rx=".8"/><rect class="signal-bar" x="10" y="4.5" width="3" height="10.5" rx=".8"/><rect class="signal-bar" x="14.5" y="1" width="3" height="14" rx=".8"/></g></svg></button>
         <span id="header-bandwidth" data-metric title="桌面接收速率，不含文件传输" data-i18n-title="viewer.metrics.receiveTitle">—</span>
         <span id="header-resolution" data-metric title="远端画面分辨率" data-i18n-title="viewer.metrics.resolutionTitle">—</span>
-        <span id="header-quality" title="客户端请求的画质档位" data-i18n-title="viewer.metrics.qualityTitle" data-i18n="viewer.settings.qualityVideo">视频</span>
+        <span id="header-quality" title="客户端请求的画质档位" data-i18n-title="viewer.metrics.qualityTitle" data-i18n="viewer.settings.qualityAuto">自动</span>
       </div>
     </div>
     <nav class="toolbar" aria-label="桌面工具" data-i18n-aria-label="viewer.toolbar.desktopTools">
@@ -84,7 +84,18 @@
           <button id="send-secure-attention" type="button" data-i18n="viewer.settings.sendCad" disabled>发送 Ctrl+Alt+Del</button>
         </section>
         <section class="setting-section">
-          <label class="setting-row" for="quality-profile"><span data-i18n="viewer.settings.quality">画质</span><select id="quality-profile" aria-describedby="quality-settings"><option value="video" selected data-i18n="viewer.settings.qualityVideo">视频</option><option value="sharp" data-i18n="viewer.settings.qualitySharp">清晰</option></select></label>
+          <label class="setting-row" for="quality-profile"><span data-i18n="viewer.settings.quality">画质</span>
+            <select id="quality-profile" aria-describedby="quality-settings">
+              <option value="auto" data-i18n="viewer.settings.qualityAuto">自动</option>
+              <option value="6" data-i18n="viewer.settings.qualityStandard">标准 · 6 Mbps</option>
+              <option value="8" data-i18n="viewer.settings.qualityHD">高清 · 8 Mbps</option>
+              <option value="14" data-i18n="viewer.settings.qualityUltra">超清 · 14 Mbps</option>
+              <option value="sharp" data-i18n="viewer.settings.qualitySharp">文本优先</option>
+            </select>
+          </label>
+          <label class="setting-row" id="frame-rate-row" for="frame-rate"><span data-i18n="viewer.settings.frameRate">帧率上限</span>
+            <select id="frame-rate"><option value="0" data-i18n="viewer.settings.qualityAuto">自动</option><option value="15">15 fps</option><option value="30">30 fps</option><option value="60">60 fps</option></select>
+          </label>
           <p id="quality-settings" class="setting-note"></p>
         </section>
         <section class="setting-section">
@@ -110,6 +121,7 @@
       <dl lang="en">
         <dt title="Completed rectangles in the latest sample, grouped by encoding">Framebuffer encoding</dt><dd id="diag-encoding" data-metric>—</dd>
         <dt>Capture method</dt><dd id="diag-capture" data-metric>—</dd>
+        <dt>H.264 target</dt><dd id="diag-video-target" data-metric>—</dd>
         <dt>Server H.264 encoder</dt><dd id="diag-encoder" data-metric>—</dd>
       </dl>
       <dl lang="en" aria-label="Client rendering">
