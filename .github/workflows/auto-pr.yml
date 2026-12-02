@@ -1,0 +1,31 @@
+name: Open pull request
+
+on:
+  push:
+    branches: ['pr@*@*']
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  open-pr:
+    if: github.event.created && !github.event.deleted
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check for an existing pull request
+        id: existing
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          target_and_topic=${GITHUB_REF_NAME#pr@}
+          number=$(gh api --method GET "repos/$GITHUB_REPOSITORY/pulls" \
+            -f state=open -f "base=${target_and_topic%%@*}" \
+            -f "head=$GITHUB_REPOSITORY_OWNER:$GITHUB_REF_NAME" --jq '.[0].number // empty')
+          echo "number=$number" >> "$GITHUB_OUTPUT"
+
+      - name: Open pull request from the branch name
+        if: steps.existing.outputs.number == ''
+        uses: jumpserver/action-generic-handler@2ba1f1d673c3e6b2a654b425a6d49be5dc771fac
+        env:
+          GITHUB_TOKEN: ${{ secrets.PRIVATE_TOKEN || github.token }}
