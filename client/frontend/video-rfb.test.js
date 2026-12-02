@@ -7,6 +7,8 @@ import { applyQuality } from './performance.js';
 function fixture(support = true) {
   const sent = [];
   class Base {
+    static cursors = { none: { w: 0, h: 0 } };
+    _refreshCursor() {}
     // Model noVNC's normal FramebufferUpdate dispatch, including its immediate request.
     _normalMsg() {
       if (!this._FBU.rects && this._sock.rQpeek8() !== 0) return 'stock';
@@ -32,6 +34,30 @@ function fixture(support = true) {
     _FBU: { rects: 0 }, _display: { pending: () => false }, complete: true });
   return { client, sent };
 }
+
+test('remote cursor renegotiates pixels live and restores shape updates on the same connection', () => {
+  const { client, sent } = fixture();
+  client._rfbConnectionState = 'connecting';
+  client.cursorMode = 'remote';
+  assert.equal(sent.length, 0);
+  client._sendEncodings();
+  const remote = sent[0].list;
+  assert(!remote.includes(encodings.pseudoEncodingCursor));
+  assert(!remote.includes(encodings.pseudoEncodingVMwareCursor));
+  client._rfbConnectionState = 'connected';
+  client.cursorMode = 'auto';
+  const local = sent[1].list;
+  assert(local.includes(encodings.pseudoEncodingCursor));
+  assert(local.includes(encodings.pseudoEncodingVMwareCursor));
+  assert.deepEqual(sent[2].refresh.slice(1), [false, 0, 0, 2560, 1440]);
+  client.cursorMode = 'local';
+  client.cursorMode = 'invalid';
+  assert.equal(client.cursorMode, 'local');
+  assert.equal(sent.length, 3);
+  client.cursorMode = 'remote';
+  assert.deepEqual(sent[3].list, remote);
+  assert.deepEqual(sent[4].refresh, sent[2].refresh);
+});
 
 test('normal RFB never advertises video; explicit video needs WebCodecs and full depth', () => {
   for (const support of [true, false]) {

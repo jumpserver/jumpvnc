@@ -53,6 +53,22 @@ test('cursor changes, hidden shapes and the local dot retain base behavior', () 
   assert.equal(client._cursorImage.w, 0);
 });
 
+test('smart cursor follows remote visibility and restores the cached local shape', () => {
+  const image = { rgbaPixels: Uint8Array.of(0, 0, 0, 255), w: 1, h: 1, hotx: 0, hoty: 0 };
+  const { client, rendered } = cursorFixture(image, 1);
+  client._cursor = { _target: { style: {} }, clear() { rendered.push('hidden'); } };
+  client.cursorMode = 'auto';
+  for (const state of [undefined, 'embedded', 'hidden', 'separate']) {
+    client.cursorPresentation = state;
+    client._refreshCursor();
+  }
+  assert.deepEqual(rendered, [image, 'hidden', 'hidden', image]);
+  client.cursorMode = 'remote';
+  client._refreshCursor();
+  assert.equal(rendered.at(-1), 'hidden');
+  assert.equal(client._cursorImage, image);
+});
+
 function fixture({ notify = false, provide = true, text = true, viewOnly = false, connected = true } = {}) {
   const sent = [];
   class Base {

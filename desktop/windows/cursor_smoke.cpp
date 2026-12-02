@@ -25,6 +25,10 @@ extern "C" void rfbStatRecordEncodingSent(rfbClientPtr, uint32_t, int, int) {}
 extern "C" void rfbMakeRichCursorFromXCursor(rfbScreenInfoPtr, rfbCursorPtr) { check(false, "unexpected conversion"); }
 static rfbCursorPtr cursorFor(rfbClientPtr cl) { return cl->screen->cursor; }
 int main() {
+    check(classifyCursor(true, false) == CursorPresentation::Separate, "visible system cursor needs a shape");
+    check(classifyCursor(true, true) == CursorPresentation::Embedded, "captured cursor must not be drawn twice");
+    check(classifyCursor(false, false) == CursorPresentation::Hidden &&
+          classifyCursor(false, true) == CursorPresentation::Hidden, "hidden system cursor must stay hidden");
     unsigned char black[] = {64, 32, 16, 0, 0, 0, 0, 0, 12, 34, 56, 0};
     const unsigned char white[] = {191, 159, 143, 0, 255, 255, 255, 0, 12, 34, 56, 0};
     unsigned char alpha[3]{};
@@ -58,5 +62,5 @@ int main() {
     screen.cursor = nullptr; wire.clear();
     check(svncSendCursorShape(&client) && wire.size() == 14 && wire[4] == 0 && wire[5] == 0, "hidden cursor");
     svncCursorReset(&client);
-    puts("PASS: alpha recovery, straight RGBA wire bytes, hotspot, legacy isolation, reset and hidden cursor");
+    puts("PASS: cursor presentation, alpha recovery, RGBA wire bytes, hotspot, legacy isolation, reset and hidden cursor");
 }

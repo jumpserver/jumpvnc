@@ -38,6 +38,11 @@ export function nativeRFB(BaseRFB) {
     }
 
     _refreshCursor() {
+      if (this.cursorMode === 'remote' || (this.cursorMode === 'auto' &&
+          (this.cursorPresentation === 'embedded' || this.cursorPresentation === 'hidden'))) {
+        if (this._cursor?._target) this._cursor.clear();
+        return;
+      }
       const original = this._cursorImage;
       // Keep noVNC's local dot fallback at its normal CSS size.
       if (!original || this._shouldShowDotCursor()) return super._refreshCursor();

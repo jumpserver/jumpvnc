@@ -22,8 +22,11 @@ svnc_replace("    rfbStatRecordMessageSent(cl, rfbFramebufferUpdate, 0, 0);"
 "    if (cl->preferredEncoding == 50 && (!sraRgnEmpty(updateRegion) || !sraRgnEmpty(updateCopyRegion))) {\n        sraRgnOr(updateRegion, updateCopyRegion);\n        sraRegion *bounds = sraRgnBBox(updateRegion);\n        sraRgnDestroy(updateRegion);\n        updateRegion = bounds;\n        sraRgnMakeEmpty(updateCopyRegion);\n    }\n    rfbStatRecordMessageSent(cl, rfbFramebufferUpdate, 0, 0);")
 svnc_replace("        case rfbEncodingRRE:\n            if (!rfbSendRectEncodingRRE" "        case 50:\n            if (!svncH264Send(cl, x, y, w, h)) goto updateFailed;\n            break;\n        case rfbEncodingRRE:\n            if (!rfbSendRectEncodingRRE")
 svnc_replace("#include \"cursor_bridge.h\"" "#include \"cursor_bridge.h\"\n#include \"capture_status.h\"")
-svnc_replace("        svncCursorReset(cl);" "        svncCursorReset(cl);\n        svncCaptureEnable(cl, FALSE);")
-svnc_replace("            case 0x574d5664:" "            case SVNC_CAPTURE_STATUS:\n                svncCaptureEnable(cl, TRUE);\n                break;\n            case 0x574d5664:")
+svnc_replace("        svncCursorReset(cl);" "        svncCursorReset(cl);\n        svncCaptureEnable(cl, 0);")
+svnc_replace("            case 0x574d5664:" "            case SVNC_CAPTURE_STATUS:\n            case SVNC_CURSOR_STATUS:\n                svncCaptureEnable(cl, enc);\n                break;\n            case 0x574d5664:")
+# DXGI can already include the pointer in the captured pixels.
+svnc_replace("rfbShowCursor(cl);" "if (svncDrawCursor()) rfbShowCursor(cl);")
+svnc_replace("rfbHideCursor(cl);" "if (svncDrawCursor()) rfbHideCursor(cl);")
 svnc_replace("    rfbBool sendServerIdentity = FALSE;" "    int captureStatus = svncPendingCapture(cl);\n    rfbBool sendServerIdentity = FALSE;")
 svnc_replace("!!sendSupportedEncodings + !!sendServerIdentity));" "!!sendSupportedEncodings + !!sendServerIdentity + (captureStatus >= 0)));")
 svnc_replace("   if (sendCursorShape) {" "   if (captureStatus >= 0) svncAppendCapture(cl, captureStatus);\n   if (sendCursorShape) {")

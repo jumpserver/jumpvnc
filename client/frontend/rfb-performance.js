@@ -5,6 +5,7 @@ const encodingNames = new Map([
   [7, 'Tight'], [16, 'ZRLE'], [-260, 'TightPNG'], [21, 'JPEG'], [50, 'H.264'],
 ]);
 export const captureStatusEncoding = 0x4a564350; // JumpVNC "JVCP"
+export const cursorStatusEncoding = 0x4a564353; // JVCS: capture method (low nibble), cursor presentation (high nibble)
 
 // Adapter for the pinned noVNC 1.7.0 internals. It observes the decoder and
 // Canvas calls without changing protocol parsing, update requests or rendering.
@@ -39,9 +40,17 @@ export function measureRFB(BaseRFB, clock = () => performance.now()) {
     }
 
     _handleRect() {
-      if (this._FBU.encoding !== captureStatusEncoding) return super._handleRect();
+      const encoding = this._FBU.encoding;
+      if (encoding !== captureStatusEncoding && encoding !== cursorStatusEncoding) return super._handleRect();
       if (this._sock.rQwait('JumpVNC capture status', 1)) return false;
-      this.captureMethod = ['Unavailable', 'DXGI', 'GDI'][this._sock.rQshift8()] || 'Not reported';
+      const status = this._sock.rQshift8();
+      this.captureMethod = ['Unavailable', 'DXGI', 'GDI'][status & 15] || 'Not reported';
+      const presentation = encoding === cursorStatusEncoding
+        ? ['unknown', 'separate', 'embedded', 'hidden'][status >> 4] : undefined;
+      if (this.cursorPresentation !== presentation) {
+        this.cursorPresentation = presentation;
+        this._refreshCursor();
+      }
       return true;
     }
 

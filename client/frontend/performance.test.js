@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { formatReceiveRate, NetworkWindow, PerformanceWindow } from './performance.js';
-import { captureStatusEncoding, measureRFB } from './rfb-performance.js';
+import { captureStatusEncoding, cursorStatusEncoding, measureRFB } from './rfb-performance.js';
 
 test('capture and encoder diagnostics follow server reports, including fallback and idle periods', () => {
   class Base {
@@ -10,6 +10,7 @@ test('capture and encoder diagnostics follow server reports, including fallback 
       this._FBU = {};
     }
     _handleDataRect() { return this.complete; }
+    _refreshCursor() { this.refreshes = (this.refreshes || 0) + 1; }
   }
   let now = 0;
   const viewer = new (measureRFB(Base, () => ++now))();
@@ -25,6 +26,16 @@ test('capture and encoder diagnostics follow server reports, including fallback 
   }
   available = false;
   assert.equal(viewer._handleRect(), false);
+  viewer._FBU.encoding = cursorStatusEncoding;
+  assert.equal(viewer._handleRect(), false);
+  assert.equal(viewer.cursorPresentation, undefined);
+  available = true;
+  for (const [status, presentation] of [[0x21, 'embedded'], [0x31, 'hidden'], [0x12, 'separate'], [0x12, 'separate']]) {
+    byte = status;
+    assert.equal(viewer._handleRect(), true);
+    assert.equal(viewer.cursorPresentation, presentation);
+  }
+  assert.equal(viewer.refreshes, 3);
   viewer._FBU.encoding = 50;
   viewer.complete = true;
   for (const [code, mode] of [[0, 'Not reported'], [1, 'Software'], [2, 'Hardware']]) {

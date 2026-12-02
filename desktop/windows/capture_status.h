@@ -6,9 +6,12 @@ extern "C" {
 #endif
 /* Negotiated JVCP pseudo-rectangle: zero geometry, one byte of capture state. */
 #define SVNC_CAPTURE_STATUS 0x4a564350
-void svncCaptureEnable(rfbClientPtr client, rfbBool enabled);
+/* JVCS adds cursor presentation in the high nibble of the JVCP capture byte. */
+#define SVNC_CURSOR_STATUS 0x4a564353
+void svncCaptureEnable(rfbClientPtr client, int encoding);
+rfbBool svncDrawCursor(void);
 int svncPendingCapture(rfbClientPtr client);
-void svncAppendCapture(rfbClientPtr client, int method);
+void svncAppendCapture(rfbClientPtr client, int status);
 #ifdef __cplusplus
 }
 #endif

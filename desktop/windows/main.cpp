@@ -27,31 +27,37 @@ using Microsoft::WRL::ComPtr;
 struct ClientInput {
     std::set<WORD> keys;
     int buttons = 0;
-    bool reportCapture = false;
+    int captureEncoding = 0;
     int lastCapture = -1;
     ULONGLONG created = GetTickCount64();
 };
 enum class CaptureMethod : unsigned char { Unavailable = 0, DXGI = 1, GDI = 2 };
 static CaptureMethod captureMethod = CaptureMethod::Unavailable;
+static CursorPresentation cursorPresentation = CursorPresentation::Unknown;
 
-extern "C" void svncCaptureEnable(rfbClientPtr client, rfbBool enabled) {
+extern "C" rfbBool svncDrawCursor(void) { return cursorPresentation == CursorPresentation::Separate; }
+extern "C" void svncCaptureEnable(rfbClientPtr client, int encoding) {
     auto &state = *static_cast<ClientInput *>(client->clientData);
-    state.reportCapture = enabled;
+    if (encoding == SVNC_CAPTURE_STATUS && state.captureEncoding == SVNC_CURSOR_STATUS) return;
+    state.captureEncoding = encoding;
     state.lastCapture = -1;
 }
 extern "C" int svncPendingCapture(rfbClientPtr client) {
     const auto &state = *static_cast<ClientInput *>(client->clientData);
-    const int method = static_cast<int>(captureMethod);
-    return state.reportCapture && state.lastCapture != method ? method : -1;
+    int status = static_cast<int>(captureMethod);
+    if (state.captureEncoding == SVNC_CURSOR_STATUS)
+        status |= static_cast<int>(cursorPresentation) << 4;
+    return state.captureEncoding && state.lastCapture != status ? status : -1;
 }
-extern "C" void svncAppendCapture(rfbClientPtr client, int method) {
+extern "C" void svncAppendCapture(rfbClientPtr client, int status) {
     // Called immediately after the framebuffer update header, before pixel rectangles.
     rfbFramebufferUpdateRectHeader rect{};
-    rect.encoding = htonl(SVNC_CAPTURE_STATUS);
+    auto &state = *static_cast<ClientInput *>(client->clientData);
+    rect.encoding = htonl(state.captureEncoding);
     memcpy(client->updateBuf + client->ublen, &rect, sz_rfbFramebufferUpdateRectHeader);
     client->ublen += sz_rfbFramebufferUpdateRectHeader;
-    client->updateBuf[client->ublen++] = static_cast<char>(method);
-    static_cast<ClientInput *>(client->clientData)->lastCapture = method;
+    client->updateBuf[client->ublen++] = static_cast<char>(status);
+    state.lastCapture = status;
 }
 static std::map<WORD, unsigned> keyOwners;
 static unsigned buttonOwners[3]{};
@@ -201,7 +207,7 @@ static void pointer(int mask, int x, int y, rfbClientPtr cl) {
         injectInput(i, "wheel");
     }
     state.buttons = mask;
-    rfbDefaultPtrAddEvent(mask, x, y, cl);
+    // pollCursor publishes the position Windows accepted, including any ClipCursor limits.
 }
 static void releaseKeys(rfbClientPtr cl) {
     if (!cl || !cl->clientData)
@@ -344,9 +350,11 @@ struct Capture {
     ComPtr<IDXGIOutputDuplication> duplication;
     ComPtr<ID3D11Texture2D> staging;
     GdiCapture gdi;
+    bool dxgiCursorInFrame = false;
     int width = 0, height = 0;
     void reset() {
         duplication.Reset();
+        dxgiCursorInFrame = false;
         staging.Reset();
         context.Reset();
         device.Reset();
@@ -436,6 +444,9 @@ struct Capture {
             return 0;
         if (FAILED(hr))
             return -1;
+        // A mouse-only frame carries valid pointer state without new desktop pixels.
+        if (info.LastMouseUpdateTime.QuadPart != 0)
+            dxgiCursorInFrame = !info.PointerPosition.Visible;
         if (info.LastPresentTime.QuadPart == 0) {
             duplication->ReleaseFrame();
             return 0;
@@ -721,8 +732,11 @@ int wmain(int argc, wchar_t **argv) {
                 nextRecovery = now + 250;
             }
         }
-        if (s->clientHead && (!consoleCapture || desktopAvailable))
-            pollCursor(s);
+        auto nextCursor = CursorPresentation::Hidden;
+        if (captureReady && s->clientHead && (!consoleCapture || desktopAvailable)) {
+            nextCursor = cursorPresentation;
+            pollCursor(s, capture.dxgiCursorInFrame, nextCursor);
+        }
         if (clipboardWindow && now >= nextClipboard && onActiveDesktop()) {
             nextClipboard = now + 100;
             pollClipboard(s);
@@ -731,10 +745,12 @@ int wmain(int argc, wchar_t **argv) {
         sasCapture.method = !captureReady ? "pending" : (capture.gdi.pixels ? "gdi" : "dxgi");
         const auto method = !captureReady ? CaptureMethod::Unavailable :
                             capture.gdi.pixels ? CaptureMethod::GDI : CaptureMethod::DXGI;
-        if (method != captureMethod) {
+        if (method != captureMethod || nextCursor != cursorPresentation) {
+            const bool redraw = (nextCursor == CursorPresentation::Embedded) !=
+                                (cursorPresentation == CursorPresentation::Embedded);
             captureMethod = method;
-            // Wake incremental requests even when the first recovered frame is unchanged.
-            rfbMarkRectAsModified(s, 0, 0, 1, 1);
+            cursorPresentation = nextCursor;
+            rfbMarkRectAsModified(s, 0, 0, redraw ? s->width : 1, redraw ? s->height : 1);
         }
         if (sasCapture.client && now >= sasCapture.nextSample) {
             logSasCapture("after");

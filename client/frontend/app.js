@@ -158,7 +158,9 @@ function startPerformance(rfb, id, transport) {
       $('diag-queue').textContent = `${sample.queue} · peak ${sample.peakQueue}`;
       $('diag-backlog').textContent = formatSize(sample.receiveBacklog);
       $('header-resolution').textContent = sample.width + ' × ' + sample.height;
-      $('diag-cursor').textContent = !sample.cursorShapeUpdates ? 'Not reported'
+      $('diag-cursor').textContent = rfb.cursorPresentation === 'hidden' ? 'Hidden'
+        : rfb.cursorMode === 'remote' || (rfb.cursorMode === 'auto' && rfb.cursorPresentation === 'embedded') ? 'Remote'
+        : !sample.cursorShapeUpdates ? 'Not reported'
         : sample.cursorWidth && sample.cursorHeight
           ? `Local · ${sample.cursorWidth} × ${sample.cursorHeight}` : 'Hidden';
     }
@@ -411,6 +413,7 @@ function attachDesktop(profile, connection, resume) {
     desktopName = detail.name;
     if (!account || connected) updateEndpoint();
   });
+  rfb.cursorMode = $('cursor-mode').value;
   applyQuality(rfb, $('quality-profile').value);
   rfb.scaleViewport = true;
   rfb.addEventListener('clipboard', ({ detail }) => {
@@ -799,6 +802,11 @@ $('overlay-enabled').addEventListener('change', event => {
   try { localStorage.setItem('sshvnc.overlay', String(enabled)); } catch { /* Session preference still applies. */ }
 });
 $('quality-profile').addEventListener('change', selectQuality);
+$('cursor-mode').addEventListener('change', event => {
+  const mode = event.target.value;
+  if (client) client.cursorMode = mode;
+  try { localStorage.setItem('sshvnc.cursorMode', mode); } catch { /* Session preference still applies. */ }
+});
 $('files-toggle').addEventListener('click', () => showPanel(activePanel === 'files' ? null : 'files'));
 $('settings-toggle').addEventListener('click', () => showPanel(activePanel === 'settings' ? null : 'settings'));
 $('send-secure-attention').addEventListener('click', () => {
@@ -878,6 +886,8 @@ async function init() {
     $('overlay-enabled').checked = localStorage.getItem('sshvnc.overlay') !== 'false';
     const saved = localStorage.getItem('sshvnc.quality');
     if (Object.hasOwn(qualityProfiles, saved)) $('quality-profile').value = saved;
+    const mode = localStorage.getItem('sshvnc.cursorMode');
+    if (['auto', 'remote', 'local'].includes(mode)) $('cursor-mode').value = mode;
   } catch { /* Use video if preference storage is unavailable. */ }
   selectQuality();
   await connect({ reloadSaved: true });

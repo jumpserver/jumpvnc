@@ -254,14 +254,15 @@ static void pollClipboard(rfbScreenInfoPtr screen) {
 
 // Convert the real Windows cursor to a rich RFB cursor. Drawing on black and
 // white backgrounds distinguishes transparent pixels, including legacy masks.
-static void pollCursor(rfbScreenInfoPtr screen) {
+static void pollCursor(rfbScreenInfoPtr screen, bool cursorInFrame, CursorPresentation &presentation) {
     CURSORINFO info{sizeof(info)};
     if (!GetCursorInfo(&info))
         return;
-    bool visible = (info.flags & CURSOR_SHOWING) && info.ptScreenPos.x >= captureOriginX &&
+    bool visible = info.flags == CURSOR_SHOWING && info.ptScreenPos.x >= captureOriginX &&
                    info.ptScreenPos.y >= captureOriginY &&
                    info.ptScreenPos.x < captureOriginX + screen->width &&
                    info.ptScreenPos.y < captureOriginY + screen->height;
+    presentation = classifyCursor(visible, cursorInFrame);
     HCURSOR handle = visible ? info.hCursor : nullptr;
     static HCURSOR previous = nullptr;
     static bool initialized = false;
