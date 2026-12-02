@@ -21,6 +21,7 @@ let folderID = '';
 let editingServer;
 let editingFolder;
 let deletion;
+let listView = true;
 let ready = false;
 let reading = false;
 let mutating = false;
@@ -110,24 +111,50 @@ function closeMenus(except) {
   }
 }
 
-function card(server) {
+function serverEntry(server) {
   const profile = server.profile;
-  const article = element('article', 'server-card');
-  // Stable icon colors help distinguish connections without implying availability.
-  article.dataset.tone = String([...server.name].reduce((n, c) => n + c.codePointAt(0), 0) % 4);
+  const entry = listView ? element('tr') : element('article', 'server-card');
+  entry.dataset.tone = String([...server.name].reduce((n, c) => n + c.codePointAt(0), 0) % 4);
   const open = element('button', 'server-open');
   open.type = 'button';
-  open.title = t('manager.card.open', { name: server.name }) + `\n${desktopEndpoint(profile)}${profile.jump ? '\n' + t('manager.card.jump', { jump: profile.jump }) : ''}`;
   const tile = element('span', 'server-icon');
   tile.append(icon('monitor'));
   const info = element('span', 'server-info');
-  info.append(element('strong', '', server.name), element('span', '', desktopEndpoint(profile)));
+  const endpoint = desktopEndpoint(profile);
+  info.append(element('strong', '', server.name), element('span', '', endpoint));
   open.append(tile, info);
-  const footer = element('div', 'server-footer');
   const folder = element('span', 'folder-tag');
   folder.title = folderName(server.folderId);
-  folder.append(icon('folder'), element('span', '', folderName(server.folderId)));
+  folder.append(icon('folder'), element('span', '', folder.title));
   const protocol = element('span', 'server-protocol', profile.transport === 'subsystem' ? 'SVNC' : profile.transport === 'vnc' ? 'VNC' : t('manager.card.protocolTunnel'));
+  open.title = t('manager.card.open', { name: server.name }) + '\n' + endpoint + (profile.jump ? '\n' + t('manager.card.jump', { jump: profile.jump }) : '');
+  if (listView) {
+    const cell = (node, className) => {
+      const td = element('td', className);
+      td.append(node);
+      entry.append(td);
+    };
+    cell(open);
+    cell(protocol, 'protocol-cell');
+    cell(folder, 'folder-cell');
+    const date = server.lastOpened ? new Date(server.lastOpened) : null;
+    const recent = element('span', '', date ? date.toLocaleDateString(getLocale()) : '—');
+    if (date) recent.title = date.toLocaleString(getLocale());
+    cell(recent, 'recent-cell');
+    cell(serverActions(server), 'actions-cell');
+    open.addEventListener('click', () => openServer(server));
+  } else {
+    const footer = element('div', 'server-footer');
+    footer.append(folder, protocol, serverActions(server));
+    entry.append(open, footer);
+    entry.addEventListener('click', event => {
+      if (!event.target.closest('.card-actions')) openServer(server);
+    });
+  }
+  return entry;
+}
+
+function serverActions(server) {
   const actions = element('div', 'card-actions');
   const favorite = element('button', 'icon-button favorite');
   favorite.type = 'button';
@@ -171,13 +198,8 @@ function card(server) {
   connect.setAttribute('aria-label', t('manager.card.connectTo', { name: server.name }));
   connect.append(icon('arrow'));
   actions.append(favorite, menu, connect);
-  footer.append(folder, protocol, actions);
-  article.append(open, footer);
-  article.addEventListener('click', event => {
-    if (event.target.closest('.favorite, .card-menu')) return;
-    openServer(server);
-  });
-  return article;
+  connect.addEventListener('click', () => openServer(server));
+  return actions;
 }
 
 function render() {
@@ -186,12 +208,15 @@ function render() {
   $('breadcrumb-name').textContent = name;
   $('breadcrumb-icon').querySelector('use').setAttribute('href', '#i-' + (view === 'all' ? 'grid' : view === 'favorites' ? 'star' : 'folder'));
   $('page-title').textContent = name;
-  $('page-description').hidden = view === 'favorites';
+  $('page-description').hidden = listView || view === 'favorites';
   $('page-description').textContent = view === 'all' ? t('manager.page.allDescription') : t('manager.page.folderDescription');
   $('folder-actions').hidden = view !== 'folder' || !folderID;
   const query = $('search').value;
   const servers = selectServers(library, view, folderID, query, $('sort').value);
-  $('servers').replaceChildren(...servers.map(card));
+  $('servers').hidden = listView;
+  $('server-table').hidden = !listView || !servers.length;
+  $(listView ? 'servers' : 'server-rows').replaceChildren();
+  $(listView ? 'server-rows' : 'servers').replaceChildren(...servers.map(serverEntry));
   $('result-count').textContent = servers.length;
   $('status-count').textContent = query.trim()
     ? t('manager.status.countOf', { shown: servers.length, total: library.servers.length })
@@ -215,10 +240,9 @@ function render() {
 function syncControls() {
   const blocked = !ready || mutating;
   for (const id of ['add-server', 'import-connections', 'add-folder', 'empty-add', 'rename-folder', 'delete-folder']) $(id).disabled = blocked;
-  $('refresh').disabled = reading || mutating;
-  $('workspace-refresh').disabled = reading || mutating;
   $('workspace-add-folder').disabled = blocked;
-  for (const id of ['save-server', 'save-folder', 'confirm-delete']) $(id).disabled = mutating;
+  for (const id of ['save-server', 'save-folder']) $(id).disabled = mutating;
+  $('confirm-delete').disabled = mutating || reading;
   for (const button of document.querySelectorAll('.dialog-close')) button.disabled = mutating;
   for (const button of document.querySelectorAll('.favorite, .menu-items button')) button.disabled = blocked;
 }
@@ -417,7 +441,7 @@ folderForm.addEventListener('submit', async event => {
 $('confirm-form').addEventListener('submit', async event => {
   event.preventDefault();
   const target = deletion;
-  if (!target) return;
+  if (!target || reading) return;
   if (await mutate(() => call(target.kind === 'server' ? 'DeleteServer' : 'DeleteFolder', target.id), 'confirm-error')) {
     $('confirm-dialog').close();
     toast(target.kind === 'server' ? t('manager.toast.connectionDeleted') : t('manager.toast.folderDeleted'));
@@ -439,11 +463,6 @@ $('empty-add').addEventListener('click', () => showServer());
 $('add-folder').addEventListener('click', () => showFolder());
 $('rename-folder').addEventListener('click', () => showFolder(library.folders.find(f => f.id === folderID)));
 $('delete-folder').addEventListener('click', () => confirmDelete('folder', folderID, folderName(folderID)));
-$('refresh').addEventListener('click', refresh);
-$('workspace-refresh').addEventListener('click', () => {
-  closeMenus();
-  refresh();
-});
 $('workspace-add-folder').addEventListener('click', () => {
   closeMenus();
   showFolder();
@@ -452,8 +471,8 @@ $('workspace-menu').querySelector('summary').addEventListener('click', () => clo
 $('search').addEventListener('input', render);
 $('sort').addEventListener('change', () => { render(); savePreference('sort', $('sort').value); });
 
-function setLayout(list) {
-  $('servers').classList.toggle('list-view', list);
+function syncLayoutButton() {
+  const list = listView;
   $('layout').setAttribute('aria-pressed', String(list));
   $('layout').title = list ? t('manager.toolbar.cardView') : t('manager.toolbar.listView');
   $('layout').setAttribute('aria-label', $('layout').title);
@@ -479,8 +498,10 @@ $('sidebar-toggle').addEventListener('click', () => {
   savePreference('sidebarCollapsed', String(collapsed));
 });
 $('layout').addEventListener('click', () => {
-  const list = !$('servers').classList.contains('list-view');
-  setLayout(list);
+  const list = !listView;
+  listView = list;
+  syncLayoutButton();
+  render();
   savePreference('layout', list ? 'list' : 'grid');
 });
 
@@ -499,15 +520,16 @@ document.addEventListener('keydown', event => {
 try {
   const sort = localStorage.getItem('sshvnc.manager.sort');
   if (['name', 'recent', 'created'].includes(sort)) $('sort').value = sort;
-  setLayout(localStorage.getItem('sshvnc.manager.layout') === 'list');
+  listView = localStorage.getItem('sshvnc.manager.layout') !== 'grid';
   setSidebarCollapsed(localStorage.getItem('sshvnc.manager.sidebarCollapsed') === 'true');
 } catch { /* Defaults work without localStorage. */ }
+syncLayoutButton();
 $('language').value = getLocale();
 $('language').addEventListener('change', event => setLocale(event.target.value));
 window.addEventListener('jumpvnc:localechange', () => {
   if (!ready) $('status-count').textContent = t('manager.status.reading');
   render();
-  setLayout($('servers').classList.contains('list-view'));
+  syncLayoutButton();
   setSidebarCollapsed(document.body.classList.contains('sidebar-collapsed'));
   if ($('server-dialog').open) {
     $('server-dialog-title').textContent = editingServer ? t('manager.dialog.editTitle') : t('manager.dialog.addTitle');
@@ -529,4 +551,4 @@ if (window.mygo?.platform !== 'darwin') document.querySelector('.search kbd').te
 if (!ready) $('status-count').textContent = t('manager.status.reading');
 syncControls();
 refresh();
-window.addEventListener('focus', () => { if (ready && !mutating) refresh(); });
+window.addEventListener('focus', refresh);

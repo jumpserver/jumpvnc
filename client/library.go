@@ -153,7 +153,7 @@ func (s *libraryStore) saveServer(server Server) (Library, error) {
 
 func (s *libraryStore) saveConnectionProfile(id string, profile Profile) (Server, error) {
 	if id == "" {
-		return Server{}, errors.New("连接不存在，请刷新")
+		return Server{}, errors.New("连接不存在")
 	}
 	lib, err := s.saveServerRecord(Server{ID: id, Profile: profile}, true)
 	if err != nil {
@@ -164,7 +164,7 @@ func (s *libraryStore) saveConnectionProfile(id string, profile Profile) (Server
 			return server, nil
 		}
 	}
-	return Server{}, errors.New("连接不存在，请刷新")
+	return Server{}, errors.New("连接不存在")
 }
 
 func (s *libraryStore) saveServerRecord(server Server, profileOnly bool) (Library, error) {
@@ -207,7 +207,7 @@ func (s *libraryStore) saveServerRecord(server Server, profileOnly bool) (Librar
 			}
 		}
 		if server.ID != "" {
-			return errors.New("连接已被删除，请刷新")
+			return errors.New("连接已被删除")
 		}
 		server.ID, server.CreatedAt = rand.Text(), time.Now().UnixMilli()
 		server.LastOpened = 0
@@ -254,7 +254,7 @@ func (s *libraryStore) saveFolder(folder Folder) (Library, error) {
 			}
 		}
 		if folder.ID != "" {
-			return errors.New("分类已被删除，请刷新")
+			return errors.New("分类已被删除")
 		}
 		folder.ID = rand.Text()
 		lib.Folders = append(lib.Folders, folder)
@@ -275,7 +275,7 @@ func (s *libraryStore) deleteFolder(id string) (Library, error) {
 				return nil
 			}
 		}
-		return errors.New("分类不存在，请刷新")
+		return errors.New("分类不存在")
 	})
 }
 
@@ -289,9 +289,14 @@ func (s *libraryStore) deleteServer(id string) (Library, error) {
 				return nil
 			}
 		}
-		return errors.New("连接不存在，请刷新")
+		return errors.New("连接不存在")
 	})
-	if err == nil {
+	if err == nil && ref != "" {
+		for _, server := range lib.Servers {
+			if server.Profile.PasswordRef == ref {
+				return lib, nil
+			}
+		}
 		s.cleanupPassword(ref)
 	}
 	return lib, err
@@ -305,7 +310,7 @@ func (s *libraryStore) favorite(id string, favorite bool) (Library, error) {
 				return nil
 			}
 		}
-		return errors.New("连接不存在，请刷新")
+		return errors.New("连接不存在")
 	})
 }
 

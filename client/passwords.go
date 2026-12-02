@@ -133,7 +133,7 @@ func (s *libraryStore) rememberWindowsPassword(id string, target Profile) error 
 			server.Profile = next
 			return nil
 		}
-		return errors.New("连接已被删除，请刷新")
+		return errors.New("连接已被删除")
 	})
 	if err != nil {
 		s.cleanupPassword(newRef)
@@ -190,5 +190,5 @@ func (s *libraryStore) resolvePasswords(id string, p Profile) (Profile, error) {
 		}
 		return p, nil
 	}
-	return p, errors.New("连接已被删除，请刷新")
+	return p, errors.New("连接已被删除")
 }

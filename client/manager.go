@@ -58,7 +58,7 @@ func (m *Manager) OpenServer(id string) error {
 				return nil
 			}
 		}
-		return errors.New("连接已被删除，请刷新")
+		return errors.New("连接已被删除")
 	})
 	if err != nil {
 		return err
@@ -132,7 +132,7 @@ func (v *Viewer) Defaults(ctx context.Context) (Server, error) {
 			return server, nil
 		}
 	}
-	return Server{}, errors.New("连接已被删除，请刷新")
+	return Server{}, errors.New("连接已被删除")
 }
 
 func (v *Viewer) SaveProfile(ctx context.Context, p Profile) (Server, error) {

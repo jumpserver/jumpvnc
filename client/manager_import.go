@@ -83,5 +83,5 @@ func (m *Manager) ExportServer(ctx context.Context, id string) (bool, error) {
 		err = writeConnectionFile(filename, data)
 		return err == nil, err
 	}
-	return false, errors.New("连接已被删除，请刷新")
+	return false, errors.New("连接已被删除")
 }

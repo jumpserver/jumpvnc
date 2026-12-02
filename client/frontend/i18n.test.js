@@ -74,7 +74,7 @@ test('switching locale changes t() and restores the default', () => {
 test('backend messages translate exact sources and wrapped errors', () => {
   setLocale('en', { persist: false });
   assert.equal(localizeBackendMessage('已有连接，请先断开'), 'A connection already exists. Disconnect first.');
-  assert.equal(localizeBackendMessage('连接已被删除，请刷新'), 'This connection was deleted. Refresh and try again.');
+  assert.equal(localizeBackendMessage('连接已被删除'), 'This connection was deleted.');
   assert.equal(localizeBackendMessage('连接 Agent: dial tcp 127.0.0.1:5922: connection refused'),
     'Connect to Agent: dial tcp 127.0.0.1:5922: connection refused');
   assert.equal(localizeBackendMessage('第 2 个连接: .svnc 文件应包含 1–1000 个连接'),
