@@ -98,7 +98,7 @@ form[data-protocol="vnc"] .connection-advanced { border: 0; padding: 0; }
 form[data-protocol="vnc"] .connection-advanced > summary { display: none; }
 
 label { display: grid; gap: 7px; color: #747c87; }
-input:not([type="checkbox"]), select, textarea { width: 100%; min-width: 0; padding: 8px 9px; color: #39424f; background: #fff; border: 1px solid #dce1e7; border-radius: 5px; }
+input:not([type="checkbox"], [type="range"]), select, textarea { width: 100%; min-width: 0; padding: 8px 9px; color: #39424f; background: #fff; border: 1px solid #dce1e7; border-radius: 5px; }
 .select-field { position: relative; min-width: 0; }
 .select-field > select { display: block; appearance: none; padding-inline-end: 30px; cursor: pointer; }
 .select-field::after {
@@ -182,8 +182,16 @@ dialog h2 { font-size: 15px; font-weight: 600; margin-bottom: 16px; }
 }
 #sound-dialog::backdrop { background: transparent; }
 .sound-row { display: flex; min-height: 32px; align-items: center; justify-content: space-between; gap: 12px; font-size: 13px; }
-.sound-row input { accent-color: var(--accent); }
-.sound-row input[type="range"] { width: 65%; }
+.sound-row input[type="range"] { appearance: none; width: 65%; height: 24px; margin: 0; padding: 0; background: transparent; cursor: pointer; }
+.sound-row input[type="range"]::-webkit-slider-runnable-track {
+  height: 4px; border-radius: 2px;
+  background: linear-gradient(to right, var(--accent) var(--volume), #d6dbe1 var(--volume));
+}
+.sound-row input[type="range"]::-webkit-slider-thumb {
+  appearance: none; width: 16px; height: 16px; margin-top: -6px; border: 1px solid #a7afb8;
+  border-radius: 50%; background: white; box-shadow: 0 1px 2px #0002;
+}
+.sound-row input[type="range"]:disabled { opacity: .45; cursor: default; }
 #sound-dialog p { margin: 8px 0 0; color: #58616d; font-size: 12px; }
 #session-diagnostics {
   position: fixed; inset: calc(var(--toolbar-height) + 6px) auto auto;

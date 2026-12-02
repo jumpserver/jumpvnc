@@ -13,6 +13,7 @@ export function soundControls(button, dialog) {
     toggle.disabled = !supported;
     toggle.checked = !!player;
     volume.disabled = !supported;
+    volume.style.setProperty('--volume', volume.value + '%');
     note.textContent = message || (supported ? '' : '当前连接不支持远端声音');
     note.hidden = !note.textContent;
   }
