@@ -1,0 +1,259 @@
+package main
+
+import (
+	"context"
+	"log"
+	"slices"
+
+	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
+)
+
+const tabBarHeight = 32
+
+var networkStatus = mygo.NewEvent[float32]("tab-network-status")
+var toggleControls = mygo.NewEvent[bool]("toggle-desktop-controls")
+var libraryShown = mygo.NewEvent[bool]("library-shown")
+
+// Match the connection library's grid and monitor symbols.
+var (
+	libraryIcon  = tabIcon("M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z")
+	desktopIcon  = tabIcon("M5 4h14q2 0 2 2v9q0 2-2 2H5q-2 0-2-2V6q0-2 2-2z M12 17v4 M8 21h8")
+	controlsIcon = tabIcon("M4 7h7m4 0h5M4 17h2m4 0h10 M11 4v6 M7 14v6")
+	closeIcon    = tabIcon("M6 6l12 12 M18 6L6 18")
+)
+
+func tabIcon(path string) *ui.SVG {
+	return ui.MustParseSVG([]byte(`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="` + path + `"/></svg>`))
+}
+
+type workspaceTab struct {
+	serverID string
+	title    string
+	view     *mygo.WebView
+	online   bool
+	signal   int
+}
+
+func (m *Manager) showWindow() {
+	if m.window != nil && !m.window.IsDestroyed() {
+		return
+	}
+	m.libraryLabel, m.closeLabel, m.controlLabel, m.networkLabel = "连接管理", "关闭", "工具", "网络状态"
+	win := mygo.NewWindow(mygo.WindowOptions{
+		Title: "JumpVNC", Width: 1180, Height: 780, MinWidth: 880, MinHeight: 580,
+		TitleBarStyle: mygo.TitleBarHidden, TitleBarHeight: tabBarHeight,
+		TrafficLightPosition: &mygo.Point{X: 14, Y: 9},
+		StateKey:             "connection-manager", Content: ui.View(m.drawWorkspace),
+	})
+	m.window = win
+	win.OnClosed(func() {
+		for _, tab := range m.tabs {
+			m.viewer.detach(tab.view.Page())
+		}
+		m.tabs, m.selected, m.viewer.front = nil, 0, nil
+	})
+	home, err := win.NewWebView(mygo.WebViewOptions{URL: "/"})
+	if err != nil {
+		log.Printf("打开连接管理页: %v", err)
+		win.Close()
+		return
+	}
+	m.tabs = []*workspaceTab{{view: home}}
+	win.Invalidate()
+}
+
+func (m *Manager) SetTabLabels(ctx context.Context, library, close, controls, network string) {
+	mygo.RunOnMain(func() {
+		if len(m.tabs) > 0 && m.tabs[0].view.Page() == mygo.CallerPage(ctx) {
+			m.libraryLabel, m.closeLabel, m.controlLabel, m.networkLabel = library, close, controls, network
+			m.window.Invalidate()
+		}
+	})
+}
+
+func (m *Manager) SetTabSignal(ctx context.Context, online bool, signal int) {
+	if signal < 0 || signal > 4 {
+		return
+	}
+	page := mygo.CallerPage(ctx)
+	mygo.RunOnMain(func() {
+		for i, tab := range m.tabs {
+			if i == 0 || tab.view.Page() != page {
+				continue
+			}
+			if tab.online != online || tab.signal != signal {
+				tab.online, tab.signal = online, signal
+				m.window.Invalidate()
+			}
+			return
+		}
+	})
+}
+
+func (m *Manager) openTab(server Server) error {
+	for i, tab := range m.tabs {
+		if tab.serverID == server.ID {
+			tab.title = server.Name
+			m.selected = i
+			m.window.Invalidate()
+			return nil
+		}
+	}
+	view, err := m.window.NewWebView(mygo.WebViewOptions{BackgroundColor: "#e5e7eb"})
+	if err != nil {
+		return err
+	}
+	page := view.Page()
+	m.viewer.mu.Lock()
+	m.viewer.sessions[page] = &viewerSession{desktop: &Desktop{}, server: server, store: m.store}
+	m.viewer.mu.Unlock()
+	if err := page.LoadURL("/viewer.html"); err != nil {
+		m.viewer.detach(page)
+		view.Destroy()
+		return err
+	}
+	m.tabs = append(m.tabs, &workspaceTab{serverID: server.ID, title: server.Name, view: view})
+	m.selected = len(m.tabs) - 1
+	m.window.Invalidate()
+	return nil
+}
+
+func (m *Manager) closeTab(i int) {
+	if i <= 0 || i >= len(m.tabs) {
+		return
+	}
+	view := m.tabs[i].view
+	m.viewer.detach(view.Page())
+	m.tabs = slices.Delete(m.tabs, i, i+1)
+	if i < m.selected || m.selected == len(m.tabs) {
+		m.selected--
+	}
+	view.Destroy()
+	m.window.Invalidate()
+}
+
+func (m *Manager) drawTab(c *ui.Context, tabs ui.TabsParts, i int, item *workspaceTab) bool {
+	name := item.title
+	if i == 0 {
+		name = m.libraryLabel
+	}
+	active := i == m.selected
+	ink := ui.Hex("#52616a")
+	closed := false
+	group := ui.Row(c.Key(item.serverID)).Height(24).Padding(0, 4).Gap(1).Radius(5).AlignItems(ui.Center)
+	if active {
+		ink = ui.Hex("#25323a")
+		group.Background(ui.Hex("#fafbfc"))
+		if m.viewer.front != item.view.Page() {
+			group.ScrollIntoView()
+		}
+	} else if group.Hovered() {
+		group.Background(ui.Hex("#e5e9ec"))
+	}
+	group.Children(func() {
+		if i > 0 {
+			icon := ui.ButtonBase(c.Key("network")).Width(24).Height(24).Radius(4).
+				Label(m.networkLabel + " · " + name).Tooltip(m.networkLabel).Disabled(!item.online)
+			if icon.Hovered() || icon.FocusVisible() {
+				icon.Background(ui.Hex("#dce4e5"))
+			}
+			color := ink
+			if item.online {
+				color = ui.Hex("#287b63")
+				switch item.signal {
+				case 1:
+					color = ui.Hex("#a34735")
+				case 2:
+					color = ui.Hex("#90651e")
+				}
+			}
+			icon.Children(func() { ui.Icon(c, desktopIcon).Width(14).Height(14).TextColor(color) })
+			if icon.Clicked() {
+				m.selected = i
+				bounds := icon.Bounds()
+				networkStatus.EmitPage(item.view.Page(), bounds.X+bounds.W/2)
+			}
+		}
+		tab := tabs.Tab(i).Height(24).Padding(0, 4).Gap(5).AlignItems(ui.Center).Label(name).Tooltip(name)
+		tab.Children(func() {
+			if i == 0 {
+				ui.Icon(c, libraryIcon).Width(13).Height(13).TextColor(ink)
+			}
+			label := ui.Text(c, name).FontSize(12).TextColor(ink).MaxWidth(180).SingleLine()
+			if active {
+				label.FontWeight(550)
+			}
+		})
+		if i == 0 {
+			return
+		}
+		action := m.closeLabel + " " + name
+		close := ui.ButtonBase(c.Key("close")).Width(21).Height(24).Radius(4).Label(action).Tooltip(action)
+		if close.Hovered() || close.FocusVisible() {
+			close.Background(ui.Hex("#dce3e0"))
+		}
+		close.Children(func() {
+			glyph := ui.Icon(c, closeIcon).Width(11).Height(11).TextColor(ink)
+			if !active && !group.Hovered() && !close.Hovered() && !close.Focused() {
+				glyph.Opacity(0)
+			}
+		})
+		closed = close.Clicked()
+	})
+	return closed
+}
+
+func (m *Manager) drawWorkspace(c *ui.Context) {
+	if len(m.tabs) == 0 {
+		return
+	}
+	toClose := -1
+	ui.Column(c).Fill().AlignItems(ui.Stretch).Children(func() {
+		bar := c.TitleBar()
+		ui.Row(c).Height(tabBarHeight).Shrink(0).Padding(0, bar.Right+6, 0, bar.Left+6).
+			AlignItems(ui.Center).Background(ui.Hex("#dce1e5")).DragWindow().Children(func() {
+			if len(m.tabs) == 1 {
+				return
+			}
+			ui.ScrollHorizontal(c).Grow(1).Height(24).Children(func() {
+				tabs := ui.TabsBase(c, &m.selected, len(m.tabs))
+				tabs.List.Gap(3).Children(func() {
+					for i, item := range m.tabs {
+						if m.drawTab(c, tabs, i, item) {
+							toClose = i
+						}
+					}
+				})
+			})
+			if m.selected > 0 {
+				button := ui.ButtonBase(c).Height(24).Margin(0, 0, 0, 8).Padding(0, 7).Radius(6).
+					AlignItems(ui.Center).Gap(6).Label(m.controlLabel)
+				if button.Hovered() || button.FocusVisible() {
+					button.Background(ui.Hex("#cbd3d9"))
+				}
+				button.Children(func() {
+					ui.Icon(c, controlsIcon).Width(15).Height(15).TextColor(ui.Hex("#41505a"))
+					ui.Text(c, m.controlLabel).FontSize(12).TextColor(ui.Hex("#37454f")).SingleLine()
+				})
+				if button.Clicked() {
+					toggleControls.EmitPage(m.tabs[m.selected].view.Page(), true)
+				}
+			}
+		})
+		if toClose != -1 {
+			m.closeTab(toClose)
+		}
+		current := m.tabs[m.selected].view
+		if m.viewer.front != current.Page() {
+			if m.viewer.front != nil {
+				networkStatus.EmitPage(m.viewer.front, -1)
+			}
+			if m.selected == 0 {
+				libraryShown.EmitPage(current.Page(), true)
+			}
+		}
+		m.viewer.front = current.Page()
+		ui.WebView(c, current).Grow(1)
+	})
+}

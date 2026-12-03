@@ -28,7 +28,7 @@ bindConnectionForm(form, showConnectionError);
 const filesPanel = $('files-panel');
 const list = $('file-list');
 const diagnostics = $('session-diagnostics');
-const signalButton = $('status-indicator');
+const controls = $('control-center');
 const setSoundDesktop = soundControls($('sound-toggle'), $('sound-dialog'));
 
 let client;
@@ -116,6 +116,7 @@ function showVideoTarget(sample) {
   else if (sample?.lastEncoding) note = t('viewer.settings.targetUnavailable');
   $('quality-settings').textContent = note;
   $('quality-settings').hidden = !note;
+  $('diag-video-target').parentElement.hidden = !target;
   $('diag-video-target').textContent = target ? target.mbps + ' Mbps · ' + target.fps + ' fps' : '—';
 }
 
@@ -125,9 +126,6 @@ function selectQuality(save = false) {
   adaptiveQuality = new AdaptiveQuality();
   if (client) applyQuality(client, pref.name, pref.fps);
   showVideoTarget(null);
-  const label = select.selectedOptions[0].textContent;
-  $('header-quality').textContent = label;
-  $('header-quality').title = t('viewer.settings.qualityRequest', { quality: label });
   if (save && qualityKey) {
     try { localStorage.setItem(qualityKey, JSON.stringify(pref)); } catch { /* Session preference still applies. */ }
   }
@@ -146,31 +144,42 @@ function loadQuality(id) {
   selectQuality();
 }
 
+function publishTabSignal(online, signal) {
+  window.mygo.call('Manager.SetTabSignal', online, signal).catch(console.error);
+}
+
 function resetPerformance() {
+  if (diagnostics.open) diagnostics.close();
+  publishTabSignal(false, 0);
   stopPerformance?.();
   stopPerformance = undefined;
   showVideoTarget(null);
   for (const element of document.querySelectorAll('[data-metric]')) element.textContent = '—';
   $('connection-overlay').hidden = true;
-  if (diagnostics.open) diagnostics.close();
   $('overlay-rate-unit').textContent = '';
-  updateLatency(null);
 }
 
-function updateLatency(millis) {
-  signalButton.dataset.level = millis === null ? '0' : millis <= 30 ? '4' : millis <= 80 ? '3' : millis <= 150 ? '2' : '1';
-  const rtt = millis === null ? '—' : millis.toFixed(1) + ' ms';
-  signalButton.title = `${t('viewer.diagnostics.title')} · SSH RTT ${rtt}`;
-  $('diag-rtt').textContent = rtt;
-  diagnostics.style.setProperty('--signal-color', getComputedStyle(signalButton).color);
+function signalLevel(millis) {
+  return millis === null ? 0 : millis <= 30 ? 4 : millis <= 80 ? 3 : millis <= 150 ? 2 : 1;
+}
+
+function diagnosticValue(value) {
+  const labels = {
+    'Not reported': 'viewer.diagnostics.unknown', Unavailable: 'viewer.diagnostics.unavailable',
+    Inactive: 'viewer.diagnostics.inactive', Hardware: 'viewer.diagnostics.hardware', Software: 'viewer.diagnostics.software',
+  };
+  return labels[value] ? t(labels[value]) : value;
 }
 
 function startPerformance(rfb, id, transport) {
   stopPerformance?.();
   const network = new NetworkWindow();
   const overlay = $('connection-overlay');
+  $('diag-rtt').parentElement.hidden = transport === 'vnc';
   $('diag-transport').textContent = { subsystem: 'SVNC · SSH over TCP', forward: 'VNC · SSH tunnel', vnc: 'VNC · TCP' }[transport];
   let stopped = false;
+  let lastSignal = 0;
+  publishTabSignal(true, lastSignal);
   let timer;
   stopPerformance = () => { stopped = true; clearTimeout(timer); };
   const active = () => !stopped && client === rfb && connected;
@@ -180,22 +189,21 @@ function startPerformance(rfb, id, transport) {
     const sample = rfb.performanceSnapshot();
     if (sample) {
       $('diag-encoding').textContent = sample.encodings.length
-        ? sample.encodings.map(([name, count]) => `${name} · ${count} rect${count === 1 ? '' : 's'}`).join(' · ')
-        : sample.lastEncoding ? sample.lastEncoding + ' · idle' : '—';
+        ? sample.encodings.map(([name, count]) => name + ' · ' + t('viewer.diagnostics.rects', { count })).join(' · ')
+        : sample.lastEncoding ? sample.lastEncoding + ' · ' + t('viewer.diagnostics.idle') : '—';
       $('diag-decode').textContent = millis(sample.decodeMillis);
-      $('diag-capture').textContent = sample.captureMethod;
-      $('diag-encoder').textContent = sample.encoderMode;
+      $('diag-capture').textContent = diagnosticValue(sample.captureMethod);
+      $('diag-encoder').textContent = diagnosticValue(sample.encoderMode);
       showVideoTarget(sample);
       $('diag-paint').textContent = millis(sample.paintMillis);
       $('diag-wait').textContent = millis(sample.waitMillis);
-      $('diag-queue').textContent = `${sample.queue} · peak ${sample.peakQueue}`;
+      $('diag-queue').textContent = sample.queue + ' · ' + t('viewer.diagnostics.peak', { count: sample.peakQueue });
       $('diag-backlog').textContent = formatSize(sample.receiveBacklog);
-      $('header-resolution').textContent = sample.width + ' × ' + sample.height;
-      $('diag-cursor').textContent = rfb.cursorPresentation === 'hidden' ? 'Hidden'
-        : rfb.cursorMode === 'remote' || (rfb.cursorMode === 'auto' && rfb.cursorPresentation === 'embedded') ? 'Remote'
-        : !sample.cursorShapeUpdates ? 'Not reported'
+      $('diag-cursor').textContent = rfb.cursorPresentation === 'hidden' ? t('viewer.diagnostics.hidden')
+        : rfb.cursorMode === 'remote' || (rfb.cursorMode === 'auto' && rfb.cursorPresentation === 'embedded') ? t('viewer.diagnostics.remote')
+        : !sample.cursorShapeUpdates ? t('viewer.diagnostics.unknown')
         : sample.cursorWidth && sample.cursorHeight
-          ? `Local · ${sample.cursorWidth} × ${sample.cursorHeight}` : 'Hidden';
+          ? t('viewer.diagnostics.local') + ` · ${sample.cursorWidth} × ${sample.cursorHeight}` : t('viewer.diagnostics.hidden');
     }
     let duration = '—';
     let receiveMbps = null;
@@ -211,12 +219,10 @@ function startPerformance(rfb, id, transport) {
       receiveMbps = rate?.receiveMbps ?? null;
       if (snapshot.rttMillis !== null) rtt = snapshot.rttMillis.toFixed(1);
       rttMillis = snapshot.rttMillis;
-      updateLatency(rttMillis);
       $('diag-received').textContent = formatSize(snapshot.receivedBytes);
     } catch {
       if (active()) {
         $('diag-received').textContent = '—';
-        updateLatency(null);
       }
     } finally {
       if (active()) {
@@ -228,11 +234,16 @@ function startPerformance(rfb, id, transport) {
         const { value, unit } = formatReceiveRate(receiveMbps);
         const throughput = unit ? `${value} ${unit}` : value;
         $('diag-receive').textContent = throughput;
-        $('header-bandwidth').textContent = '↓ ' + throughput;
-        $('overlay-duration').textContent = duration;
+        $('diag-rtt').textContent = rttMillis === null ? '—' : rtt + ' ms';
+        $('diag-duration').textContent = $('overlay-duration').textContent = duration;
+        const signal = signalLevel(rttMillis);
+        if (signal !== lastSignal) {
+          lastSignal = signal;
+          publishTabSignal(true, signal);
+        }
         const updates = sample ? sample.updatesPerSecond.toFixed(1) : '—';
         $('overlay-updates').textContent = updates;
-        $('diag-updates').textContent = sample ? updates + ' updates/s' : '—';
+        $('diag-updates').textContent = sample ? t('viewer.diagnostics.updateUnit', { count: updates }) : '—';
         $('overlay-receive').textContent = value;
         $('overlay-rate-unit').textContent = unit ? unit + ' ' : '';
         $('overlay-rtt').textContent = rtt;
@@ -245,10 +256,8 @@ function startPerformance(rfb, id, transport) {
   tick();
 }
 
-function status(message, state = '') {
+function status(message) {
   $('connection-status').textContent = message;
-  $('status-indicator').dataset.state = state;
-  $('status-indicator').title = message;
   $('state-title').textContent = message;
 }
 
@@ -310,7 +319,6 @@ function applySavedServer(server) {
   savedProfile = server.profile;
   serverName = server.name;
   document.title = serverName + ' · JumpVNC';
-  $('connection-name').textContent = serverName || server.profile.jump || server.profile.host || 'JumpVNC';
   setProfile(form, server.profile, rejectedVNCRevision);
   $('stored-row').hidden = !server.profile.storedPassword;
   $('state-endpoint').textContent = desktopEndpoint(server.profile);
@@ -356,7 +364,7 @@ async function connect({ reloadSaved = false } = {}) {
   let profile;
   try {
     if (reloadSaved) {
-      status(t('viewer.status.readingConnection'), 'connecting');
+      status(t('viewer.status.readingConnection'));
       const server = await call('Defaults');
       if (revision !== connectionRevision || !connecting) return;
       applySavedServer(server);
@@ -377,8 +385,7 @@ async function connect({ reloadSaved = false } = {}) {
     profile = connectOptions();
     $('state-endpoint').textContent = desktopEndpoint(profile);
     showPanel(null);
-    $('connection-name').textContent = serverName || profile.jump || profile.host;
-    status(profile.transport === 'subsystem' ? t('viewer.status.connectingSvnc') : t('viewer.status.connectingVnc'), 'connecting');
+    status(profile.transport === 'subsystem' ? t('viewer.status.connectingSvnc') : t('viewer.status.connectingVnc'));
     const missing = missingCredentials(profile);
     if (missing.length) {
       const message = missing.includes('vncPassword') && savedProfile.storedPassword && rejectedVNCRevision === (savedProfile.passwordRef || '')
@@ -430,7 +437,7 @@ function attachDesktop(profile, connection, resume) {
   const signal = resume?.signal;
   const account = resume?.account || connection.managedAccount || (profile.transport === 'subsystem' && profile.windowsAccount);
   screen.hidden = !!account;
-  status(resume ? t('viewer.status.restoringWindows') : t('viewer.status.connectingDesktop'), 'connecting');
+  status(resume ? t('viewer.status.restoringWindows') : t('viewer.status.connectingDesktop'));
   const rfb = new MeasuredRFB(screen, connection.url, {
     shared: true,
     credentials: connection.password ? { username: profile.vncUsername, password: connection.password } : {},
@@ -446,7 +453,6 @@ function attachDesktop(profile, connection, resume) {
     const host = profile.transport === 'forward' ? profile.vncHost || '127.0.0.1' : profile.host;
     const port = profile.transport === 'forward' ? profile.vncPort : profile.port;
     $('diag-endpoint').textContent = `${host.includes(':') && !host.startsWith('[') ? '[' + host + ']' : host}:${port}`;
-    $('desktop-host').title = `${profile.jump ? profile.jump + ' · ' : ''}${endpoint}${desktopName ? ' · ' + desktopName : ''}`;
     $('connection-endpoint').textContent = `${profile.jump ? profile.jump + ' → ' : ''}${endpoint}`;
     $('connection-backend').textContent = desktopName || t('viewer.status.awaitingDesktopName');
   };
@@ -475,12 +481,11 @@ function attachDesktop(profile, connection, resume) {
     screen.hidden = false;
     connecting = false;
     connected = true;
-    $('connection-metrics').hidden = false;
     updateEndpoint();
     $('connection-view').hidden = true;
     form.elements.vncPassword.value = '';
     form.elements.sshPassword.value = '';
-    status(t('viewer.status.connected'), 'connected');
+    status(t('viewer.status.connected'));
     rfb.focus();
     syncControls();
     listMessage(filesAvailable ? t('viewer.files.offlineAfterConnect') : t('viewer.files.unavailableDesktop'));
@@ -529,14 +534,14 @@ function attachDesktop(profile, connection, resume) {
   });
   if (resume) {
     return authorizeRecoveredDesktop(rfb, signal, () => {
-      status(t('viewer.status.confirmingAccount', { account }), 'connecting');
+      status(t('viewer.status.confirmingAccount', { account }));
       return call('WindowsDesktopActive', connection.id, resume.account);
     }, resume.remaining).then(showDesktop);
   }
   rfb.addEventListener('connect', async () => {
     if (!current()) return;
     if (!account) return showDesktop();
-    status(t('viewer.status.confirmingAccount', { account }), 'connecting');
+    status(t('viewer.status.confirmingAccount', { account }));
     try {
       transition = windowsLoginTransition(call('WindowsLogin', connection.id));
       const outcome = await transition.result;
@@ -559,7 +564,6 @@ function resetDesktop(message = '', detail = '') {
   filesAvailable = false;
   transferring = false;
   showPanel(null);
-  $('connection-metrics').hidden = true;
   resetPerformance();
   stopClipboard();
   pendingDrop = undefined;
@@ -575,7 +579,6 @@ function resetDesktop(message = '', detail = '') {
   $('vnc-screen').hidden = true;
   $('vnc-screen').replaceChildren();
   $('connection-view').hidden = false;
-  $('desktop-host').title = '';
   $('connection-endpoint').textContent = t('viewer.settings.notConnected');
   $('connection-backend').textContent = '';
   status(t('viewer.status.notConnected'));
@@ -609,7 +612,7 @@ async function restoreAfterWindowsLogin(transition, account, profile) {
   const signal = controller.signal;
   connectionRevision++;
   resetDesktop();
-  status(t('viewer.status.waitingWindowsSwitch'), 'connecting');
+  status(t('viewer.status.waitingWindowsSwitch'));
   try {
     const outcome = await waitForSignal(transition.result, signal);
     if (outcome !== 'submitted' && outcome !== 'unconfirmed') throw new Error(t('viewer.status.desktopClosed'));
@@ -620,7 +623,7 @@ async function restoreAfterWindowsLogin(transition, account, profile) {
       attach: (connection, remaining) => attachDesktop(profile, connection, { account, signal, remaining }),
       close: async () => {
         resetDesktop();
-        status(t('viewer.status.waitingWindowsService'), 'connecting');
+        status(t('viewer.status.waitingWindowsService'));
         await call('Disconnect');
       },
     });
@@ -859,31 +862,31 @@ $('send-secure-attention').addEventListener('click', () => {
 });
 $('files-close').addEventListener('click', () => showPanel(null));
 $('settings-close').addEventListener('click', () => showPanel(null));
-function positionDiagnostics() {
-  if (!diagnostics.open) return;
-  const anchor = signalButton.getBoundingClientRect();
-  const center = anchor.left + anchor.width / 2;
-  diagnostics.style.setProperty('--signal-x', center + 'px');
-  diagnostics.style.setProperty('--signal-tip', (center - diagnostics.getBoundingClientRect().left) + 'px');
-}
-signalButton.addEventListener('click', () => {
-  if (!connected || diagnostics.open) return;
+window.mygo.on('toggle-desktop-controls', () => {
+  if (diagnostics.open) diagnostics.close();
+  if (controls.open) controls.close();
+  else if (!document.querySelector('dialog[open]')) controls.showModal();
+});
+window.mygo.on('tab-network-status', x => {
+  if (diagnostics.open) { diagnostics.close(); return; }
+  if (x < 0 || !connected) return;
+  if (controls.open) controls.close();
+  if (document.querySelector('dialog[open]')) return;
+  diagnostics.style.setProperty('--monitor-x', x + 'px');
   diagnostics.showModal();
-  signalButton.setAttribute('aria-expanded', 'true');
-  positionDiagnostics();
 });
-window.addEventListener('resize', positionDiagnostics);
-diagnostics.addEventListener('click', event => {
-  if (event.target !== diagnostics) return;
-  const rect = diagnostics.getBoundingClientRect();
-  if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) {
-    diagnostics.close();
-  }
-});
-diagnostics.addEventListener('close', () => {
-  signalButton.setAttribute('aria-expanded', 'false');
-  if (connected) client?.focus();
-});
+$('diagnostics-close').addEventListener('click', () => diagnostics.close());
+for (const dialog of [controls, diagnostics]) {
+  dialog.addEventListener('click', event => {
+    if (dialog === controls && event.target.closest('button')) { controls.close(); return; }
+    if (event.target !== dialog) return;
+    const rect = dialog.getBoundingClientRect();
+    if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) dialog.close();
+  }, true);
+  dialog.addEventListener('close', () => {
+    if (!activePanel && !document.querySelector('dialog[open]')) client?.focus();
+  });
+}
 document.addEventListener('keydown', (event) => {
   if (event.key === 'Escape' && activePanel && !document.querySelector('dialog[open]')) {
     event.preventDefault();
@@ -925,7 +928,7 @@ async function init() {
   $('connection-endpoint').textContent = t('viewer.settings.notConnected');
   $('connection-status').textContent = t('viewer.status.notConnected');
   try {
-    $('overlay-enabled').checked = localStorage.getItem('sshvnc.overlay') !== 'false';
+    $('overlay-enabled').checked = localStorage.getItem('sshvnc.overlay') === 'true';
     const mode = localStorage.getItem('sshvnc.cursorMode');
     if (['auto', 'remote', 'local'].includes(mode)) $('cursor-mode').value = mode;
   } catch { /* Use video if preference storage is unavailable. */ }

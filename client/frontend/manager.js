@@ -6,10 +6,6 @@ import { errorText, localizeImportError } from './backend-messages.js';
 
 initializeI18n();
 
-if (['darwin', 'win32'].includes(window.mygo?.platform)) {
-  document.documentElement.classList.add('native-material');
-}
-
 const $ = id => document.getElementById(id);
 const call = (method, ...args) => window.mygo.call('Manager.' + method, ...args);
 const serverForm = $('server-form');
@@ -577,7 +573,12 @@ try {
 syncLayoutButton();
 $('language').value = getLocale();
 $('language').addEventListener('change', event => setLocale(event.target.value));
+function syncTabLabels() {
+  call('SetTabLabels', t('manager.tabs.library'), t('common.close'), t('viewer.toolbar.controls'), t('viewer.diagnostics.title')).catch(console.error);
+}
+syncTabLabels();
 window.addEventListener('jumpvnc:localechange', () => {
+  syncTabLabels();
   if (!ready) $('status-count').textContent = t('manager.status.reading');
   render();
   syncLayoutButton();
@@ -596,4 +597,6 @@ if (window.mygo?.platform !== 'darwin') document.querySelector('.search kbd').te
 if (!ready) $('status-count').textContent = t('manager.status.reading');
 syncControls();
 refresh();
-window.addEventListener('focus', refresh);
+// A focus event can land between pointer-down and click on a connection.
+// Refresh when the library tab is shown, before the user interacts with it.
+window.mygo.on('library-shown', refresh);

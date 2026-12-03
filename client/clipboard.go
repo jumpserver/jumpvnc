@@ -19,11 +19,14 @@ type ClipboardText struct {
 }
 
 // Keep native clipboard access scoped to the current connection and foreground
-// viewer. Background desktops must not exchange another window's clipboard.
+// tab. A hidden desktop must never synchronize with the foreground desktop.
 func (v *Viewer) clipboardCaller(ctx context.Context, id string) (*mygo.Window, error) {
 	state, err := v.caller(ctx)
 	if err != nil {
 		return nil, err
+	}
+	if mygo.CallerPage(ctx) != v.front {
+		return nil, nil
 	}
 	s, err := state.desktop.active()
 	if err != nil {
@@ -51,7 +54,7 @@ func (v *Viewer) ReadClipboard(ctx context.Context, id string) (ClipboardText, e
 	mygo.RunOnMain(func() {
 		var win *mygo.Window
 		win, err = v.clipboardCaller(ctx, id)
-		if err != nil || !win.IsFocused() {
+		if err != nil || win == nil || !win.IsFocused() {
 			return
 		}
 		result.Focused = true
@@ -79,7 +82,7 @@ func (v *Viewer) WriteClipboard(ctx context.Context, id, text string) (bool, err
 	mygo.RunOnMain(func() {
 		var win *mygo.Window
 		win, err = v.clipboardCaller(ctx, id)
-		if err != nil || !win.IsFocused() {
+		if err != nil || win == nil || !win.IsFocused() {
 			return
 		}
 		err = mygo.Clipboard.Write(transfer.TextData(text))

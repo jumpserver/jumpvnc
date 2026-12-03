@@ -118,7 +118,7 @@ func (d *Desktop) UploadDialog(ctx context.Context, directory string) (int, erro
 	if err != nil || len(files) == 0 {
 		return 0, err
 	}
-	return uploadFiles(s, mygo.CallerWindow(ctx), files, directory)
+	return uploadFiles(s, mygo.CallerPage(ctx), files, directory)
 }
 
 func (d *Desktop) UploadDrop(ctx context.Context, files []string, directory string) (int, error) {
@@ -126,10 +126,10 @@ func (d *Desktop) UploadDrop(ctx context.Context, files []string, directory stri
 	if err != nil {
 		return 0, err
 	}
-	return uploadFiles(s, mygo.CallerWindow(ctx), files, directory)
+	return uploadFiles(s, mygo.CallerPage(ctx), files, directory)
 }
 
-func uploadFiles(s *session, win *mygo.Window, files []string, directory string) (int, error) {
+func uploadFiles(s *session, page *mygo.Page, files []string, directory string) (int, error) {
 	if _, err := remotePath(directory); err != nil {
 		return 0, err
 	}
@@ -138,7 +138,7 @@ func uploadFiles(s *session, win *mygo.Window, files []string, directory string)
 	}
 	defer s.busy.Store(false)
 	for i, file := range files {
-		err := s.upload(file, directory, func(p Progress) { transferProgress.Emit(win, p) })
+		err := s.upload(file, directory, func(p Progress) { transferProgress.EmitPage(page, p) })
 		if err != nil {
 			return i, fmt.Errorf("已上传 %d 项，%s: %w", i, path.Base(file), err)
 		}
@@ -165,7 +165,7 @@ func (d *Desktop) Download(ctx context.Context, remote string) (bool, error) {
 		return false, errors.New("另一个传输正在进行")
 	}
 	defer s.busy.Store(false)
-	err = s.download(remote, local, func(p Progress) { transferProgress.Emit(win, p) })
+	err = s.download(remote, local, func(p Progress) { transferProgress.EmitPage(mygo.CallerPage(ctx), p) })
 	return err == nil, err
 }
 
@@ -191,7 +191,7 @@ func main() {
 	if !mygo.App.RequestSingleInstanceLock() {
 		return
 	}
-	viewer := &Viewer{windows: make(map[int]*viewerWindow)}
+	viewer := &Viewer{sessions: make(map[*mygo.Page]*viewerSession)}
 	manager := &Manager{viewer: viewer}
 	mygo.Bind(manager)
 	mygo.Bind(viewer)
@@ -216,7 +216,7 @@ func main() {
 		manager.showWindow()
 	})
 	err = mygo.App.Run()
-	viewer.closeAll()
+	viewer.closing.Wait()
 	if err != nil {
 		log.Fatal(err)
 	}

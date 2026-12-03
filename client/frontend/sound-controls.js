@@ -64,16 +64,10 @@ export function soundControls(button, dialog) {
     else start();
     refresh();
   });
-  const position = () => {
-    const edge = button.getBoundingClientRect().right;
-    dialog.style.right = Math.max(8, Math.min(innerWidth - edge, innerWidth - dialog.offsetWidth - 8)) + 'px';
-  };
   button.addEventListener('click', () => {
     dialog.showModal();
-    position();
     button.setAttribute('aria-expanded', 'true');
   });
-  window.addEventListener('resize', () => { if (dialog.open) position(); });
   dialog.addEventListener('click', event => {
     if (event.target !== dialog) return;
     const r = dialog.getBoundingClientRect();

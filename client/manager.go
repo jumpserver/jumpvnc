@@ -12,20 +12,15 @@ import (
 type Manager struct {
 	store          *libraryStore
 	viewer         *Viewer
-	window         *mygo.Window // Only accessed on the UI thread.
+	window         *mygo.Window // The workspace and its tabs belong to the UI thread.
+	tabs           []*workspaceTab
+	selected       int
+	libraryLabel   string
+	closeLabel     string
+	controlLabel   string
+	networkLabel   string
 	importsMu      sync.Mutex
 	pendingImports []string
-}
-
-func (m *Manager) showWindow() {
-	m.window = mygo.NewWindow(mygo.WindowOptions{
-		Title: "JumpVNC · 连接管理", URL: "/", Width: 1180, Height: 780,
-		MinWidth: 880, MinHeight: 580,
-		TitleBarStyle: mygo.TitleBarHidden, TitleBarHeight: 48,
-		TrafficLightPosition: &mygo.Point{X: 18, Y: 17},
-		Transparent:          true, Vibrancy: mygo.VibrancySidebar,
-		StateKey: "connection-manager",
-	})
 }
 
 func (m *Manager) Library() (Library, error)                   { return m.store.read() }
@@ -49,7 +44,7 @@ func (*Manager) ShowSelectionMenu(ctx context.Context, x, y int, deleteLabel str
 	menu := mygo.NewMenu([]*mygo.MenuItem{
 		{Label: deleteLabel, Click: func(*mygo.MenuItem, *mygo.Window) { chosen = true }},
 	})
-	menu.PopupAt(win, x, y)
+	menu.PopupAt(win, x, y+tabBarHeight)
 	return chosen
 }
 
@@ -63,7 +58,7 @@ func (*Manager) ChooseIdentity(ctx context.Context) (string, error) {
 	return paths[0], nil
 }
 
-func (m *Manager) OpenServer(id string) error {
+func (m *Manager) OpenServer(ctx context.Context, id string) error {
 	var server Server
 	_, err := m.store.update(func(lib *Library) error {
 		for i := range lib.Servers {
@@ -78,57 +73,35 @@ func (m *Manager) OpenServer(id string) error {
 	if err != nil {
 		return err
 	}
-	// Register before loading the page: its first bridge call must find its own
-	// Desktop. Do not parent the window, so closing the library keeps it alive.
-	win := mygo.NewWindow(mygo.WindowOptions{
-		Title: server.Name, Width: 1240, Height: 790, MinWidth: 900, MinHeight: 580,
-		BackgroundColor: "#e5e7eb", Hidden: true,
-		TitleBarStyle: mygo.TitleBarHidden, TitleBarHeight: 36,
-		TrafficLightPosition: &mygo.Point{X: 14, Y: 11},
+	mygo.RunOnMain(func() {
+		if caller := mygo.CallerPage(ctx); len(m.tabs) == 0 || caller != m.tabs[0].view.Page() || ctx.Err() != nil {
+			err = errors.New("桌面窗口已关闭")
+			return
+		}
+		err = m.openTab(server)
 	})
-	state := &viewerWindow{desktop: &Desktop{}, server: server, store: m.store}
-	m.viewer.mu.Lock()
-	m.viewer.windows[win.ID()] = state
-	m.viewer.mu.Unlock()
-	win.OnClosed(func() {
-		m.viewer.mu.Lock()
-		delete(m.viewer.windows, win.ID())
-		m.viewer.mu.Unlock()
-		// A connect may still be dialing. Remove routing first and close the
-		// session off the UI thread; a late connect is also closed below.
-		go state.desktop.Disconnect()
-	})
-	win.OnReadyToShow(func() { win.Show() })
-	if err := win.Page().LoadURL("/viewer.html"); err != nil {
-		win.Close()
-		return err
-	}
-	return nil
+	return err
 }
 
-type viewerWindow struct {
+type viewerSession struct {
 	desktop *Desktop
 	server  Server
 	store   *libraryStore
 }
 
-// Viewer routes every desktop operation by the calling native window. Each
-// window owns its SSH, noVNC bridge, files, and performance state independently.
 type Viewer struct {
-	mu      sync.Mutex
-	windows map[int]*viewerWindow
+	mu       sync.RWMutex
+	closing  sync.WaitGroup
+	sessions map[*mygo.Page]*viewerSession
+	front    *mygo.Page // Only read or changed on the UI thread.
 }
 
-func (v *Viewer) caller(ctx context.Context) (*viewerWindow, error) {
-	win := mygo.CallerWindow(ctx)
-	if win == nil || win.IsDestroyed() {
-		return nil, errors.New("桌面窗口已关闭")
-	}
-	v.mu.Lock()
-	defer v.mu.Unlock()
-	state := v.windows[win.ID()]
+func (v *Viewer) caller(ctx context.Context) (*viewerSession, error) {
+	v.mu.RLock()
+	defer v.mu.RUnlock()
+	state := v.sessions[mygo.CallerPage(ctx)]
 	if state == nil {
-		return nil, errors.New("当前窗口不是桌面连接")
+		return nil, errors.New("桌面窗口已关闭")
 	}
 	return state, nil
 }
@@ -289,15 +262,13 @@ func (v *Viewer) Download(ctx context.Context, path string) (bool, error) {
 	}
 	return state.desktop.Download(ctx, path)
 }
-func (v *Viewer) closeAll() {
+func (v *Viewer) detach(page *mygo.Page) {
 	v.mu.Lock()
-	states := make([]*viewerWindow, 0, len(v.windows))
-	for _, state := range v.windows {
-		states = append(states, state)
-	}
-	v.windows = make(map[int]*viewerWindow)
+	state := v.sessions[page]
+	delete(v.sessions, page)
 	v.mu.Unlock()
-	for _, state := range states {
-		state.desktop.Disconnect()
+	if state != nil {
+		// A dial in progress can finish after its tab has gone.
+		v.closing.Go(state.desktop.Disconnect)
 	}
 }

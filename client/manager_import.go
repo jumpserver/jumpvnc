@@ -20,7 +20,9 @@ func (m *Manager) queueImport(filename string) {
 	m.importsMu.Unlock()
 	mygo.App.WhenReady(func() {
 		m.activateWindow()
-		importRequested.Emit(m.window, true)
+		if len(m.tabs) > 0 {
+			importRequested.EmitPage(m.tabs[0].view.Page(), true)
+		}
 	})
 }
 
@@ -28,6 +30,9 @@ func (m *Manager) activateWindow() {
 	if m.window == nil || m.window.IsDestroyed() {
 		m.showWindow()
 	}
+	m.selected = 0
+	m.viewer.front = nil
+	m.window.Invalidate()
 	m.window.Show()
 	m.window.Focus()
 }

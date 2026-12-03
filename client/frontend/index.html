@@ -76,16 +76,16 @@
       </table>
       <div id="empty" class="empty-state" hidden>
         <h2 id="empty-title">添加你的第一个连接</h2>
-        <p id="empty-description">保存常用的 VNC 服务器，随时在独立窗口中连接。</p>
+        <p id="empty-description">保存常用的 VNC 服务器，随时在标签页中连接。</p>
         <button id="empty-add" type="button"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg><span data-i18n="manager.toolbar.add">添加连接</span></button>
       </div>
     </div>
-    <footer class="statusbar"><span id="status-count" aria-live="polite" data-i18n="manager.status.reading">正在读取连接…</span><span id="open-hint"><svg class="icon"><use href="#i-arrow"/></svg><span data-i18n="manager.status.clickToOpen">双击连接，在新窗口中打开</span></span>
+    <footer class="statusbar"><span id="status-count" aria-live="polite" data-i18n="manager.status.reading">正在读取连接…</span><span id="open-hint"><svg class="icon"><use href="#i-arrow"/></svg><span data-i18n="manager.status.clickToOpen">双击连接，在标签页中打开</span></span>
       <span id="selection-count" aria-live="polite" hidden></span></footer>
   </main>
   <dialog id="server-dialog" aria-labelledby="server-dialog-title">
     <form id="server-form">
-      <div class="dialog-heading"><div><h2 id="server-dialog-title">添加连接</h2><p data-i18n="manager.dialog.addDescription">保存服务器信息，在独立窗口中打开远程桌面。</p></div><button type="button" class="icon-button dialog-close" aria-label="关闭" data-i18n-aria-label="common.close"><svg class="icon"><use href="#i-close"/></svg></button></div>
+      <div class="dialog-heading"><div><h2 id="server-dialog-title">添加连接</h2><p data-i18n="manager.dialog.addDescription">保存服务器信息，在标签页中打开远程桌面。</p></div><button type="button" class="icon-button dialog-close" aria-label="关闭" data-i18n-aria-label="common.close"><svg class="icon"><use href="#i-close"/></svg></button></div>
       <div class="fields">
         <label class="wide"><span data-i18n="manager.dialog.protocol">协议</span><span class="select-field"><select name="protocol"><option value="svnc">SVNC</option><option value="vnc">VNC</option></select></span></label>
         <label><span data-i18n="manager.dialog.name">连接名称</span><input name="name" required maxlength="100" placeholder="例如：设计工作站" data-i18n-placeholder="manager.dialog.namePlaceholder" autocomplete="off"></label>

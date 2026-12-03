@@ -40,7 +40,6 @@ button.danger:hover:enabled { background: #b34646; }
 .sidebar { display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: 0 16px; background: #e9e9ec; border-right: 1px solid #00000012; user-select: none; }
 .sidebar-collapsed .sidebar { visibility: hidden; overflow: hidden; padding-inline: 0; border: 0; }
 /* Let the native sidebar material provide the blur and backdrop tint. */
-.native-material .sidebar { background: #ffffff0a; }
 .sidebar-titlebar { --app-region: drag; flex: none; height: calc(var(--titlebar-height) + 12px); }
 .search { display: flex; align-items: center; gap: 6px; height: 30px; padding: 0 8px; background: #00000008; border: 1px solid #00000006; border-radius: 6px; box-shadow: inset 0 1px 1px #00000003, 0 1px 0 #ffffff24; color: var(--muted); }
 .search .icon { width: 15px; height: 15px; }
