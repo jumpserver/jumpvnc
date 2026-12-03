@@ -1,3 +1,4 @@
+import { displayPreference } from './preferences.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { AdaptiveQuality, qualityPreference, formatReceiveRate, NetworkWindow, PerformanceWindow } from './performance.js';
@@ -202,4 +203,13 @@ test('frame-budget pressure lowers the target without SSH RTT, including capture
   assert.equal(auto.update(sample, null, 1, 6, 60), false);
   assert.equal(auto.update(sample, null, 1, 6, 60), true);
   assert.equal(auto.tier, 0);
+});
+
+test('saved connection display settings override global defaults, including automatic fps', () => {
+  const prefs = new Map([['quality', '14'], ['frameRate', '60'], ['quality.one', '{"name":"sharp","fps":0}']]);
+  const read = key => prefs.get(key);
+  assert.deepEqual(displayPreference('new', read), { name: '14', fps: 60 });
+  assert.deepEqual(displayPreference('one', read), { name: 'sharp', fps: 0 });
+  prefs.set('quality.one', 'unreadable');
+  assert.deepEqual(displayPreference('one', read), { name: '14', fps: 60 });
 });

@@ -185,7 +185,7 @@
   <dialog id="clipboard-dialog">
     <form method="dialog">
       <h2 data-i18n="viewer.clipboard.dialogTitle">文本剪贴板</h2>
-      <p data-i18n="viewer.clipboard.description">当前桌面标签页处于前台时，文本剪贴板自动双向同步，无需打开此窗口。Mac 可用 ⌘C / ⌘V，Windows / Linux 可用 Ctrl+C / Ctrl+V；终端可能需要 Ctrl+Shift+C / V。发送文本后，仍需在远端应用中执行粘贴。</p>
+      <p id="clipboard-description" data-i18n="viewer.clipboard.description">当前桌面标签页处于前台时，文本剪贴板自动双向同步，无需打开此窗口。Mac 可用 ⌘C / ⌘V，Windows / Linux 可用 Ctrl+C / Ctrl+V；终端可能需要 Ctrl+Shift+C / V。发送文本后，仍需在远端应用中执行粘贴。</p>
       <textarea id="clipboard-text" aria-label="剪贴板文本" data-i18n-aria-label="viewer.clipboard.textLabel" rows="8"></textarea>
       <p id="clipboard-status" role="status" aria-live="polite" data-i18n="viewer.clipboard.idle">连接后自动同步文本</p>
       <div class="dialog-buttons"><button value="close" data-i18n="common.close">关闭</button><button type="button" id="clipboard-copy" data-i18n="viewer.clipboard.copy">复制到本机</button><button type="button" id="clipboard-send" class="primary" data-i18n="viewer.clipboard.send">发送到远端</button></div>

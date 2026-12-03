@@ -30,3 +30,10 @@ func TestClosingTabPreservesOtherDesktop(t *testing.T) {
 		t.Fatal("closing a tab interrupted its neighbor")
 	}
 }
+
+func TestExitCountsOnlyConnectedDesktops(t *testing.T) {
+	m := Manager{tabs: []*workspaceTab{{}, {serverID: "pending"}, {serverID: "connected", online: true}, {serverID: "connected2", online: true}}}
+	if got := m.connectedDesktops(); got != 2 {
+		t.Fatalf("counted %d active desktops, want 2", got)
+	}
+}

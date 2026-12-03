@@ -7,7 +7,11 @@ function fixture() {
   const sent = [], written = [];
   const sync = clipboardSync({
     read: async () => ({ ...local }),
-    write: async text => { if (!local.focused) return false; written.push(text); local.text = text; return true; },
+    prepare: async (text, copyToLocal) => {
+      if (!local.focused) return false;
+      if (copyToLocal) { written.push(text); local.text = text; }
+      return true;
+    },
     send: text => sent.push(text), changed() {}, report() {},
   });
   return { local, sent, written, sync };
@@ -56,7 +60,7 @@ test('disconnect cancels reads and queued writes from the previous connection', 
   let finishRead;
   const sent = [], written = [];
   const sync = clipboardSync({ read: () => new Promise(resolve => { finishRead = resolve; }),
-    write: async text => written.push(text), send: text => sent.push(text), changed() {}, report() {} });
+    prepare: async text => written.push(text), send: text => sent.push(text), changed() {}, report() {} });
   const read = sync.sync();
   await Promise.resolve();
   sync.stop();
@@ -65,4 +69,32 @@ test('disconnect cancels reads and queued writes from the previous connection', 
   await sync.receive('old remote');
   assert.deepEqual(sent, []);
   assert.deepEqual(written, []);
+});
+
+test('disabling automatic sync during a read keeps the clipboard manual in both directions', async () => {
+  let enabled = true;
+  let finishRead;
+  const sent = [], written = [], received = [];
+  let reads = 0;
+  const sync = clipboardSync({
+    automatic: () => enabled,
+    read: () => { reads++; return new Promise(resolve => { finishRead = resolve; }); },
+    prepare: (text, copyToLocal) => { if (copyToLocal) written.push(text); return true; },
+    send: text => sent.push(text), changed: text => received.push(text),
+  });
+  const pending = sync.sync();
+  await Promise.resolve();
+  enabled = false;
+  finishRead({ focused: true, hasText: true, text: 'before switch' });
+  await pending;
+  await sync.sync(true);
+  await sync.receive('remote');
+  assert.equal(reads, 1);
+  assert.deepEqual(received, ['remote']);
+  assert.deepEqual(sent, []);
+  assert.deepEqual(written, []);
+  await sync.receive('remote', true);
+  await sync.send('manual');
+  assert.deepEqual(written, ['remote']);
+  assert.deepEqual(sent, ['manual']);
 });

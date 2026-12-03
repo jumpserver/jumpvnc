@@ -11,3 +11,4 @@ await build({
 await Promise.all(['index.html', 'viewer.html', 'style.css', 'manager.css'].map(
   file => copyFile(file, `../dist/${file}`),
 ));
+await copyFile('../resources/icon.png', '../dist/icon.png');

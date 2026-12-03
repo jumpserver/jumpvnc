@@ -24,44 +24,41 @@
     <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 5v2"/></symbol>
     <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol>
     <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
-    <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m8 10 4 4 4-4"/></symbol>
+    <symbol id="i-settings" viewBox="0 0 24 24"><path d="m10 3-.6 2.3-2 .9L5.2 5.5 3 9.3l1.7 1.6v2.2L3 14.7l2.2 3.8 2.2-.7 2 .9L10 21h4l.6-2.3 2-.9 2.2.7 2.2-3.8-1.7-1.6v-2.2L21 9.3l-2.2-3.8-2.2.7-2-.9L14 3Z"/><circle cx="12" cy="12" r="3"/></symbol>
+    <symbol id="i-back" viewBox="0 0 24 24"><path d="m14 5-7 7 7 7"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-9v.1"/></symbol>
+    <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M3 7h6m4 0h8M3 17h10m4 0h4M9 4v6m8 4v6"/></symbol>
     <symbol id="i-import" viewBox="0 0 24 24"><path d="M7 7V4a2 2 0 0 1 2-2h6l6 6v12a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2v-2M15 2v6h6M2 13h12m-4-4 4 4-4 4"/></symbol>
   </defs></svg>
-  <button id="sidebar-toggle" class="icon-button sidebar-toggle" type="button" title="收起侧栏" aria-label="收起侧栏" data-i18n-title="manager.sidebar.collapse" data-i18n-aria-label="manager.sidebar.collapse" aria-controls="connection-sidebar" aria-expanded="true"><svg class="icon"><use href="#i-sidebar"/></svg></button>
-  <aside id="connection-sidebar" class="sidebar" aria-label="连接分类" data-i18n-aria-label="manager.sidebar.categories">
-    <div class="sidebar-titlebar"></div>
+  <header class="titlebar">
+    <button id="sidebar-toggle" class="icon-button sidebar-toggle" type="button" title="收起侧栏" aria-label="收起侧栏" data-i18n-title="manager.sidebar.collapse" data-i18n-aria-label="manager.sidebar.collapse" aria-controls="connection-sidebar" aria-expanded="true"><svg class="icon"><use href="#i-sidebar"/></svg></button>
     <label class="search"><svg class="icon"><use href="#i-search"/></svg><input id="search" type="search" placeholder="搜索连接…" aria-label="搜索连接" data-i18n-placeholder="manager.search.placeholder" data-i18n-aria-label="manager.search.label" autocomplete="off"><kbd>⌘ K</kbd></label>
+    <button id="manager-settings" class="icon-button" type="button" title="设置" aria-label="设置" data-i18n-title="manager.toolbar.settings" data-i18n-aria-label="manager.toolbar.settings"><svg class="icon" aria-hidden="true"><use href="#i-settings"/></svg></button>
+    <button id="settings-back" class="icon-button" type="button" title="返回连接管理" aria-label="返回连接管理" data-i18n-title="prefs.back" data-i18n-aria-label="prefs.back" hidden><svg class="icon"><use href="#i-back"/></svg></button>
+  </header>
+  <aside id="connection-sidebar" class="sidebar" aria-label="连接分类" data-i18n-aria-label="manager.sidebar.categories">
     <nav class="navigation" aria-label="快速访问" data-i18n-aria-label="manager.nav.quickAccess">
       <button class="nav-item selected" data-view="all" aria-current="page"><svg class="icon"><use href="#i-grid"/></svg><span data-i18n="manager.nav.all">所有连接</span><span class="nav-count" id="all-count">0</span></button>
       <button class="nav-item" data-view="favorites"><svg class="icon"><use href="#i-star"/></svg><span data-i18n="manager.nav.favorites">我的收藏</span><span class="nav-count" id="favorite-count">0</span></button>
     </nav>
     <div class="section-label"><span data-i18n="manager.nav.customCategories">自定义分类</span><button id="add-folder" class="icon-button" title="新建分类" aria-label="新建分类" data-i18n-title="manager.folder.new" data-i18n-aria-label="manager.folder.new"><svg class="icon"><use href="#i-plus"/></svg></button></div>
     <nav id="folders" class="folder-navigation" aria-label="自定义分类" data-i18n-aria-label="manager.nav.customCategories"></nav>
-    <div class="sidebar-footer">
-      <details id="workspace-menu" class="workspace-menu">
-        <summary class="workspace-button" title="本地工作空间" data-i18n-title="manager.workspace.title"><span class="workspace-avatar" aria-hidden="true"><svg viewBox="0 0 32 32"><circle cx="16" cy="12" r="5.5"/><path d="M4 32v-2a12 10 0 0 1 24 0v2Z"/></svg></span><span class="workspace-label"><strong data-i18n="manager.workspace.title">本地工作空间</strong><span data-i18n="manager.workspace.subtitle">连接配置保存在此设备</span></span><svg class="icon workspace-chevron"><use href="#i-chevron"/></svg></summary>
-        <div class="workspace-popover">
-          <div class="workspace-info"><strong data-i18n="manager.workspace.title">本地工作空间</strong><span id="workspace-count" data-i18n="manager.workspace.reading">正在读取连接…</span></div>
-          <label class="workspace-language"><span data-i18n="common.language">语言</span><select id="language" data-language-select aria-label="语言" data-i18n-aria-label="common.language"><option value="zh-CN">简体中文</option><option value="en">English</option></select></label>
-          <button id="workspace-add-folder" type="button"><svg class="icon"><use href="#i-plus"/></svg><span data-i18n="manager.workspace.newFolder">新建分类</span></button>
-        </div>
-      </details>
-    </div>
+    <footer id="viewer-version" class="sidebar-footer"></footer>
   </aside>
   <main class="main">
-    <header class="titlebar">
-      <div class="breadcrumb"><svg class="icon" id="breadcrumb-icon"><use href="#i-grid"/></svg><span id="breadcrumb-name" data-i18n="manager.nav.all">所有连接</span></div>
-      <div class="toolbar" aria-label="连接操作" data-i18n-aria-label="manager.toolbar.actions">
-        <label class="sort-control" title="排序" data-i18n-title="manager.toolbar.sort"><svg class="icon"><use href="#i-sort"/></svg><select id="sort" aria-label="连接排序" data-i18n-aria-label="manager.toolbar.sortLabel"><option value="name" data-i18n="manager.sort.name">名称排序</option><option value="recent" data-i18n="manager.sort.recent">最近打开</option><option value="created" data-i18n="manager.sort.created">最近添加</option></select></label>
-        <button id="layout" class="icon-button" title="切换为列表视图" aria-label="切换为列表视图" aria-pressed="false"><svg class="icon"><use href="#i-list"/></svg></button>
-        <span class="toolbar-divider"></span>
-        <button id="import-connections" class="icon-button" type="button" title="导入 .svnc 连接" aria-label="导入 .svnc 连接" data-i18n-title="manager.toolbar.import" data-i18n-aria-label="manager.toolbar.import"><svg class="icon"><use href="#i-import"/></svg></button>
-        <button id="add-server" class="icon-button" type="button" title="添加连接" aria-label="添加连接" data-i18n-title="manager.toolbar.add" data-i18n-aria-label="manager.toolbar.add"><svg class="icon"><use href="#i-plus"/></svg></button>
-      </div>
-    </header>
     <div class="content" tabindex="-1">
       <div id="selection-box" aria-hidden="true" hidden></div>
-      <div class="page-heading"><div><div class="heading-line"><h1 id="page-title" data-i18n="manager.nav.all">所有连接</h1><span id="result-count" class="count-badge">0</span></div><p id="page-description" data-i18n="manager.page.allDescription">集中管理你的远程桌面。</p></div><div id="folder-actions" class="folder-actions" hidden><button id="rename-folder" class="text-button" data-i18n="manager.page.renameFolder">重命名分类</button><button id="delete-folder" class="text-button" data-i18n="manager.page.deleteFolder">删除分类</button></div></div>
+      <div class="page-heading">
+        <div><div class="heading-line"><h1 id="page-title" data-i18n="manager.nav.all">所有连接</h1><span id="result-count" class="count-badge">0</span></div><p id="page-description" data-i18n="manager.page.allDescription">集中管理你的远程桌面。</p></div>
+        <div id="folder-actions" class="folder-actions" hidden><button id="rename-folder" class="text-button" data-i18n="manager.page.renameFolder">重命名分类</button><button id="delete-folder" class="text-button" data-i18n="manager.page.deleteFolder">删除分类</button></div>
+        <div class="toolbar" aria-label="连接操作" data-i18n-aria-label="manager.toolbar.actions">
+          <label class="sort-control" title="排序" data-i18n-title="manager.toolbar.sort"><svg class="icon"><use href="#i-sort"/></svg><select id="sort" aria-label="连接排序" data-i18n-aria-label="manager.toolbar.sortLabel"><option value="name" data-i18n="manager.sort.name">名称排序</option><option value="recent" data-i18n="manager.sort.recent">最近打开</option><option value="created" data-i18n="manager.sort.created">最近添加</option></select></label>
+          <button id="layout" class="icon-button" title="切换为列表视图" aria-label="切换为列表视图" aria-pressed="false"><svg class="icon"><use href="#i-list"/></svg></button>
+          <span class="toolbar-divider"></span>
+          <button id="import-connections" class="icon-button" type="button" title="导入 .svnc 连接" aria-label="导入 .svnc 连接" data-i18n-title="manager.toolbar.import" data-i18n-aria-label="manager.toolbar.import"><svg class="icon"><use href="#i-import"/></svg></button>
+          <button id="add-server" class="icon-button" type="button" title="添加连接" aria-label="添加连接" data-i18n-title="manager.toolbar.add" data-i18n-aria-label="manager.toolbar.add"><svg class="icon"><use href="#i-plus"/></svg></button>
+        </div>
+      </div>
       <div id="error" class="error-banner" role="alert" hidden></div>
       <section id="servers" class="server-grid" aria-label="VNC 服务器" data-i18n-aria-label="manager.servers.label"></section>
       <table id="server-table" aria-labelledby="page-title" hidden>
@@ -82,6 +79,59 @@
     </div>
     <footer class="statusbar"><span id="status-count" aria-live="polite" data-i18n="manager.status.reading">正在读取连接…</span><span id="open-hint"><svg class="icon"><use href="#i-arrow"/></svg><span data-i18n="manager.status.clickToOpen">双击连接，在标签页中打开</span></span>
       <span id="selection-count" aria-live="polite" hidden></span></footer>
+  </main>
+  <h1 id="settings-title" data-i18n="manager.toolbar.settings" hidden>设置</h1>
+  <aside id="settings-sidebar" hidden>
+    <nav aria-label="设置" data-i18n-aria-label="manager.toolbar.settings">
+      <button class="nav-item" aria-controls="prefs-general"><svg class="icon"><use href="#i-sliders"/></svg><span data-i18n="prefs.general">通用</span></button>
+      <button class="nav-item" aria-controls="prefs-desktop"><svg class="icon"><use href="#i-monitor"/></svg><span data-i18n="prefs.desktop">远程桌面</span></button>
+      <button class="nav-item" aria-controls="prefs-about"><svg class="icon"><use href="#i-info"/></svg><span data-i18n="prefs.about">关于</span></button>
+    </nav>
+    <footer class="sidebar-footer"></footer>
+  </aside>
+  <main id="preferences" hidden>
+    <section id="prefs-general" aria-labelledby="prefs-general-title">
+      <h2 id="prefs-general-title" tabindex="-1" data-i18n="prefs.general">通用</h2>
+      <div class="preference-rows">
+        <label><span data-i18n="prefs.language">界面语言</span><span class="select-field"><select id="language" data-language-select><option value="zh-CN">简体中文</option><option value="en">English</option></select></span></label>
+        <label><span data-i18n="prefs.startPage">启动页面</span><span class="select-field"><select id="start-page"><option value="all" data-i18n="manager.nav.all">所有连接</option><option value="favorites" data-i18n="manager.nav.favorites">我的收藏</option></select></span></label>
+        <label>
+          <span><span id="exit-label" data-i18n="prefs.confirmExit">退出时确认断开连接</span><small id="exit-note" data-i18n="prefs.exitNote">有桌面连接时提示。</small></span>
+          <input id="confirm-exit" type="checkbox" role="switch" aria-labelledby="exit-label" aria-describedby="exit-note" checked>
+        </label>
+      </div>
+    </section>
+    <section id="prefs-desktop" aria-labelledby="prefs-desktop-title">
+      <h2 id="prefs-desktop-title" tabindex="-1" data-i18n="prefs.desktop">远程桌面</h2>
+      <div class="preference-rows">
+        <label>
+          <span><span id="quality-label" data-i18n="prefs.quality">默认画质</span><small id="quality-note" data-i18n="prefs.qualityNote">已单独调整过画质或帧率的连接沿用原值。</small></span>
+          <span class="select-field"><select id="default-quality" aria-labelledby="quality-label" aria-describedby="quality-note">
+            <option value="auto" data-i18n="viewer.settings.qualityAuto">自动</option>
+            <option value="6" data-i18n="viewer.settings.qualityStandard">标准 · 6 Mbps</option>
+            <option value="8" data-i18n="viewer.settings.qualityHD">高清 · 8 Mbps</option>
+            <option value="14" data-i18n="viewer.settings.qualityUltra">超清 · 14 Mbps</option>
+            <option value="sharp" data-i18n="viewer.settings.qualitySharp">文本优先</option>
+          </select></span>
+        </label>
+        <label><span data-i18n="prefs.frameRate">默认帧率上限</span><span class="select-field"><select id="default-fps" data-i18n-title="prefs.qualityNote"><option value="0" data-i18n="viewer.settings.qualityAuto">自动</option><option value="15">15 fps</option><option value="30">30 fps</option><option value="60">60 fps</option></select></span></label>
+        <label><span data-i18n="viewer.settings.cursorMode">鼠标模式</span><span class="select-field"><select id="default-cursor"><option value="auto" data-i18n="viewer.settings.cursorAuto">智能鼠标</option><option value="remote" data-i18n="viewer.settings.cursorRemote">使用被控端鼠标</option><option value="local" data-i18n="viewer.settings.cursorLocal">使用主控端鼠标</option></select></span></label>
+        <label>
+          <span><span id="clipboard-label" data-i18n="prefs.clipboard">自动同步文本剪贴板</span><small id="clipboard-note" data-i18n="prefs.clipboardNote">仅与前台桌面同步。</small></span>
+          <input id="auto-clipboard" type="checkbox" role="switch" aria-labelledby="clipboard-label" aria-describedby="clipboard-note" checked>
+        </label>
+      </div>
+    </section>
+    <section id="prefs-about" aria-labelledby="prefs-about-title" hidden>
+      <h2 id="prefs-about-title" tabindex="-1" data-i18n="prefs.about">关于</h2>
+      <header><img src="./icon.png" alt="" width="64" height="64"><div><h3>JumpVNC Viewer</h3><p id="about-version"></p></div></header>
+      <p class="product-intro" data-i18n="prefs.intro">通过 SVNC 或 VNC 连接远程桌面。</p>
+      <div class="preference-rows">
+        <a href="https://github.com/jumpserver/jumpvnc" target="_blank" rel="noopener noreferrer"><span data-i18n="prefs.homepage">项目主页</span><svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></a>
+        <a href="https://github.com/jumpserver/jumpvnc/releases" target="_blank" rel="noopener noreferrer"><span data-i18n="prefs.releases">发行说明</span><svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></a>
+        <a href="https://github.com/jumpserver/jumpvnc/blob/main/LICENSE" target="_blank" rel="noopener noreferrer" data-i18n-title="prefs.license"><span>GPLv3</span><svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></a>
+      </div>
+    </section>
   </main>
   <dialog id="server-dialog" aria-labelledby="server-dialog-title">
     <form id="server-form">

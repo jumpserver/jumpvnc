@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"log"
 	"slices"
 
@@ -13,6 +14,7 @@ const tabBarHeight = 32
 
 var networkStatus = mygo.NewEvent[float32]("tab-network-status")
 var toggleControls = mygo.NewEvent[bool]("toggle-desktop-controls")
+var libraryTitleBar = mygo.NewEvent[ui.TitleBar]("library-titlebar")
 var libraryShown = mygo.NewEvent[bool]("library-shown")
 
 // Match the connection library's grid and monitor symbols.
@@ -47,6 +49,7 @@ func (m *Manager) showWindow() {
 		StateKey:             "connection-manager", Content: ui.View(m.drawWorkspace),
 	})
 	m.window = win
+	win.OnClose(m.confirmWindowClose)
 	win.OnClosed(func() {
 		for _, tab := range m.tabs {
 			m.viewer.detach(tab.view.Page())
@@ -63,10 +66,61 @@ func (m *Manager) showWindow() {
 	win.Invalidate()
 }
 
+func (m *Manager) SetExitPreference(ctx context.Context, confirm bool, locale string) {
+	mygo.RunOnMain(func() {
+		if len(m.tabs) > 0 && mygo.CallerPage(ctx) == m.tabs[0].view.Page() {
+			m.confirmExit, m.locale = confirm, locale
+		}
+	})
+}
+
+func (m *Manager) connectedDesktops() int {
+	count := 0
+	for _, tab := range m.tabs {
+		if tab.online {
+			count++
+		}
+	}
+	return count
+}
+
+func (m *Manager) confirmWindowClose(e *mygo.CloseEvent) {
+	if !m.confirmExit {
+		return
+	}
+	if m.confirmingExit {
+		e.PreventDefault()
+		return
+	}
+	count := m.connectedDesktops()
+	if count == 0 {
+		return
+	}
+	message := fmt.Sprintf("断开 %d 个远程桌面连接？", count)
+	buttons := []string{"取消", "断开并关闭"}
+	if m.locale == "en" {
+		message = fmt.Sprintf("Disconnect %d remote desktops?", count)
+		if count == 1 {
+			message = "Disconnect 1 remote desktop?"
+		}
+		buttons = []string{"Cancel", "Disconnect and close"}
+	}
+	m.confirmingExit = true
+	result, err := mygo.Dialog.Message(mygo.MessageOptions{
+		Parent: e.Window, Type: mygo.MessageQuestion, Message: message, Buttons: buttons,
+		DefaultButton: 0, CancelButton: 0, DestructiveButtons: []int{1},
+	})
+	m.confirmingExit = false
+	if err != nil || result.Button != 1 {
+		e.PreventDefault()
+	}
+}
+
 func (m *Manager) SetTabLabels(ctx context.Context, library, close, controls, network string) {
 	mygo.RunOnMain(func() {
 		if len(m.tabs) > 0 && m.tabs[0].view.Page() == mygo.CallerPage(ctx) {
 			m.libraryLabel, m.closeLabel, m.controlLabel, m.networkLabel = library, close, controls, network
+			libraryTitleBar.EmitPage(m.tabs[0].view.Page(), m.libraryBar)
 			m.window.Invalidate()
 		}
 	})
@@ -204,45 +258,54 @@ func (m *Manager) drawTab(c *ui.Context, tabs ui.TabsParts, i int, item *workspa
 	return closed
 }
 
+func (m *Manager) drawTabBar(c *ui.Context, bar ui.TitleBar) {
+	toClose := -1
+	ui.Row(c).Height(tabBarHeight).Shrink(0).Padding(0, bar.Right+6, 0, bar.Left+6).
+		AlignItems(ui.Center).Background(ui.Hex("#dce1e5")).DragWindow().Children(func() {
+		ui.ScrollHorizontal(c).Grow(1).Height(24).Children(func() {
+			tabs := ui.TabsBase(c, &m.selected, len(m.tabs))
+			tabs.List.Gap(3).Children(func() {
+				for i, item := range m.tabs {
+					if m.drawTab(c, tabs, i, item) {
+						toClose = i
+					}
+				}
+			})
+		})
+		if m.selected > 0 {
+			button := ui.ButtonBase(c).Height(24).Margin(0, 0, 0, 8).Padding(0, 7).Radius(6).
+				AlignItems(ui.Center).Gap(6).Label(m.controlLabel)
+			if button.Hovered() || button.FocusVisible() {
+				button.Background(ui.Hex("#cbd3d9"))
+			}
+			button.Children(func() {
+				ui.Icon(c, controlsIcon).Width(15).Height(15).TextColor(ui.Hex("#41505a"))
+				ui.Text(c, m.controlLabel).FontSize(12).TextColor(ui.Hex("#37454f")).SingleLine()
+			})
+			if button.Clicked() {
+				toggleControls.EmitPage(m.tabs[m.selected].view.Page(), true)
+			}
+		}
+	})
+	if toClose != -1 {
+		m.closeTab(toClose)
+	}
+}
+
 func (m *Manager) drawWorkspace(c *ui.Context) {
 	if len(m.tabs) == 0 {
 		return
 	}
-	toClose := -1
 	ui.Column(c).Fill().AlignItems(ui.Stretch).Children(func() {
 		bar := c.TitleBar()
-		ui.Row(c).Height(tabBarHeight).Shrink(0).Padding(0, bar.Right+6, 0, bar.Left+6).
-			AlignItems(ui.Center).Background(ui.Hex("#dce1e5")).DragWindow().Children(func() {
-			if len(m.tabs) == 1 {
-				return
-			}
-			ui.ScrollHorizontal(c).Grow(1).Height(24).Children(func() {
-				tabs := ui.TabsBase(c, &m.selected, len(m.tabs))
-				tabs.List.Gap(3).Children(func() {
-					for i, item := range m.tabs {
-						if m.drawTab(c, tabs, i, item) {
-							toClose = i
-						}
-					}
-				})
-			})
-			if m.selected > 0 {
-				button := ui.ButtonBase(c).Height(24).Margin(0, 0, 0, 8).Padding(0, 7).Radius(6).
-					AlignItems(ui.Center).Gap(6).Label(m.controlLabel)
-				if button.Hovered() || button.FocusVisible() {
-					button.Background(ui.Hex("#cbd3d9"))
-				}
-				button.Children(func() {
-					ui.Icon(c, controlsIcon).Width(15).Height(15).TextColor(ui.Hex("#41505a"))
-					ui.Text(c, m.controlLabel).FontSize(12).TextColor(ui.Hex("#37454f")).SingleLine()
-				})
-				if button.Clicked() {
-					toggleControls.EmitPage(m.tabs[m.selected].view.Page(), true)
-				}
-			}
-		})
-		if toClose != -1 {
-			m.closeTab(toClose)
+		if len(m.tabs) > 1 {
+			m.drawTabBar(c, bar)
+			bar = ui.TitleBar{}
+		}
+		// The library shares the window controls' row until a desktop opens.
+		if m.libraryBar != bar {
+			m.libraryBar = bar
+			libraryTitleBar.EmitPage(m.tabs[0].view.Page(), bar)
 		}
 		current := m.tabs[m.selected].view
 		if m.viewer.front != current.Page() {

@@ -67,7 +67,7 @@ test('switching locale changes t() and restores the default', () => {
   setLocale('en', { persist: false });
   assert.equal(getLocale(), 'en');
   assert.equal(t('common.connect'), 'Connect');
-  assert.equal(t('manager.workspace.count', { servers: 1, folders: 2 }), '1 connection · 2 categories');
+  assert.equal(t('common.connectionCount', { n: 1 }), '1 connection');
   setLocale('zh-CN', { persist: false });
 });
 

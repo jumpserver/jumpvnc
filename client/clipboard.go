@@ -74,10 +74,15 @@ func (v *Viewer) ReadClipboard(ctx context.Context, id string) (ClipboardText, e
 }
 
 func (v *Viewer) WriteClipboard(ctx context.Context, id, text string) (bool, error) {
+	return v.PrepareClipboardText(ctx, id, text, true)
+}
+
+// Manual sends still require a valid, focused session when local sync is off.
+func (v *Viewer) PrepareClipboardText(ctx context.Context, id, text string, copyToLocal bool) (bool, error) {
 	if err := validClipboardText(text); err != nil {
 		return false, err
 	}
-	var written bool
+	var ready bool
 	var err error
 	mygo.RunOnMain(func() {
 		var win *mygo.Window
@@ -85,8 +90,10 @@ func (v *Viewer) WriteClipboard(ctx context.Context, id, text string) (bool, err
 		if err != nil || win == nil || !win.IsFocused() {
 			return
 		}
-		err = mygo.Clipboard.Write(transfer.TextData(text))
-		written = err == nil
+		if copyToLocal {
+			err = mygo.Clipboard.Write(transfer.TextData(text))
+		}
+		ready = err == nil
 	})
-	return written, err
+	return ready, err
 }

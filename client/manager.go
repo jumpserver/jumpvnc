@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
 )
 
 type Manager struct {
@@ -15,6 +16,10 @@ type Manager struct {
 	window         *mygo.Window // The workspace and its tabs belong to the UI thread.
 	tabs           []*workspaceTab
 	selected       int
+	confirmExit    bool
+	confirmingExit bool
+	locale         string
+	libraryBar     ui.TitleBar
 	libraryLabel   string
 	closeLabel     string
 	controlLabel   string
@@ -22,6 +27,8 @@ type Manager struct {
 	importsMu      sync.Mutex
 	pendingImports []string
 }
+
+func (*Manager) ViewerVersion() string { return mygo.App.Version() }
 
 func (m *Manager) Library() (Library, error)                   { return m.store.read() }
 func (*Manager) Defaults() Profile                             { return defaultProfile() }
@@ -35,7 +42,7 @@ func (m *Manager) Favorite(id string, favorite bool) (Library, error) {
 }
 
 // ShowSelectionMenu reports the chosen action. The page owns the selection and confirmation.
-func (*Manager) ShowSelectionMenu(ctx context.Context, x, y int, deleteLabel string) bool {
+func (m *Manager) ShowSelectionMenu(ctx context.Context, x, y int, deleteLabel string) bool {
 	win := mygo.CallerWindow(ctx)
 	if win == nil {
 		return false
@@ -44,7 +51,12 @@ func (*Manager) ShowSelectionMenu(ctx context.Context, x, y int, deleteLabel str
 	menu := mygo.NewMenu([]*mygo.MenuItem{
 		{Label: deleteLabel, Click: func(*mygo.MenuItem, *mygo.Window) { chosen = true }},
 	})
-	menu.PopupAt(win, x, y+tabBarHeight)
+	mygo.RunOnMain(func() {
+		if len(m.tabs) > 1 {
+			y += tabBarHeight
+		}
+		menu.PopupAt(win, x, y)
+	})
 	return chosen
 }
 

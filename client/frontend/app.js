@@ -12,6 +12,7 @@ import { audioRFB } from './system-audio.js';
 import { soundControls } from './sound-controls.js';
 import { videoRFB } from './video-rfb.js';
 import { fileLocationPath, fileLocationNote } from './file-location.js';
+import { automaticClipboard, cursorPreference, displayPreference, writePreference } from './preferences.js';
 import { clipboardSync } from './clipboard.js';
 import { desktopDisconnectMessage, displayProfile, windowsLoginTransition, waitForSignal, recoverWindowsDisplay, authorizeRecoveredDesktop } from './windows-recovery.js';
 import { initializeI18n, t } from './i18n.js';
@@ -74,8 +75,9 @@ function stopClipboard() {
 function startClipboard(rfb, id) {
   stopClipboard();
   const sync = clipboard = clipboardSync({
+    automatic: automaticClipboard,
     read: () => call('ReadClipboard', id),
-    write: text => call('WriteClipboard', id, text),
+    prepare: (text, copyToLocal) => call('PrepareClipboardText', id, text, copyToLocal),
     send: text => rfb.clipboardPasteFrom(text),
     changed: text => { $('clipboard-text').value = text; },
     report: clipboardStatus,
@@ -88,8 +90,16 @@ function startClipboard(rfb, id) {
     try { await sync.sync(); } catch (error) { if (clipboard === sync) clipboardError(error); }
     if (clipboard === sync) clipboardTimer = setTimeout(tick, 250);
   }
-  clipboardStatus(t('viewer.clipboard.autoSync'));
+  syncClipboardMode();
   tick();
+}
+
+function syncClipboardMode() {
+  const enabled = automaticClipboard();
+  const description = $('clipboard-description');
+  description.dataset.i18n = enabled ? 'viewer.clipboard.description' : 'viewer.clipboard.manualDescription';
+  description.textContent = t(description.dataset.i18n);
+  if (clipboard) clipboardStatus(enabled ? t('viewer.clipboard.autoSync') : t('viewer.clipboard.manual'));
 }
 
 function showPanel(name) {
@@ -134,11 +144,7 @@ function selectQuality(save = false) {
 function loadQuality(id) {
   if (!id || qualityKey === 'sshvnc.quality.' + id) return;
   qualityKey = 'sshvnc.quality.' + id;
-  let pref = qualityPreference();
-  try {
-    const saved = JSON.parse(localStorage.getItem(qualityKey));
-    pref = qualityPreference(saved?.name ?? localStorage.getItem('sshvnc.quality'), saved?.fps);
-  } catch { /* Use the default for an unreadable preference. */ }
+  const pref = displayPreference(id);
   $('quality-profile').value = pref.name;
   $('frame-rate').value = String(pref.fps);
   selectQuality();
@@ -830,14 +836,7 @@ $('clipboard-send').addEventListener('click', () => {
   if (connected) clipboard?.send($('clipboard-text').value).catch(clipboardError);
 });
 $('clipboard-copy').addEventListener('click', () => {
-  if (connected) clipboard?.receive($('clipboard-text').value).catch(clipboardError);
-});
-window.addEventListener('focus', () => clipboard?.sync().catch(clipboardError));
-$('clipboard-copy').addEventListener('click', async () => {
-  if (!connected) return;
-  try {
-    await clipboard?.receive($('clipboard-text').value);
-  } catch (error) { clipboardError(error); }
+  if (connected) clipboard?.receive($('clipboard-text').value, true).catch(clipboardError);
 });
 window.addEventListener('focus', () => clipboard?.sync().catch(clipboardError));
 $('clipboard-dialog').addEventListener('close', () => { if (connected) client?.focus(); });
@@ -850,7 +849,14 @@ for (const field of ['quality-profile', 'frame-rate']) $(field).addEventListener
 $('cursor-mode').addEventListener('change', event => {
   const mode = event.target.value;
   if (client) client.cursorMode = mode;
-  try { localStorage.setItem('sshvnc.cursorMode', mode); } catch { /* Session preference still applies. */ }
+  writePreference('cursorMode', mode);
+});
+window.addEventListener('storage', event => {
+  if (event.key === 'sshvnc.autoClipboard') syncClipboardMode();
+  if (event.key === 'sshvnc.cursorMode') {
+    $('cursor-mode').value = cursorPreference();
+    if (client) client.cursorMode = $('cursor-mode').value;
+  }
 });
 $('files-toggle').addEventListener('click', () => showPanel(activePanel === 'files' ? null : 'files'));
 $('settings-toggle').addEventListener('click', () => showPanel(activePanel === 'settings' ? null : 'settings'));
@@ -929,9 +935,8 @@ async function init() {
   $('connection-status').textContent = t('viewer.status.notConnected');
   try {
     $('overlay-enabled').checked = localStorage.getItem('sshvnc.overlay') === 'true';
-    const mode = localStorage.getItem('sshvnc.cursorMode');
-    if (['auto', 'remote', 'local'].includes(mode)) $('cursor-mode').value = mode;
   } catch { /* Use video if preference storage is unavailable. */ }
+  $('cursor-mode').value = cursorPreference();
   selectQuality();
   await connect({ reloadSaved: true });
 }

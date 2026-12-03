@@ -192,10 +192,15 @@ func main() {
 		return
 	}
 	viewer := &Viewer{sessions: make(map[*mygo.Page]*viewerSession)}
-	manager := &Manager{viewer: viewer}
+	manager := &Manager{viewer: viewer, confirmExit: true}
 	mygo.Bind(manager)
 	mygo.Bind(viewer)
 	mygo.App.OnOpenFile(manager.queueImport)
+	mygo.App.OnBeforeQuit(func(e *mygo.QuitEvent) {
+		if e.SessionEnding {
+			manager.confirmExit = false
+		}
+	})
 	mygo.App.OnSecondInstance(func(_ []string, _ string) { mygo.App.WhenReady(manager.activateWindow) })
 	mygo.App.OnActivate(func(_ bool) {
 		if manager.store != nil && (manager.window == nil || manager.window.IsDestroyed()) {

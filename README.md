@@ -19,7 +19,7 @@ JumpVNC is a remote desktop tool developed by the JumpServer team. VNC provides 
 
 Viewer apps support macOS, Windows, and Linux; server packages support Windows and Linux. JumpVNC is the product name and SVNC is the access protocol. JumpVNC can be used independently; deploying JumpServer is not required.
 
-The Viewer interface supports English and Simplified Chinese. On first launch it follows the system language and falls back to Simplified Chinese for other languages; switch it from the **Local workspace** menu at the bottom-left of the connection manager, and desktop windows opened afterward use the same language. The Windows server management window still uses Chinese labels, so this guide keeps those button names in Chinese with English translations.
+The Viewer interface supports English and Simplified Chinese. On first launch it follows the system language and falls back to Simplified Chinese for other languages; use **Settings** at the top right of the connection manager to change it. New desktop tabs use the selected language. The Windows server management window still uses Chinese labels, so this guide keeps those button names in Chinese with English translations.
 
 JumpVNC is in early development. The [SVNC specification](docs/protocol.md) is a v0.1 draft and may change before v1.0.
 

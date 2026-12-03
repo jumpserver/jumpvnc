@@ -4,6 +4,8 @@ import { bindConnectionForm, syncTransport, setProfile, profileFromForm, desktop
 import { getLocale, initializeI18n, setLocale, t } from './i18n.js';
 import { errorText, localizeImportError } from './backend-messages.js';
 
+import { automaticClipboard, cursorPreference, displayPreference, readPreference, writePreference } from './preferences.js';
+
 initializeI18n();
 
 const $ = id => document.getElementById(id);
@@ -13,7 +15,7 @@ bindConnectionForm(serverForm, message => { $('server-error').textContent = mess
 const folderForm = $('folder-form');
 let library = { folders: [], servers: [] };
 let defaults;
-let view = 'all';
+let view = readPreference('manager.startPage') === 'favorites' ? 'favorites' : 'all';
 let folderID = '';
 let editingServer;
 let editingFolder;
@@ -90,10 +92,6 @@ function navigate(next, id = '') {
 function renderNavigation() {
   $('all-count').textContent = library.servers.length;
   $('favorite-count').textContent = library.servers.filter(s => s.favorite).length;
-  $('workspace-count').textContent = t('manager.workspace.count', {
-    servers: library.servers.length,
-    folders: library.folders.length,
-  });
   for (const button of document.querySelectorAll('[data-view]')) {
     const selected = button.dataset.view === view;
     button.classList.toggle('selected', selected);
@@ -126,7 +124,7 @@ function renderNavigation() {
 function folderName(id) { return library.folders.find(f => f.id === id)?.name || t('common.uncategorized'); }
 
 function closeMenus(except) {
-  for (const menu of document.querySelectorAll('.card-menu[open], #workspace-menu[open]')) {
+  for (const menu of document.querySelectorAll('.card-menu[open]')) {
     if (menu !== except) menu.open = false;
   }
 }
@@ -231,8 +229,6 @@ function serverActions(server) {
 function render() {
   renderNavigation();
   const name = view === 'all' ? t('manager.nav.all') : view === 'favorites' ? t('manager.nav.favorites') : folderName(folderID);
-  $('breadcrumb-name').textContent = name;
-  $('breadcrumb-icon').querySelector('use').setAttribute('href', '#i-' + (view === 'all' ? 'grid' : view === 'favorites' ? 'star' : 'folder'));
   $('page-title').textContent = name;
   $('page-description').hidden = listView || view === 'favorites';
   $('page-description').textContent = view === 'all' ? t('manager.page.allDescription') : t('manager.page.folderDescription');
@@ -267,7 +263,6 @@ function render() {
 function syncControls() {
   const blocked = !ready || mutating;
   for (const id of ['add-server', 'import-connections', 'add-folder', 'empty-add', 'rename-folder', 'delete-folder']) $(id).disabled = blocked;
-  $('workspace-add-folder').disabled = blocked;
   for (const id of ['save-server', 'save-folder']) $(id).disabled = mutating;
   $('confirm-delete').disabled = mutating || reading;
   for (const button of document.querySelectorAll('.dialog-close')) button.disabled = mutating;
@@ -510,11 +505,67 @@ $('empty-add').addEventListener('click', () => showServer());
 $('add-folder').addEventListener('click', () => showFolder());
 $('rename-folder').addEventListener('click', () => showFolder(library.folders.find(f => f.id === folderID)));
 $('delete-folder').addEventListener('click', () => confirmDelete('folder', folderID, folderName(folderID)));
-$('workspace-add-folder').addEventListener('click', () => {
-  closeMenus();
-  showFolder();
+const settings = $('manager-settings');
+const sectionButtons = $('settings-sidebar').querySelectorAll('[aria-controls]');
+function markSection(id) {
+  for (const button of sectionButtons) {
+    const selected = button.getAttribute('aria-controls') === id;
+    button.classList.toggle('selected', selected);
+    if (selected) button.setAttribute('aria-current', id === 'prefs-about' ? 'page' : 'location');
+    else button.removeAttribute('aria-current');
+  }
+}
+function showSection(id) {
+  const about = id === 'prefs-about';
+  $('prefs-general').hidden = about;
+  $('prefs-desktop').hidden = about;
+  $('prefs-about').hidden = !about;
+  const section = $(id);
+  section.querySelector('h2').focus({ preventScroll: true });
+  section.scrollIntoView({ block: 'nearest' });
+}
+for (const button of sectionButtons) {
+  button.addEventListener('click', () => showSection(button.getAttribute('aria-controls')));
+}
+$('preferences').addEventListener('focusin', event => {
+  const section = event.target.closest('section');
+  if (section) markSection(section.id);
 });
-$('workspace-menu').querySelector('summary').addEventListener('click', () => closeMenus($('workspace-menu')));
+
+function showSettings(open) {
+  closeMenus();
+  document.body.classList.toggle('in-settings', open);
+  for (const id of ['settings-title', 'settings-sidebar', 'preferences', 'settings-back']) $(id).hidden = !open;
+  if (open) {
+    const quality = displayPreference();
+    $('default-quality').value = quality.name;
+    $('default-fps').value = String(quality.fps);
+    $('default-cursor').value = cursorPreference();
+    $('auto-clipboard').checked = automaticClipboard();
+    showSection('prefs-general');
+  } else {
+    settings.focus();
+  }
+}
+settings.addEventListener('click', () => showSettings(true));
+$('settings-back').addEventListener('click', () => showSettings(false));
+$('start-page').value = view;
+$('confirm-exit').checked = readPreference('manager.confirmExit') !== 'false';
+$('start-page').addEventListener('change', event => savePreference('startPage', event.target.value));
+$('confirm-exit').addEventListener('change', event => {
+  savePreference('confirmExit', String(event.target.checked));
+  syncExitPreference();
+});
+function syncExitPreference() {
+  call('SetExitPreference', $('confirm-exit').checked, getLocale()).catch(console.error);
+}
+for (const [id, key] of [['default-quality', 'quality'], ['default-fps', 'frameRate'], ['default-cursor', 'cursorMode']]) {
+  $(id).addEventListener('change', event => writePreference(key, event.target.value));
+}
+$('auto-clipboard').addEventListener('change', event => writePreference('autoClipboard', String(event.target.checked)));
+window.addEventListener('storage', event => {
+  if (event.key === 'sshvnc.cursorMode') $('default-cursor').value = cursorPreference();
+});
 $('search').addEventListener('input', () => { selection.clear(); render(); });
 $('sort').addEventListener('change', () => { render(); savePreference('sort', $('sort').value); });
 
@@ -526,11 +577,10 @@ function syncLayoutButton() {
   $('layout').querySelector('use').setAttribute('href', '#i-' + (list ? 'grid' : 'list'));
 }
 function savePreference(key, value) {
-  try { localStorage.setItem('sshvnc.manager.' + key, value); } catch { /* Optional UI preferences. */ }
+  writePreference('manager.' + key, value);
 }
 
 function setSidebarCollapsed(collapsed) {
-  closeMenus();
   document.body.classList.toggle('sidebar-collapsed', collapsed);
   $('connection-sidebar').inert = collapsed;
   $('connection-sidebar').setAttribute('aria-hidden', String(collapsed));
@@ -540,6 +590,7 @@ function setSidebarCollapsed(collapsed) {
   $('sidebar-toggle').setAttribute('aria-label', label);
 }
 $('sidebar-toggle').addEventListener('click', () => {
+  closeMenus();
   const collapsed = !document.body.classList.contains('sidebar-collapsed');
   setSidebarCollapsed(collapsed);
   savePreference('sidebarCollapsed', String(collapsed));
@@ -552,16 +603,19 @@ $('layout').addEventListener('click', () => {
   savePreference('layout', list ? 'list' : 'grid');
 });
 
-document.addEventListener('click', event => { if (!event.target.closest('.card-menu, #workspace-menu')) closeMenus(); });
+document.addEventListener('click', event => { if (!event.target.closest('.card-menu')) closeMenus(); });
 document.addEventListener('keydown', event => {
   if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k' && !document.querySelector('dialog[open]')) {
     event.preventDefault();
-    setSidebarCollapsed(false);
-    savePreference('sidebarCollapsed', 'false');
+    closeMenus();
+    if (!$('preferences').hidden) showSettings(false);
     $('search').focus();
     $('search').select();
   }
-  if (event.key === 'Escape') closeMenus();
+  if (event.key === 'Escape') {
+    if (!$('preferences').hidden && !document.querySelector('dialog[open]')) showSettings(false);
+    closeMenus();
+  }
 });
 
 try {
@@ -576,8 +630,21 @@ $('language').addEventListener('change', event => setLocale(event.target.value))
 function syncTabLabels() {
   call('SetTabLabels', t('manager.tabs.library'), t('common.close'), t('viewer.toolbar.controls'), t('viewer.diagnostics.title')).catch(console.error);
 }
+window.mygo.on('library-titlebar', ({ Left, Right, Height }) => {
+  const style = document.documentElement.style;
+  style.setProperty('--library-bar-left', Left + 'px');
+  style.setProperty('--library-bar-right', Right + 'px');
+  style.setProperty('--library-bar-height', Height ? Height + 'px' : '');
+});
+call('ViewerVersion').then(version => {
+  const number = version?.replace(/^v/, '');
+  for (const footer of document.querySelectorAll('.sidebar-footer')) footer.textContent = number ? 'Viewer v' + number : 'Viewer';
+  $('about-version').textContent = number ? 'v' + number : '—';
+}).catch(console.error);
+syncExitPreference();
 syncTabLabels();
 window.addEventListener('jumpvnc:localechange', () => {
+  syncExitPreference();
   syncTabLabels();
   if (!ready) $('status-count').textContent = t('manager.status.reading');
   render();
