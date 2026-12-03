@@ -123,7 +123,7 @@ func TestSavedPasswordsLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	ref := lib.Servers[0].Profile.PasswordRef
-	if _, err := s.deleteServer(server.ID); err != nil {
+	if _, err := s.deleteServers(server.ID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.passwords.Get(ref); !errors.Is(err, errPasswordNotFound) {

@@ -28,14 +28,29 @@ func (m *Manager) showWindow() {
 	})
 }
 
-func (m *Manager) Library() (Library, error)               { return m.store.read() }
-func (*Manager) Defaults() Profile                         { return defaultProfile() }
-func (m *Manager) SaveServer(s Server) (Library, error)    { return m.store.saveServer(s) }
-func (m *Manager) DeleteServer(id string) (Library, error) { return m.store.deleteServer(id) }
-func (m *Manager) SaveFolder(f Folder) (Library, error)    { return m.store.saveFolder(f) }
-func (m *Manager) DeleteFolder(id string) (Library, error) { return m.store.deleteFolder(id) }
+func (m *Manager) Library() (Library, error)                   { return m.store.read() }
+func (*Manager) Defaults() Profile                             { return defaultProfile() }
+func (m *Manager) SaveServer(s Server) (Library, error)        { return m.store.saveServer(s) }
+func (m *Manager) DeleteServer(id string) (Library, error)     { return m.store.deleteServers(id) }
+func (m *Manager) DeleteServers(ids []string) (Library, error) { return m.store.deleteServers(ids...) }
+func (m *Manager) SaveFolder(f Folder) (Library, error)        { return m.store.saveFolder(f) }
+func (m *Manager) DeleteFolder(id string) (Library, error)     { return m.store.deleteFolder(id) }
 func (m *Manager) Favorite(id string, favorite bool) (Library, error) {
 	return m.store.favorite(id, favorite)
+}
+
+// ShowSelectionMenu reports the chosen action. The page owns the selection and confirmation.
+func (*Manager) ShowSelectionMenu(ctx context.Context, x, y int, deleteLabel string) bool {
+	win := mygo.CallerWindow(ctx)
+	if win == nil {
+		return false
+	}
+	chosen := false
+	menu := mygo.NewMenu([]*mygo.MenuItem{
+		{Label: deleteLabel, Click: func(*mygo.MenuItem, *mygo.Window) { chosen = true }},
+	})
+	menu.PopupAt(win, x, y)
+	return chosen
 }
 
 func (*Manager) ChooseIdentity(ctx context.Context) (string, error) {

@@ -74,7 +74,7 @@ func TestLibraryRoundTripAndFolderRemoval(t *testing.T) {
 	if len(lib.Folders) != 0 || len(lib.Servers) != 1 || lib.Servers[0].FolderID != "" || !lib.Servers[0].Favorite {
 		t.Fatal("folder deletion must preserve connections and favorites")
 	}
-	lib, err = reopened.deleteServer(server.ID)
+	lib, err = reopened.deleteServers(server.ID)
 	if err != nil || len(lib.Servers) != 0 {
 		t.Fatalf("delete failed: %v", err)
 	}
@@ -307,5 +307,44 @@ func TestRememberIdentityOnConnectionAndReload(t *testing.T) {
 	lib, err = reopened.read()
 	if err != nil || lib.Servers[0].Profile.Identity != target.Identity {
 		t.Fatalf("private key path did not survive reload: %v", err)
+	}
+}
+
+func TestDeleteServersIsAtomicAndPreservesSharedCredentials(t *testing.T) {
+	s := testLibrary(t)
+	for _, ref := range []string{"shared", "unused"} {
+		if err := s.passwords.Set(ref, savedPasswords{VNC: "test"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, err := s.update(func(lib *Library) error {
+		lib.Servers = []Server{
+			{ID: "first", Profile: Profile{PasswordRef: "shared"}},
+			{ID: "keep", Profile: Profile{PasswordRef: "shared"}},
+			{ID: "last", Profile: Profile{PasswordRef: "unused"}},
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.deleteServers("last", "missing"); err == nil {
+		t.Fatal("stale selection accepted")
+	}
+	if lib, err := s.read(); err != nil || len(lib.Servers) != 3 {
+		t.Fatalf("stale selection changed saved connections: %v", err)
+	}
+	if _, err := s.passwords.Get("unused"); err != nil {
+		t.Fatal("stale selection removed a credential")
+	}
+	lib, err := s.deleteServers("last", "first", "first")
+	if err != nil || len(lib.Servers) != 1 || lib.Servers[0].ID != "keep" {
+		t.Fatalf("wrong surviving connections: %v", err)
+	}
+	if _, err := s.passwords.Get("shared"); err != nil {
+		t.Fatal("survivor lost its credential")
+	}
+	if _, err := s.passwords.Get("unused"); !errors.Is(err, errPasswordNotFound) {
+		t.Fatal("unused credential survived deletion")
 	}
 }

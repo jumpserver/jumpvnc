@@ -59,7 +59,8 @@
         <button id="add-server" class="icon-button" type="button" title="添加连接" aria-label="添加连接" data-i18n-title="manager.toolbar.add" data-i18n-aria-label="manager.toolbar.add"><svg class="icon"><use href="#i-plus"/></svg></button>
       </div>
     </header>
-    <div class="content">
+    <div class="content" tabindex="-1">
+      <div id="selection-box" aria-hidden="true" hidden></div>
       <div class="page-heading"><div><div class="heading-line"><h1 id="page-title" data-i18n="manager.nav.all">所有连接</h1><span id="result-count" class="count-badge">0</span></div><p id="page-description" data-i18n="manager.page.allDescription">集中管理你的远程桌面。</p></div><div id="folder-actions" class="folder-actions" hidden><button id="rename-folder" class="text-button" data-i18n="manager.page.renameFolder">重命名分类</button><button id="delete-folder" class="text-button" data-i18n="manager.page.deleteFolder">删除分类</button></div></div>
       <div id="error" class="error-banner" role="alert" hidden></div>
       <section id="servers" class="server-grid" aria-label="VNC 服务器" data-i18n-aria-label="manager.servers.label"></section>
@@ -79,7 +80,8 @@
         <button id="empty-add" type="button"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg><span data-i18n="manager.toolbar.add">添加连接</span></button>
       </div>
     </div>
-    <footer class="statusbar"><span id="status-count" aria-live="polite" data-i18n="manager.status.reading">正在读取连接…</span><span><svg class="icon"><use href="#i-arrow"/></svg><span data-i18n="manager.status.clickToOpen">点击连接，在新窗口中打开</span></span></footer>
+    <footer class="statusbar"><span id="status-count" aria-live="polite" data-i18n="manager.status.reading">正在读取连接…</span><span id="open-hint"><svg class="icon"><use href="#i-arrow"/></svg><span data-i18n="manager.status.clickToOpen">双击连接，在新窗口中打开</span></span>
+      <span id="selection-count" aria-live="polite" hidden></span></footer>
   </main>
   <dialog id="server-dialog" aria-labelledby="server-dialog-title">
     <form id="server-form">

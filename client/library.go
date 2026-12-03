@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -279,25 +280,38 @@ func (s *libraryStore) deleteFolder(id string) (Library, error) {
 	})
 }
 
-func (s *libraryStore) deleteServer(id string) (Library, error) {
-	var ref string
+func (s *libraryStore) deleteServers(ids ...string) (Library, error) {
+	wanted := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		wanted[id] = true
+	}
+	refs := make(map[string]bool)
 	lib, err := s.update(func(lib *Library) error {
-		for i, server := range lib.Servers {
-			if server.ID == id {
-				ref = server.Profile.PasswordRef
-				lib.Servers = append(lib.Servers[:i], lib.Servers[i+1:]...)
-				return nil
-			}
+		if len(wanted) == 0 {
+			return errors.New("连接不存在")
 		}
-		return errors.New("连接不存在")
+		lib.Servers = slices.DeleteFunc(lib.Servers, func(server Server) bool {
+			if !wanted[server.ID] {
+				return false
+			}
+			delete(wanted, server.ID)
+			if ref := server.Profile.PasswordRef; ref != "" {
+				refs[ref] = true
+			}
+			return true
+		})
+		if len(wanted) != 0 {
+			return errors.New("连接不存在")
+		}
+		return nil
 	})
-	if err == nil && ref != "" {
+	if err == nil {
 		for _, server := range lib.Servers {
-			if server.Profile.PasswordRef == ref {
-				return lib, nil
-			}
+			delete(refs, server.Profile.PasswordRef)
 		}
-		s.cleanupPassword(ref)
+		for ref := range refs {
+			s.cleanupPassword(ref)
+		}
 	}
 	return lib, err
 }

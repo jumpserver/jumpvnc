@@ -99,7 +99,7 @@ input::placeholder { color: var(--muted); }
 .sort-control:hover { background: #00000007; }
 .sort-control:focus-within { outline: 2px solid #39a591; outline-offset: 2px; }
 .sort-control select { position: absolute; inset: 0; width: 100%; height: 100%; padding: 0; opacity: 0; border: 0; cursor: pointer; }
-.content { padding: 32px 30px; overflow-y: auto; min-height: 0; }
+.content { position: relative; padding: 32px 30px; overflow-y: auto; min-height: 0; }
 .page-heading { display: flex; justify-content: space-between; align-items: center; gap: 15px; margin-bottom: 27px; }
 .heading-line { display: flex; align-items: center; gap: 11px; }
 h1 { font-size: 24px; font-weight: 650; letter-spacing: -.5px; overflow-wrap: anywhere; }
@@ -158,6 +158,11 @@ h1 { font-size: 24px; font-weight: 650; letter-spacing: -.5px; overflow-wrap: an
 #server-table .server-protocol { margin: 0; }
 #server-table .card-actions { justify-content: flex-end; }
 #server-table tbody tr:hover { background: #f0f3f5; }
+[data-server-id] { user-select: none; -webkit-user-select: none; }
+.server-card.is-selected, .server-card.is-selected:hover { background: #e8f2ff; border-color: #5487c4; }
+#server-table tbody tr.is-selected, #server-table tbody tr.is-selected:hover { background: #dceaff; }
+#selection-box { position: absolute; z-index: 3; pointer-events: none; background: #367bd41a; border: 1px solid #5487c4; }
+#selection-count { font-size: 12px; }
 .empty-state { min-height: 380px; height: calc(100% - 130px); display: flex; align-items: center; justify-content: center; flex-direction: column; text-align: center; }
 .empty-state h2 { font-size: 17px; font-weight: 550; }
 .empty-state p { margin-top: 10px; color: var(--muted); font-size: 12px; line-height: 1.7; max-width: 350px; }

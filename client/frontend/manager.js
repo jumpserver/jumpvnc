@@ -1,3 +1,4 @@
+import { bindSelection } from './connection-selection.js';
 import { selectServers } from './catalog.js';
 import { bindConnectionForm, syncTransport, setProfile, profileFromForm, desktopEndpoint } from './transport.js';
 import { getLocale, initializeI18n, setLocale, t } from './i18n.js';
@@ -28,6 +29,21 @@ let mutating = false;
 let toastTimer;
 let pendingImports = true; // Drain files delivered before this page subscribed.
 const opening = new Set();
+const selection = bindSelection(document.querySelector('.content'), {
+  changed(selected) {
+    $('selection-count').hidden = !selected.size;
+    $('open-hint').hidden = !!selected.size;
+    $('selection-count').textContent = selected.size ? t('manager.selection.count', { n: selected.size }) : '';
+  },
+  open(id) {
+    const server = library.servers.find(item => item.id === id);
+    if (server) openServer(server);
+  },
+  remove: confirmSelected,
+  contextMenu(ids, x, y) {
+    showDeleteMenu(x, y, () => confirmSelected(ids));
+  },
+});
 
 function icon(name) {
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -67,6 +83,7 @@ function accept(next) {
 }
 
 function navigate(next, id = '') {
+  selection.clear();
   view = next;
   folderID = id;
   render();
@@ -99,6 +116,13 @@ function renderNavigation() {
     button.append(icon(folder.id ? 'folder' : 'box'), element('span', '', folder.name),
       element('span', 'nav-count', String(library.servers.filter(s => s.folderId === folder.id).length)));
     button.addEventListener('click', () => navigate('folder', folder.id));
+    button.addEventListener('contextmenu', event => {
+      event.preventDefault();
+      if (folder.id) {
+        showDeleteMenu(event.clientX, event.clientY,
+          () => confirmDelete('folder', folder.id, folder.name));
+      }
+    });
     $('folders').append(button);
   }
 }
@@ -111,9 +135,18 @@ function closeMenus(except) {
   }
 }
 
+async function showDeleteMenu(x, y, confirm) {
+  if (!ready || mutating || reading) return;
+  closeMenus();
+  try {
+    if (await call('ShowSelectionMenu', Math.round(x), Math.round(y), t('common.delete'))) confirm();
+  } catch (error) { errorAt('error', errorText(error)); }
+}
+
 function serverEntry(server) {
   const profile = server.profile;
   const entry = listView ? element('tr') : element('article', 'server-card');
+  entry.dataset.serverId = server.id;
   entry.dataset.tone = String([...server.name].reduce((n, c) => n + c.codePointAt(0), 0) % 4);
   const open = element('button', 'server-open');
   open.type = 'button';
@@ -127,6 +160,7 @@ function serverEntry(server) {
   folder.title = folderName(server.folderId);
   folder.append(icon('folder'), element('span', '', folder.title));
   const protocol = element('span', 'server-protocol', profile.transport === 'subsystem' ? 'SVNC' : profile.transport === 'vnc' ? 'VNC' : t('manager.card.protocolTunnel'));
+  open.setAttribute('aria-label', t('manager.selection.select', { name: server.name }));
   open.title = t('manager.card.open', { name: server.name }) + '\n' + endpoint + (profile.jump ? '\n' + t('manager.card.jump', { jump: profile.jump }) : '');
   if (listView) {
     const cell = (node, className) => {
@@ -142,14 +176,10 @@ function serverEntry(server) {
     if (date) recent.title = date.toLocaleString(getLocale());
     cell(recent, 'recent-cell');
     cell(serverActions(server), 'actions-cell');
-    open.addEventListener('click', () => openServer(server));
   } else {
     const footer = element('div', 'server-footer');
     footer.append(folder, protocol, serverActions(server));
     entry.append(open, footer);
-    entry.addEventListener('click', event => {
-      if (!event.target.closest('.card-actions')) openServer(server);
-    });
   }
   return entry;
 }
@@ -217,6 +247,7 @@ function render() {
   $('server-table').hidden = !listView || !servers.length;
   $(listView ? 'servers' : 'server-rows').replaceChildren();
   $(listView ? 'server-rows' : 'servers').replaceChildren(...servers.map(serverEntry));
+  selection.refresh();
   $('result-count').textContent = servers.length;
   $('status-count').textContent = query.trim()
     ? t('manager.status.countOf', { shown: servers.length, total: library.servers.length })
@@ -404,12 +435,30 @@ function confirmDelete(kind, id, name) {
   if (mutating) return;
   deletion = { kind, id, name };
   errorAt('confirm-error');
-  $('confirm-title').textContent = kind === 'server' ? t('manager.confirm.deleteConnectionTitle') : t('manager.confirm.deleteFolderTitle');
-  $('confirm-description').textContent = kind === 'server'
-    ? t('manager.confirm.deleteConnection', { name })
-    : t('manager.confirm.deleteFolder', { name });
+  describeDeletion();
   $('confirm-dialog').showModal();
   $('confirm-dialog').querySelector('.dialog-close').focus();
+}
+
+function confirmSelected(ids) {
+  if (!ids.length || mutating || reading) return;
+  if (ids.length === 1) {
+    const server = library.servers.find(item => item.id === ids[0]);
+    if (server) confirmDelete('server', server.id, server.name);
+  } else {
+    confirmDelete('servers', ids);
+  }
+}
+
+function describeDeletion() {
+  const { kind, id, name } = deletion;
+  if (kind === 'servers') {
+    $('confirm-title').textContent = t('manager.confirm.deleteSelectedTitle', { n: id.length });
+    $('confirm-description').textContent = t('manager.confirm.deleteSelected');
+  } else {
+    $('confirm-title').textContent = kind === 'server' ? t('manager.confirm.deleteConnectionTitle') : t('manager.confirm.deleteFolderTitle');
+    $('confirm-description').textContent = kind === 'server' ? t('manager.confirm.deleteConnection', { name }) : t('manager.confirm.deleteFolder', { name });
+  }
 }
 
 serverForm.addEventListener('submit', async event => {
@@ -442,9 +491,11 @@ $('confirm-form').addEventListener('submit', async event => {
   event.preventDefault();
   const target = deletion;
   if (!target || reading) return;
-  if (await mutate(() => call(target.kind === 'server' ? 'DeleteServer' : 'DeleteFolder', target.id), 'confirm-error')) {
+  const method = { server: 'DeleteServer', servers: 'DeleteServers', folder: 'DeleteFolder' }[target.kind];
+  if (await mutate(() => call(method, target.id), 'confirm-error')) {
     $('confirm-dialog').close();
-    toast(target.kind === 'server' ? t('manager.toast.connectionDeleted') : t('manager.toast.folderDeleted'));
+    toast(target.kind === 'servers' ? t('manager.toast.selectionDeleted', { n: target.id.length })
+      : target.kind === 'server' ? t('manager.toast.connectionDeleted') : t('manager.toast.folderDeleted'));
   }
 });
 
@@ -468,7 +519,7 @@ $('workspace-add-folder').addEventListener('click', () => {
   showFolder();
 });
 $('workspace-menu').querySelector('summary').addEventListener('click', () => closeMenus($('workspace-menu')));
-$('search').addEventListener('input', render);
+$('search').addEventListener('input', () => { selection.clear(); render(); });
 $('sort').addEventListener('change', () => { render(); savePreference('sort', $('sort').value); });
 
 function syncLayoutButton() {
@@ -539,13 +590,7 @@ window.addEventListener('jumpvnc:localechange', () => {
     $('folder-dialog-title').textContent = editingFolder ? t('manager.dialog.renameFolderTitle') : t('manager.dialog.newFolderTitle');
     $('save-folder').textContent = editingFolder ? t('manager.dialog.saveFolderName') : t('manager.dialog.createFolder');
   }
-  if ($('confirm-dialog').open) {
-    $('confirm-title').textContent = deletion?.kind === 'server'
-      ? t('manager.confirm.deleteConnectionTitle') : t('manager.confirm.deleteFolderTitle');
-    $('confirm-description').textContent = deletion?.kind === 'server'
-      ? t('manager.confirm.deleteConnection', { name: deletion.name })
-      : t('manager.confirm.deleteFolder', { name: deletion.name });
-  }
+  if ($('confirm-dialog').open) describeDeletion();
 });
 if (window.mygo?.platform !== 'darwin') document.querySelector('.search kbd').textContent = 'Ctrl K';
 if (!ready) $('status-count').textContent = t('manager.status.reading');
