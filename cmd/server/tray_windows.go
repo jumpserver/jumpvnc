@@ -13,8 +13,8 @@ import (
 
 	"golang.org/x/sys/windows"
 
-	"jumpvnc/internal/sshgateway"
-	"jumpvnc/internal/vnc"
+	"github.com/jumpserver/jumpvnc/internal/sshgateway"
+	"github.com/jumpserver/jumpvnc/internal/vnc"
 )
 
 const (

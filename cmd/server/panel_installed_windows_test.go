@@ -25,8 +25,8 @@ func TestInstalledManagementWindow(t *testing.T) {
 	}
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
-	root := filepath.Join(os.Getenv("ProgramFiles"), "SuperVNC")
-	command := exec.Command(filepath.Join(root, "bin", "jumpvnc.exe"), "-manage-service", "-open-panel")
+	root := filepath.Join(os.Getenv("ProgramFiles"), "JumpVNC")
+	command := exec.Command(filepath.Join(root, "bin", "jumpvnc-server.exe"), "-manage-service", "-open-panel")
 	if err := command.Start(); err != nil {
 		t.Fatal(err)
 	}

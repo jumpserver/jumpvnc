@@ -14,9 +14,9 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
-	"jumpvnc/internal/config"
-	"jumpvnc/internal/sftpfs"
-	"jumpvnc/internal/vnc"
+	"github.com/jumpserver/jumpvnc/internal/config"
+	"github.com/jumpserver/jumpvnc/internal/sftpfs"
+	"github.com/jumpserver/jumpvnc/internal/vnc"
 )
 
 type Server struct {

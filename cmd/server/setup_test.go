@@ -8,8 +8,8 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
-	"jumpvnc/internal/config"
-	"jumpvnc/internal/vnc"
+	"github.com/jumpserver/jumpvnc/internal/config"
+	"github.com/jumpserver/jumpvnc/internal/vnc"
 )
 
 func TestInstallationGeneratesWorkingDistinctCredentialsAndPreservesUpgrades(t *testing.T) {

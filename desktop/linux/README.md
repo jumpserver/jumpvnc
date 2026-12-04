@@ -18,7 +18,7 @@ sh desktop/linux/prepare-sources.sh
 cmake -S desktop/linux -B /tmp/svnc-linux-build -DCMAKE_BUILD_TYPE=Release
 cmake --build /tmp/svnc-linux-build -j
 sudo cmake --install /tmp/svnc-linux-build --prefix /opt/svnc
-go build -o bin/jumpvnc ./cmd/server
+go build -o bin/jumpvnc-server ./cmd/server
 ```
 
 准备私有配置和凭据（首次部署执行，保留已有 SSH 主机密钥）：
@@ -32,7 +32,7 @@ cp configs/linux.example.yaml "$state/config.yaml"
 ssh-keygen -t ed25519 -N '' -f "$state/ssh_host_ed25519_key"
 cp /path/to/client.pub "$state/authorized_keys"
 printf 'changeMe\n' > "$state/vnc-password.txt"
-./bin/jumpvnc -config "$state/config.yaml"
+./bin/jumpvnc-server -config "$state/config.yaml"
 ```
 
 示例密码必须换成自己的密码。后端密码文件是 1–8 字节可打印 ASCII 明文，可带一个结尾换行；与 TigerVNC 的 `vncpasswd` 文件不同。文件需为普通文件且组/其他用户无权限，后端拒绝符号链接。配置路径相对于 YAML 文件所在目录。SFTP 默认访问运行账户的 HOME，配置、凭据和后端程序须在 HOME 外；旧交换目录中的文件保留在原位置。
@@ -62,10 +62,10 @@ cmake --build /tmp/svnc-linux-build --target h264-smoke
 /tmp/svnc-linux-build/h264-smoke auto
 go test -c -o /tmp/svnc-rfb.test ./tests/integration
 SVNC_RFB_TEST_BINARY=/tmp/svnc-rfb.test SVNC_TEST_H264=1 \
-  bash tests/integration/libvncserver.sh bin/jumpvnc /tmp/svnc-linux-build/svnc-desktop
+  bash tests/integration/libvncserver.sh bin/jumpvnc-server /tmp/svnc-linux-build/svnc-desktop
 SVNC_RFB_TEST_BINARY=/tmp/svnc-rfb.test SVNC_TEST_H264_ODD_GEOMETRY=1 \
   SVNC_TEST_DESKTOP_GEOMETRY=801x601x24 \
-  bash tests/integration/libvncserver.sh bin/jumpvnc /tmp/svnc-linux-build/svnc-desktop
+  bash tests/integration/libvncserver.sh bin/jumpvnc-server /tmp/svnc-linux-build/svnc-desktop
 ```
 
 该测试使用临时 Xvfb 桌面和真实 TigerVNC Viewer，检查 SSH 白名单、VNC 认证、键鼠、中文文本剪贴板双向传输、SFTP、退出和 SSH 主机密钥持久化。可选编译 `go test -c -o /tmp/svnc-rfb.test ./tests/integration`，设置 `SVNC_RFB_TEST_BINARY=/tmp/svnc-rfb.test` 后运行上述脚本，额外检查错误密码、拒绝 None 认证、禁用 RFB 文件传输、不完整握手回收、Raw 画面、光标及 ExtendedClipboard 协商。

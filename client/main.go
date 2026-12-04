@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"os"
 	"path"
 	"path/filepath"
 	"strings"
@@ -188,7 +189,21 @@ func main() {
 		log.Fatal(err)
 	}
 	mygo.App.SetPath(mygo.PathUserData, filepath.Join(dataDir, "SSH VNC"))
-	if !mygo.App.RequestSingleInstanceLock() {
+	var launch *jumpServerLaunch
+	if len(os.Args) == 2 && os.Args[1] == "--jumpserver" {
+		launch, err = readJumpServerLaunch(os.Stdin)
+		if err != nil {
+			log.Fatal(err)
+		}
+		// A managed window has independent WebView storage and no saved asset credentials.
+		dir, err := os.MkdirTemp("", "jumpvnc-session-")
+		if err != nil {
+			log.Fatal(err)
+		}
+		defer os.RemoveAll(dir)
+		mygo.App.SetPath(mygo.PathUserData, dir)
+	}
+	if launch == nil && !mygo.App.RequestSingleInstanceLock() {
 		return
 	}
 	viewer := &Viewer{sessions: make(map[*mygo.Page]*viewerSession)}
@@ -219,6 +234,11 @@ func main() {
 		}
 		manager.store = newLibraryStore(dir)
 		manager.showWindow()
+		if launch != nil {
+			if err := manager.openViewerTab(launch.server, launch); err != nil {
+				log.Fatal(err)
+			}
+		}
 	})
 	err = mygo.App.Run()
 	viewer.closing.Wait()

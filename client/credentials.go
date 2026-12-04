@@ -17,6 +17,9 @@ import (
 
 func (p Profile) authMethods() ([]ssh.AuthMethod, func(), error) {
 	cleanup := func() {}
+	if p.launchKey != nil {
+		return []ssh.AuthMethod{ssh.Password(p.SSHPassword)}, cleanup, nil
+	}
 	var passwordMethods []ssh.AuthMethod
 	if p.SSHPassword != "" {
 		passwordMethods = []ssh.AuthMethod{ssh.Password(p.SSHPassword)}
@@ -106,6 +109,9 @@ func (c *HostKeyChallenge) Error() string { return "请确认服务器身份："
 var knownHostsMu sync.Mutex
 
 func (p Profile) hostKeyCallback(keyAddress, address string) ssh.HostKeyCallback {
+	if p.launchKey != nil {
+		return ssh.FixedHostKey(p.launchKey)
+	}
 	return func(_ string, _ net.Addr, key ssh.PublicKey) error {
 		knownHostsMu.Lock()
 		defer knownHostsMu.Unlock()

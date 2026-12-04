@@ -15,7 +15,7 @@ import (
 
 	"github.com/pkg/sftp"
 
-	"jumpvnc/internal/config"
+	"github.com/jumpserver/jumpvnc/internal/config"
 )
 
 type Filesystem struct {

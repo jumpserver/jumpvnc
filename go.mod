@@ -1,4 +1,4 @@
-module jumpvnc
+module github.com/jumpserver/jumpvnc
 
 go 1.26.9
 

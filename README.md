@@ -26,8 +26,8 @@ JumpVNC is in early development. The [SVNC specification](docs/protocol.md) is a
 ## Screenshots
 
 <p align="center">
-  <img src="docs/images/connection-manager.png" alt="JumpVNC Viewer connection manager" width="49%" />
-  <img src="docs/images/remote-desktop.png" alt="Windows desktop opened in JumpVNC Viewer" width="49%" />
+  <img src="docs/images/connection-manager.png" alt="JumpVNC connection manager" width="49%" />
+  <img src="docs/images/remote-desktop.png" alt="Windows desktop opened in JumpVNC" width="49%" />
 </p>
 
 ## Features
@@ -84,7 +84,7 @@ The server only needs TCP `5922` reachable from the Viewer by default. The inter
 
 #### Windows: run the installer
 
-1. Run `jumpvnc-server-windows-amd64-setup.exe` and approve the elevation prompt. The installer prepares the Visual C++ runtime, initializes the configuration, registers the `JumpVNC Server` system service (internal name `SuperVNC`), and adds the firewall rule.
+1. Run `jumpvnc-server-windows-amd64-setup.exe` and approve the elevation prompt. The installer prepares the Visual C++ runtime, initializes the configuration, registers the `JumpVNC` system service, and adds the firewall rule.
 2. Open **JumpVNC Server** from the Start menu. Host keys, the connection key, and the VNC password are generated automatically. The default SSH user is `vncuser`, the SSH port is `5922`, and the file root is `JumpVNC Files` under Public Documents.
 3. In **设置 → SSH 连接**, click **复制连接信息** (Copy connection info) to get the address, port, user name, password, and host fingerprint. In **授权公钥**, click **复制连接私钥** (Copy connection key) to get the SSH private key used by the Viewer.
 
@@ -94,7 +94,7 @@ The `JumpVNC Server` service starts with Windows. Closing the management window,
 
 #### Windows console sign-in (optional)
 
-To sign in to Windows from the Viewer, select **Enable Windows console sign-in from JumpVNC Viewer** during installation. This installs an optional Windows Credential Provider. The default connection shares the physical console; without the provider, you can still view the desktop and type credentials at the Windows sign-in screen. Both paths carry video, keyboard, and mouse over VNC and do not require RDP.
+To sign in to Windows from the Viewer, select **Enable Windows console sign-in from JumpVNC** during installation. This installs an optional Windows Credential Provider. The default connection shares the physical console; without the provider, you can still view the desktop and type credentials at the Windows sign-in screen. Both paths carry video, keyboard, and mouse over VNC and do not require RDP.
 
 To enter a dedicated desktop automatically, select **Use a dedicated standard local account (JumpVNCUser) with a device-generated password** under the sign-in option. The installer creates the standard local user `JumpVNCUser` on each machine and stores a random password encrypted with Windows DPAPI on the server. In the Viewer, leave the Windows account blank and connect with the generated SSH private key and VNC password. Upgrades reuse the account and key. Clearing the option or uninstalling disables the account but keeps user files. An existing account with the same name is not taken over.
 
@@ -130,7 +130,7 @@ Server packages are built on Debian 13 for amd64 and arm64. Other distributions 
 
 ### 3. Connect and transfer files
 
-1. Open the Viewer. On macOS, unzip `jumpvnc-viewer-macos-universal.zip` and open `JumpVNC.app`. On Windows, run the setup program, or extract the portable zip and open `JumpVNC.exe`. On Linux, extract `jumpvnc-viewer-linux-<arch>.tar.gz` and run `sh install.sh` as a regular user, or install the included `.deb` or `.rpm`, then open JumpVNC from the application menu. Windows requires Microsoft Edge WebView2 Runtime; Linux requires GTK 3 and WebKitGTK. See [Viewer installation](client/README.md#安装) for package details.
+1. Open the Viewer. On macOS, unzip `jumpvnc-viewer-macos-universal.zip` and open `JumpVNC.app`. On Windows, run the setup program, or extract the portable zip and open `jumpvnc.exe`. On Linux, extract `jumpvnc-viewer-linux-<arch>.tar.gz` and run `sh install.sh` as a regular user, or install the included `.deb` or `.rpm`, then open JumpVNC from the application menu. Windows requires Microsoft Edge WebView2 Runtime; Linux requires GTK 3 and WebKitGTK. See [Viewer installation](client/README.md#安装) for package details.
 2. Select **SVNC** as the protocol and enter the server address and port (default `5922`). Under **Advanced settings**, set **SSH username**, which defaults to `vncuser`. To use a specific private key, copy the connection key from the Windows management window or use the file printed by the Linux installer, then click **Choose file**. Leave it empty to use your local SSH identity; encrypted keys must be added to an SSH agent first.
 3. Verify the SSH host fingerprint on first connection and enter the **VNC password** when prompted. Get the password from **复制连接信息** (Copy connection info) in the Windows management window or from the Linux installer output.
 4. To use Windows console sign-in, enter the **Windows account** (for example `.\Administrator`) and that local account's **Windows password** in the Viewer form. On macOS, you can save the password in the login keychain. Leave the Windows account blank for a normal connection when managed accounts are not enabled. The Viewer requests Windows sign-in only after SSH and VNC authentication succeed.
@@ -163,7 +163,7 @@ The in-repo guides below are currently written in Chinese.
 The server requires Go 1.26.9 or later. The Viewer uses a separate Go module and requires Go 1.27.3 or later, Node.js, and npm.
 
 ```bash
-go build -o bin/jumpvnc ./cmd/server
+go build -o bin/jumpvnc-server ./cmd/server
 
 cd client
 npm --prefix frontend ci

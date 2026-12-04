@@ -13,7 +13,7 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
-	"jumpvnc/internal/vnc"
+	"github.com/jumpserver/jumpvnc/internal/vnc"
 )
 
 // A console authenticated by a Viewer must not be shared underneath that Viewer.

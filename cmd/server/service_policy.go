@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"path/filepath"
 
-	"jumpvnc/internal/config"
+	"github.com/jumpserver/jumpvnc/internal/config"
 )
 
 // A service may expose an explicitly scoped file directory. Its account's

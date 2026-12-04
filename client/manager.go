@@ -96,6 +96,7 @@ func (m *Manager) OpenServer(ctx context.Context, id string) error {
 }
 
 type viewerSession struct {
+	launch  *jumpServerLaunch
 	desktop *Desktop
 	server  Server
 	store   *libraryStore
@@ -123,6 +124,9 @@ func (v *Viewer) Defaults(ctx context.Context) (Server, error) {
 	if err != nil {
 		return Server{}, err
 	}
+	if state.launch != nil {
+		return state.server, nil
+	}
 	lib, err := state.store.read()
 	if err != nil {
 		return Server{}, err
@@ -140,6 +144,9 @@ func (v *Viewer) SaveProfile(ctx context.Context, p Profile) (Server, error) {
 	if err != nil {
 		return Server{}, err
 	}
+	if state.launch != nil {
+		return Server{}, errors.New("请在 JumpServer 中管理此连接")
+	}
 	return state.store.saveConnectionProfile(state.server.ID, p)
 }
 
@@ -147,6 +154,14 @@ func (v *Viewer) Connect(ctx context.Context, p Profile) (Connection, error) {
 	state, err := v.caller(ctx)
 	if err != nil {
 		return Connection{}, err
+	}
+	if state.launch != nil {
+		c, err := state.desktop.Connect(state.launch.profile)
+		if _, closed := v.caller(ctx); closed != nil {
+			state.desktop.Disconnect()
+			return Connection{}, closed
+		}
+		return c, err
 	}
 	wantedPassword, wantedSSH := p.StoredPassword, p.StoredSSHPassword
 	rememberWindows := p.StoredWindowsPassword && p.WindowsPassword != ""
@@ -187,6 +202,9 @@ func (v *Viewer) RememberIdentity(ctx context.Context, target Profile, previous 
 	state, err := v.caller(ctx)
 	if err != nil {
 		return nil, err
+	}
+	if state.launch != nil {
+		return nil, errors.New("请从 JumpServer 重新连接")
 	}
 	return state.store.rememberIdentity(state.server.ID, target, previous)
 }

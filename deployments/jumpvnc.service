@@ -3,7 +3,7 @@ Description=JumpVNC Server gateway for the current X11 desktop
 PartOf=graphical-session.target
 
 [Service]
-ExecStart=/opt/jumpvnc/bin/jumpvnc -config /var/lib/jumpvnc/%u/config.yaml
+ExecStart=/opt/jumpvnc/bin/jumpvnc-server -config /var/lib/jumpvnc/%u/config.yaml
 Restart=on-failure
 RestartSec=2
 UMask=0077

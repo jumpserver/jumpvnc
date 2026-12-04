@@ -1,7 +1,7 @@
 #Requires -RunAsAdministrator
 param([ValidateSet('Enable','Disable')][string]$Action)
 $ErrorActionPreference = 'Stop'
-$root = Join-Path ([Environment]::GetFolderPath('ProgramFiles')) 'SuperVNC'
+$root = Join-Path ([Environment]::GetFolderPath('ProgramFiles')) 'JumpVNC'
 $active = Join-Path $root 'managed-account.json'
 $inactive = "$active.disabled"
 $name = 'JumpVNCUser'

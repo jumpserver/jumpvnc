@@ -14,7 +14,7 @@ AppName=JumpVNC Server
 AppVersion={#AppVersion}
 AppPublisher=JumpServer
 AppPublisherURL=https://github.com/jumpserver/jumpvnc
-DefaultDirName={autopf}\SuperVNC
+DefaultDirName={autopf}\JumpVNC
 DisableDirPage=yes
 DisableProgramGroupPage=yes
 PrivilegesRequired=admin
@@ -33,7 +33,7 @@ RestartApplications=no
 UninstallDisplayName=JumpVNC Server
 
 [Tasks]
-Name: "windowslogin"; Description: "Enable Windows console sign-in from JumpVNC Viewer"; Flags: unchecked
+Name: "windowslogin"; Description: "Enable Windows console sign-in from JumpVNC"; Flags: unchecked
 
 Name: "windowslogin\managedaccount"; Description: "Use a dedicated standard local account (JumpVNCUser) with a device-generated password"; Flags: unchecked
 
@@ -43,7 +43,7 @@ Source: "{#RedistPath}"; DestDir: "{tmp}"; Flags: deleteafterinstall
 Source: "prepare-install.ps1"; Flags: dontcopy
 
 [Run]
-Filename: "{app}\bin\jumpvnc.exe"; Parameters: "-manage-service -open-panel"; Description: "Open JumpVNC Server"; Flags: nowait postinstall skipifsilent runascurrentuser
+Filename: "{app}\bin\jumpvnc-server.exe"; Parameters: "-manage-service -open-panel"; Description: "Open JumpVNC Server"; Flags: nowait postinstall skipifsilent runascurrentuser
 
 [Code]
 function RunPowerShell(const Script, Extra: String): Boolean;
