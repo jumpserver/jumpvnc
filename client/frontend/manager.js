@@ -638,7 +638,7 @@ window.mygo.on('library-titlebar', ({ Left, Right, Height }) => {
 });
 call('ViewerVersion').then(version => {
   const number = version?.replace(/^v/, '');
-  for (const footer of document.querySelectorAll('.sidebar-footer')) footer.textContent = number ? 'Viewer v' + number : 'Viewer';
+  for (const footer of document.querySelectorAll('.sidebar-footer')) footer.textContent = number ? 'JumpVNC v' + number : 'JumpVNC';
   $('about-version').textContent = number ? 'v' + number : '—';
 }).catch(console.error);
 syncExitPreference();

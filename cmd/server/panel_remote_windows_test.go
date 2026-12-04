@@ -16,8 +16,8 @@ import (
 
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/sys/windows"
-	"jumpvnc/internal/config"
-	"jumpvnc/internal/vnc"
+	"github.com/jumpserver/jumpvnc/internal/config"
+	"github.com/jumpserver/jumpvnc/internal/vnc"
 )
 
 // This opt-in acceptance runs in the interactive manager's Windows session.
@@ -27,7 +27,7 @@ func TestInstalledRemoteConnections(t *testing.T) {
 	if output == "" {
 		t.Skip("requires a running Windows installation and its management window")
 	}
-	root := filepath.Join(os.Getenv("ProgramFiles"), "SuperVNC")
+	root := filepath.Join(os.Getenv("ProgramFiles"), "JumpVNC")
 	cfg, err := config.Load(filepath.Join(root, "service.yaml"))
 	if err != nil {
 		t.Fatal(err)

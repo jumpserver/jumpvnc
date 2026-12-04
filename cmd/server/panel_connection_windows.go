@@ -12,8 +12,8 @@ import (
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/sys/windows"
 
-	"jumpvnc/internal/config"
-	"jumpvnc/internal/vnc"
+	"github.com/jumpserver/jumpvnc/internal/config"
+	"github.com/jumpserver/jumpvnc/internal/vnc"
 )
 
 func settingPath(name, path string) string {

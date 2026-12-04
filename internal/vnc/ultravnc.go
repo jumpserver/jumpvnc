@@ -10,7 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"jumpvnc/internal/config"
+	"github.com/jumpserver/jumpvnc/internal/config"
 )
 
 func checkUltraVNC(cfg config.VNC, dir string) error {

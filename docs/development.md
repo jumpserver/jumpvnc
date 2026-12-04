@@ -8,13 +8,13 @@
 
 ```bash
 mkdir -p bin
-go build -o bin/jumpvnc ./cmd/server
+go build -o bin/jumpvnc-server ./cmd/server
 ```
 
 Windows 下构建 Agent：
 
 ```powershell
-go build -o bin\jumpvnc.exe .\cmd\server
+go build -o bin\jumpvnc-server.exe .\cmd\server
 ```
 
 Agent 与桌面后端分别构建，根据平台选择后端：
@@ -49,7 +49,7 @@ go tool mygo build -platform darwin/universal -skip-dmg
 Windows 和 Linux 构建：
 
 ```bash
-go tool mygo build -platform windows/amd64
+JUMPVNC_BUILD_OS=windows go tool mygo build -platform windows/amd64
 go tool mygo build -platform linux/amd64,linux/arm64
 ```
 

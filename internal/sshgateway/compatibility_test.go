@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"jumpvnc/internal/config"
+	"github.com/jumpserver/jumpvnc/internal/config"
 )
 
 func TestVNCCompatibilityLifecycle(t *testing.T) {

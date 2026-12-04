@@ -29,7 +29,7 @@ prefix=/opt/jumpvnc
 state="/var/lib/jumpvnc/$account"
 config_home=${XDG_CONFIG_HOME:-$HOME/.config}
 if [[ $mode == info ]]; then
-    exec "$prefix/bin/jumpvnc" -connection-info -config "$state/config.yaml"
+    exec "$prefix/bin/jumpvnc-server" -connection-info -config "$state/config.yaml"
 fi
 [[ -n ${HOME:-} && $HOME != / ]] || { echo '需要有效的桌面用户主目录。' >&2; exit 1; }
 if [[ $mode != no-start ]]; then
@@ -44,13 +44,13 @@ command -v sudo >/dev/null || { echo '需要 sudo 来安装系统目录，请先
 command -v systemctl >/dev/null || { echo '需要 systemd 用户服务。' >&2; exit 1; }
 source_dir=$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 package=$source_dir
-if [[ ! -x $package/bin/jumpvnc ]]; then
+if [[ ! -x $package/bin/jumpvnc-server ]]; then
     package=$(CDPATH= cd -- "$source_dir/../.." && pwd)
 fi
-for file in bin/jumpvnc backends/linux/svnc-desktop deployments/jumpvnc.service deployments/linux/start-user-session.sh; do
+for file in bin/jumpvnc-server backends/linux/svnc-desktop deployments/jumpvnc.service deployments/linux/start-user-session.sh; do
     [[ -f $package/$file ]] || { echo "下载包缺少文件：$file" >&2; exit 1; }
 done
-"$package/bin/jumpvnc" -help >/dev/null 2>&1 || { echo '程序无法执行，请下载与当前系统架构匹配的包。' >&2; exit 1; }
+"$package/bin/jumpvnc-server" -help >/dev/null 2>&1 || { echo '程序无法执行，请下载与当前系统架构匹配的包。' >&2; exit 1; }
 
 # Only install distribution packages when a required shared library is absent.
 check_libraries() {
@@ -95,13 +95,13 @@ if systemctl --user show-environment >/dev/null 2>&1; then
         systemctl --user disable --now sshvnc.service
     fi
 fi
-for relative in bin/jumpvnc backends/linux/svnc-desktop; do
+for relative in bin/jumpvnc-server backends/linux/svnc-desktop; do
     sudo install -m 755 "$package/$relative" "$prefix/$relative.new"
     sudo mv -f -- "$prefix/$relative.new" "$prefix/$relative"
 done
 sudo install -m 755 "$package/deployments/linux/start-user-session.sh" "$prefix/bin/jumpvnc-session"
 sudo install -m 755 "${BASH_SOURCE[0]}" "$prefix/install.sh"
-"$prefix/bin/jumpvnc" -initialize-service -config "$state/config.yaml"
+"$prefix/bin/jumpvnc-server" -initialize-service -config "$state/config.yaml"
 
 mkdir -p "$config_home/systemd/user" "$config_home/autostart"
 cp -- "$package/deployments/jumpvnc.service" "$config_home/systemd/user/jumpvnc.service"
@@ -119,7 +119,7 @@ if [[ $mode != no-start ]]; then
     systemctl --user is-active --quiet jumpvnc.service
 fi
 printf '\nJumpVNC 安装完成。\n'
-"$prefix/bin/jumpvnc" -connection-info -config "$state/config.yaml"
+"$prefix/bin/jumpvnc-server" -connection-info -config "$state/config.yaml"
 printf '\n再次查看连接信息：bash /opt/jumpvnc/install.sh --info\n'
 printf '服务管理：systemctl --user status jumpvnc.service\n'
 printf '请按访问来源放行 TCP 5922。程序会随 X11 桌面登录自动启动。\n'

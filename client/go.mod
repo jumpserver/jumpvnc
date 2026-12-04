@@ -1,4 +1,4 @@
-module jumpvnc/client
+module github.com/jumpserver/jumpvnc/client
 
 go 1.27.3
 

@@ -8,13 +8,14 @@ function Install-JumpVNC([switch]$EnableWindowsLogin) {
   if ($process.ExitCode -ne 0) { throw "Installer failed: $($process.ExitCode)" }
 }
 Install-JumpVNC
-$root = Join-Path $env:ProgramFiles 'SuperVNC'
+$root = Join-Path $env:ProgramFiles 'JumpVNC'
 $loginID = '{D55005C6-847D-422B-95D8-C57A72D45D2B}'
 $class = "HKLM:\SOFTWARE\Classes\CLSID\$loginID"
 $provider = "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Authentication\Credential Providers\$loginID"
 if ((Test-Path -LiteralPath $class) -or (Test-Path -LiteralPath $provider) -or (Get-LocalUser JumpVNCUser -ErrorAction SilentlyContinue)) { throw 'Windows login must be opt-in.' }
-$service = Get-CimInstance Win32_Service -Filter "Name='SuperVNC'"
-if (-not $service -or $service.StartMode -ne 'Auto' -or $service.State -ne 'Stopped') { throw 'Incorrect service registration.' }
+$service = Get-CimInstance Win32_Service -Filter "Name='JumpVNC'"
+$expectedCommand = '"{0}" -service -config "{1}"' -f (Join-Path $root 'bin\jumpvnc-server.exe'), (Join-Path $root 'service.yaml')
+if (-not $service -or $service.DisplayName -cne 'JumpVNC' -or $service.PathName -ne $expectedCommand -or $service.StartMode -ne 'Auto' -or $service.State -ne 'Stopped') { throw 'Incorrect service registration.' }
 if (-not (Get-NetFirewallRule -Name 'JumpVNC.Server').Enabled) { throw 'Missing firewall rule.' }
 $files = @('service.yaml', 'ssh_host_ed25519_key', 'client_ed25519_key', 'authorized_keys', 'vnc-password.txt')
 $before = @{}
@@ -24,12 +25,6 @@ foreach ($file in $files) {
   $sddl = (Get-Acl -LiteralPath $path).Sddl
   if ($sddl -match ';;;BU\)') { throw "Users can access private configuration: $file" }
 }
-# Exercise upgrades from the previous executable name without replacing credentials.
-$currentCommand = $service.PathName
-$legacyCommand = $currentCommand.Replace('\bin\jumpvnc.exe', '\bin\sshvnc.exe')
-Copy-Item (Join-Path $root 'bin\jumpvnc.exe') (Join-Path $root 'bin\sshvnc.exe')
-$changed = Invoke-CimMethod -InputObject $service -MethodName Change -Arguments @{PathName=$legacyCommand}
-if ($changed.ReturnValue -ne 0) { throw 'Cannot prepare legacy service fixture.' }
 Install-JumpVNC -EnableWindowsLogin
 $record = Join-Path $root 'managed-account.json'
 $managedUser = Get-LocalUser -Name 'JumpVNCUser'
@@ -43,8 +38,8 @@ if (-not (Test-Path -LiteralPath $provider)) { throw 'Requested Windows login co
 $inproc = Get-Item -LiteralPath "$class\InprocServer32"
 if ($inproc.GetValue('') -ne (Join-Path $root 'backends\windows\jumpvnc-credential-provider.dll') -or
     $inproc.GetValue('ThreadingModel') -ne 'Apartment') { throw 'Invalid in-process login server registration.' }
-$upgraded = Get-CimInstance Win32_Service -Filter "Name='SuperVNC'"
-if ($upgraded.PathName -ne $currentCommand) { throw 'Upgrade retained the old executable name.' }
+$upgraded = Get-CimInstance Win32_Service -Filter "Name='JumpVNC'"
+if ($upgraded.PathName -ne $expectedCommand) { throw 'Reinstall changed the service executable.' }
 foreach ($file in $files) {
   if ((Get-FileHash -LiteralPath (Join-Path $root $file)).Hash -ne $before[$file]) { throw "Upgrade replaced $file" }
 }
@@ -56,7 +51,7 @@ $uninstaller = Get-ChildItem -LiteralPath $root -Filter 'unins*.exe' | Select-Ob
 $process = Start-Process -FilePath $uninstaller.FullName -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait -PassThru
 if ($process.ExitCode -ne 0) { throw 'Uninstaller failed.' }
 if ((Test-Path -LiteralPath $class) -or (Test-Path -LiteralPath $provider)) { throw 'Login component left registered after uninstall.' }
-if (Get-Service SuperVNC -ErrorAction SilentlyContinue) { throw 'Uninstaller left the service registered.' }
+if (Get-Service JumpVNC -ErrorAction SilentlyContinue) { throw 'Uninstaller left the service registered.' }
 if ((Get-LocalUser -SID $managedUser.SID).Enabled -or (Test-Path $record)) { throw 'Uninstall left managed access enabled.' }
 if (Get-NetFirewallRule -Name 'JumpVNC.Server' -ErrorAction SilentlyContinue) { throw 'Uninstaller left the firewall rule.' }
 foreach ($file in $files) {

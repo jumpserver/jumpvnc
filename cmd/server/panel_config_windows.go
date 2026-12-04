@@ -11,7 +11,7 @@ import (
 
 	"golang.org/x/sys/windows"
 
-	"jumpvnc/internal/config"
+	"github.com/jumpserver/jumpvnc/internal/config"
 )
 
 var (

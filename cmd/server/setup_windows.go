@@ -17,7 +17,7 @@ func initializePlatformService(name string) error {
 	if err != nil {
 		return err
 	}
-	dir := filepath.Join(programFiles, "SuperVNC")
+	dir := filepath.Join(programFiles, "JumpVNC")
 	name, err = filepath.Abs(name)
 	if err != nil {
 		return err

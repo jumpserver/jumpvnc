@@ -14,7 +14,7 @@ import (
 
 	"golang.org/x/sys/windows"
 
-	"jumpvnc/internal/config"
+	"github.com/jumpserver/jumpvnc/internal/config"
 )
 
 // StartConsole launches the backend in the physical console session. The SCM

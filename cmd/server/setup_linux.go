@@ -5,7 +5,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"jumpvnc/internal/config"
+	"github.com/jumpserver/jumpvnc/internal/config"
 )
 
 func initializePlatformService(name string) error {
