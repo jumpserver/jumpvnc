@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"debug/buildinfo"
 	"image"
 	"image/png"
 	"os"
@@ -39,7 +40,8 @@ func TestInstalledManagementWindow(t *testing.T) {
 		hwnd, _, _ = find.Call(uintptr(unsafe.Pointer(class)), 0)
 		if hwnd != 0 {
 			keys := installedControl(hwnd, idAuthorizedKeys)
-			if keys != 0 && strings.Contains(installedControlText(keys), "ssh-ed25519") {
+			visible, _, _ := isWindowVisible.Call(installedControl(hwnd, idRemoteList))
+			if visible != 0 && keys != 0 && strings.Contains(installedControlText(keys), "ssh-ed25519") {
 				break
 			}
 		}
@@ -54,14 +56,48 @@ func TestInstalledManagementWindow(t *testing.T) {
 	if got := installedControlText(installedControl(hwnd, idSSHUserInput)); got != "vncuser" {
 		t.Fatalf("unexpected default user %q", got)
 	}
-	for _, id := range []uintptr{idKeyCopy, idConnectionCopy, idPublicCopy} {
-		button := installedControl(hwnd, id)
-		if button == 0 {
-			t.Fatalf("missing copy action %d", id)
+	expectVisible := func(id uintptr, want bool) {
+		t.Helper()
+		control := installedControl(hwnd, id)
+		v, _, _ := isWindowVisible.Call(control)
+		if control == 0 || (v != 0) != want {
+			t.Fatalf("control %d visible=%t, want %t", id, v != 0, want)
 		}
-		if ok, _, err := user32.NewProc("SendMessageTimeoutW").Call(hwnd, wmCommand, id, button, 2, 5000, 0); ok == 0 {
+	}
+	click := func(id uintptr) {
+		t.Helper()
+		expectVisible(id, true)
+		if ok, _, err := user32.NewProc("SendMessageTimeoutW").Call(installedControl(hwnd, id), 0x00f5, 0, 0, 2, 5000, 0); ok == 0 {
 			t.Fatal(err)
+		} // BM_CLICK
+	}
+	expectVisible(idRemoteList, true)
+	expectVisible(idPasswordInput, false)
+	click(idRemoteBack)
+	expectVisible(idRemoteList, false)
+	expectVisible(menuStart, true)
+	expectVisible(idServerVersion, true)
+	build, err := buildinfo.ReadFile(command.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := installedControlText(installedControl(hwnd, idServerVersion)), formatServerVersion(build); got != want {
+		t.Fatalf("installed server version = %q, want %q", got, want)
+	}
+	click(idSectionPassword)
+	click(idPasswordShow)
+	if installedControlText(installedControl(hwnd, idPasswordShow)) != "隐藏密码" {
+		t.Fatal("password was not revealed")
+	}
+	click(idSectionSSH)
+	if installedControlText(installedControl(hwnd, idPasswordShow)) != "显示密码" {
+		t.Fatal("leaving the password page did not mask it")
+	}
+	for _, id := range []uintptr{idConnectionCopy, idKeyCopy, idPublicCopy} {
+		if id == idKeyCopy {
+			click(idSectionKeys)
 		}
+		click(id)
 		copied := readInstalledClipboard(t)
 		switch id {
 		case idKeyCopy:
@@ -80,6 +116,11 @@ func TestInstalledManagementWindow(t *testing.T) {
 			}
 		}
 	}
+	click(idSectionFiles)
+	expectVisible(idRootInput, true)
+	click(menuConnections)
+	expectVisible(idRemoteList, true)
+	expectVisible(idRootInput, false)
 	// Capture only the management window; credentials remain masked in this image.
 	if name := os.Getenv("JUMPVNC_PANEL_SCREENSHOT"); name != "" {
 		writeInstalledPanelScreenshot(t, hwnd, name)

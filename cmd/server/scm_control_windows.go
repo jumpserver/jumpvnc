@@ -2,9 +2,11 @@ package main
 
 import (
 	"context"
+	"debug/buildinfo"
 	"errors"
 	"fmt"
 	"path/filepath"
+	"runtime/debug"
 	"strings"
 	"time"
 
@@ -26,7 +28,19 @@ func openManagedWindowsService(access uint32) (*mgr.Service, error) {
 	return &mgr.Service{Name: windowsServiceName, Handle: handle}, nil
 }
 
-type serviceRegistration struct{ configPath, runUser string }
+type serviceRegistration struct{ executable, configPath, runUser string }
+
+func (t *windowsTray) serverVersion() string {
+	if t.registration == nil {
+		info, _ := debug.ReadBuildInfo()
+		return formatServerVersion(info)
+	}
+	if !filepath.IsAbs(t.registration.executable) {
+		return "未知"
+	}
+	info, _ := buildinfo.ReadFile(t.registration.executable)
+	return formatServerVersion(info)
+}
 
 func installedServiceRegistration() (serviceRegistration, error) {
 	service, err := openManagedWindowsService(windows.SERVICE_QUERY_CONFIG)
@@ -38,15 +52,16 @@ func installedServiceRegistration() (serviceRegistration, error) {
 	if err != nil {
 		return serviceRegistration{}, err
 	}
-	path, err := registeredServiceConfigPath(cfg.BinaryPathName)
-	return serviceRegistration{configPath: path, runUser: cfg.ServiceStartName}, err
+	registration, err := parseServiceRegistration(cfg.BinaryPathName)
+	registration.runUser = cfg.ServiceStartName
+	return registration, err
 }
 
 // The configuration comes from protected SCM registration, not a caller's -config.
-func registeredServiceConfigPath(command string) (string, error) {
+func parseServiceRegistration(command string) (serviceRegistration, error) {
 	args, err := windows.DecomposeCommandLine(command)
 	if err != nil {
-		return "", err
+		return serviceRegistration{}, err
 	}
 	var path string
 	service := false
@@ -66,9 +81,9 @@ func registeredServiceConfigPath(command string) (string, error) {
 		}
 	}
 	if !service || !filepath.IsAbs(path) {
-		return "", errors.New("installed service must specify -service and an absolute -config path")
+		return serviceRegistration{}, errors.New("installed service must specify -service and an absolute -config path")
 	}
-	return filepath.Clean(path), nil
+	return serviceRegistration{executable: args[0], configPath: filepath.Clean(path)}, nil
 }
 
 type windowsServiceBackend struct{}

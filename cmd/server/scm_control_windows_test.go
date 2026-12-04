@@ -71,7 +71,7 @@ func TestInstalledServiceTrayUI(t *testing.T) {
 	t.Logf("notification icon and management controls passed; administrator=%t", tray.canConfigure())
 }
 
-func TestRegisteredServiceConfigPath(t *testing.T) {
+func TestParseServiceRegistration(t *testing.T) {
 	for _, tc := range []struct{ command, want string }{
 		{`"C:\Program Files\SuperVNC\bin\sshvnc.exe" -service -config "C:\Program Files\SuperVNC\service.yaml"`, `C:\Program Files\SuperVNC\service.yaml`},
 		{`C:\svnc\sshvnc.exe -config=C:\svnc\service.yaml -service`, `C:\svnc\service.yaml`},
@@ -79,9 +79,9 @@ func TestRegisteredServiceConfigPath(t *testing.T) {
 		{`C:\svnc\sshvnc.exe -config C:\svnc\config.yaml`, ""},
 		{`C:\svnc\sshvnc.exe -service`, ""},
 	} {
-		got, err := registeredServiceConfigPath(tc.command)
-		if got != tc.want || (err != nil) != (tc.want == "") {
-			t.Errorf("%q: got %q, %v", tc.command, got, err)
+		got, err := parseServiceRegistration(tc.command)
+		if got.configPath != tc.want || (err != nil) != (tc.want == "") {
+			t.Errorf("%q: got %+v, %v", tc.command, got, err)
 		}
 	}
 }

@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"slices"
 	"time"
 	"unsafe"
 
@@ -22,37 +23,24 @@ const (
 const remoteTimer = 3
 
 type remotePage struct {
-	controls, settings                               []uintptr
-	title, detail, list, info, disconnect, all, font uintptr
-	visible                                          bool
-	rows                                             []sshgateway.RemoteConnection
+	heading, title, detail, list, labels, info, disconnect, all uintptr
+	visible                                                     bool
+	rows                                                        []sshgateway.RemoteConnection
 }
 
 func (t *windowsTray) showConnections(show bool) {
 	p := &t.panel.remote
-	if t.panel.window == 0 || p.visible == show {
+	if t.panel.window == 0 {
 		return
 	}
 	p.visible = show
-	hide, display := p.settings, p.controls
-	if !show {
-		hide, display = display, hide
-	}
-	for _, h := range hide {
-		showWindow.Call(h, swHide)
-	}
-	for _, h := range display {
-		showWindow.Call(h, 5)
-	}
 	if show {
-		t.panel.hidePassword()
-		setControlText(t.panel.passwordInput, "")
-		setControlText(t.panel.window, productName+" · 远程连接")
+		t.setPanelPage(menuConnections)
 		t.refreshRemote(nil)
 		setTimer.Call(t.panel.window, remoteTimer, 1000, 0)
 	} else {
 		killTimer.Call(t.panel.window, remoteTimer)
-		setControlText(t.panel.window, productName)
+		t.setPanelPage(t.panel.layout.section)
 		t.updatePanel()
 	}
 }
@@ -62,7 +50,7 @@ func elapsed(start time.Time) string {
 	return fmt.Sprintf("%02d:%02d:%02d", seconds/3600, seconds/60%60, seconds%60)
 }
 
-func remoteRow(row sshgateway.RemoteConnection) string {
+func remoteMode(row sshgateway.RemoteConnection) string {
 	mode := "桌面通道"
 	if row.Authenticated {
 		mode = "远程控制"
@@ -70,11 +58,15 @@ func remoteRow(row sshgateway.RemoteConnection) string {
 			mode = "仅查看"
 		}
 	}
+	return mode
+}
+
+func remoteRow(row sshgateway.RemoteConnection) string {
 	peer := row.Address
 	if row.User != "" {
 		peer = row.User + " @ " + peer
 	}
-	return fmt.Sprintf("  %s     ·     %s     ·     %s 接入", peer, mode, row.Started.Local().Format("15:04:05"))
+	return fmt.Sprintf("  %s     ·     %s     ·     %s 接入", peer, remoteMode(row), row.Started.Local().Format("15:04:05"))
 }
 
 func (t *windowsTray) selectedRemote() int {
@@ -90,11 +82,20 @@ func (t *windowsTray) updateRemoteSelection() {
 	p := &t.panel.remote
 	i := t.selectedRemote()
 	setControlEnabled(p.disconnect, i >= 0)
-	info := ""
-	if i >= 0 {
-		info = "连接时长   " + elapsed(p.rows[i].Started)
+	if i < 0 {
+		setControlText(p.labels, "")
+		setControlText(p.info, "")
+		return
 	}
-	setControlText(p.info, info)
+	r := p.rows[i]
+	name := r.User
+	if name == "" {
+		name = "桌面连接"
+	}
+	setControlText(p.title, name)
+	setControlText(p.detail, remoteMode(r))
+	setControlText(p.labels, "来源地址\r\n\r\n接入时间\r\n\r\n连接时长")
+	setControlText(p.info, fmt.Sprintf("%s\r\n\r\n%s\r\n\r\n%s", r.Address, r.Started.Local().Format("2006/01/02  15:04:05"), elapsed(r.Started)))
 }
 
 func (t *windowsTray) refreshRemote(ids []string) {
@@ -107,42 +108,32 @@ func (t *windowsTray) refreshRemote(ids []string) {
 	if i := t.selectedRemote(); i >= 0 {
 		selection = p.rows[i].ID
 	}
-	changed := len(rows) != len(p.rows)
-	if !changed {
-		for i, r := range rows {
-			if r.ID != p.rows[i].ID || r.Authenticated != p.rows[i].Authenticated {
-				changed = true
-				break
-			}
-		}
-	}
+	changed := !slices.Equal(rows, p.rows)
+	p.rows = rows
 	if changed {
 		sendMessage.Call(p.list, 0x0184, 0, 0) // LB_RESETCONTENT
+		selected := 0
 		for i, r := range rows {
 			value := windows.StringToUTF16Ptr(remoteRow(r))
 			sendMessage.Call(p.list, 0x0180, 0, uintptr(unsafe.Pointer(value)))
-			if r.ID == selection || (selection == "" && i == 0) {
-				sendMessage.Call(p.list, 0x0186, uintptr(i), 0)
+			if r.ID == selection {
+				selected = i
 			}
 		}
-	}
-	p.rows = rows
-	title, detail := "暂无远程连接", "当前没有桌面连接"
-	if err != nil {
-		title = "连接状态不可用"
-		detail = err.Error()
-	} else if len(rows) > 0 {
-		title = "本机已连接"
-		detail = fmt.Sprintf("%d 个桌面连接     ·     最早连接时长 %s", len(rows), elapsed(rows[0].Started))
-		for _, r := range rows {
-			if r.Authenticated && !r.ViewOnly {
-				title = "本机被控中"
-				break
-			}
+		if len(rows) > 0 {
+			sendMessage.Call(p.list, 0x0186, uintptr(selected), 0)
 		}
 	}
-	setControlText(p.title, "   "+title)
-	setControlText(p.detail, "   "+detail)
+	setControlText(p.heading, fmt.Sprintf("桌面连接   %d", len(rows)))
+	if len(rows) == 0 {
+		title, detail := "暂无连接", "Viewer 连入后，可在这里查看和断开连接。"
+		if err != nil {
+			title, detail = "无法获取连接", err.Error()
+		}
+		setControlText(p.title, title)
+		setControlText(p.detail, detail)
+	}
+
 	setControlEnabled(p.all, len(rows) > 0)
 	t.updateRemoteSelection()
 }

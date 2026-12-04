@@ -86,7 +86,7 @@ The server only needs TCP `5922` reachable from the Viewer by default. The inter
 
 1. Run `jumpvnc-server-windows-amd64-setup.exe` and approve the elevation prompt. The installer prepares the Visual C++ runtime, initializes the configuration, registers the `JumpVNC Server` system service (internal name `SuperVNC`), and adds the firewall rule.
 2. Open **JumpVNC Server** from the Start menu. Host keys, the connection key, and the VNC password are generated automatically. The default SSH user is `vncuser`, the SSH port is `5922`, and the file root is `JumpVNC Files` under Public Documents.
-3. Click **复制连接信息** (Copy connection info) to get the address, port, user name, password, and host fingerprint. Click **复制连接私钥** (Copy connection key) to get the SSH private key used by the Viewer.
+3. In **设置 → SSH 连接**, click **复制连接信息** (Copy connection info) to get the address, port, user name, password, and host fingerprint. In **授权公钥**, click **复制连接私钥** (Copy connection key) to get the SSH private key used by the Viewer.
 
 Double-click the tray icon to reopen the management window. You can change the SSH user name, listen address, authorized public keys, VNC password, file root, and read/write mode; changes apply when saved. You can also replace the authorized key with your own client key.
 
@@ -137,7 +137,7 @@ Server packages are built on Debian 13 for amd64 and arm64. Other distributions 
 5. After the desktop opens, click **Files** to browse remote directories. Drag files from your computer into the panel to upload, or select a file and download it. File management requires SFTP to be enabled on the server.
 6. Use **Settings** to switch between **Sharp** and **Video** modes. While the window is active, the text clipboard syncs in both directions automatically.
 
-On a Windows physical desktop, right-click the JumpVNC tray icon and choose **远程连接** (Remote connections) to see source addresses and connection durations and to disconnect selected or all desktop sessions. The same view is available at the bottom of the management window.
+On a Windows physical desktop, right-click the JumpVNC tray icon and choose **远程连接** (Remote connections) to see source addresses and connection durations and to disconnect selected or all desktop sessions. The management window opens on **当前连接** (Current connections). Select **设置** (Settings) for service controls, credentials and file transfer.
 
 See the [Viewer guide](client/README.md) for more operations. For existing VNC viewers, see [SSH tunnel compatibility](docs/protocol.md#71-ssh-本地转发).
 

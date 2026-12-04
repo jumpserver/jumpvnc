@@ -224,9 +224,6 @@ func runWindowsTray(ctx context.Context, name string, registration *serviceRegis
 	defer func() {
 		if tray.panel.window != 0 {
 			destroyWindow.Call(tray.panel.window)
-			if tray.panel.remote.font != 0 {
-				gdi32.NewProc("DeleteObject").Call(tray.panel.remote.font)
-			}
 		}
 	}()
 
@@ -273,6 +270,7 @@ func runWindowsTray(ctx context.Context, name string, registration *serviceRegis
 			return nil
 		}
 		if tray.panel.window != 0 {
+			tray.panel.updateFocusCue(msg)
 			processed, _, _ := isDialogMessage.Call(tray.panel.window, uintptr(unsafe.Pointer(&msg)))
 			if processed != 0 {
 				continue

@@ -157,7 +157,11 @@ func (t *windowsTray) copyPanelSettings(command uintptr) {
 		showTrayError(t.panel.window, "无法复制", err)
 		return
 	}
-	setControlText(t.panel.keysHint, "已复制到剪贴板。")
+	hint := t.panel.keysHint
+	if command == idConnectionCopy {
+		hint = t.panel.sshHint
+	}
+	setControlText(hint, "已复制到剪贴板。")
 }
 
 func setWindowsClipboard(owner uintptr, text string) error {

@@ -1,0 +1,199 @@
+package main
+
+import (
+	"fmt"
+	"unsafe"
+
+	"golang.org/x/sys/windows"
+)
+
+const (
+	idSectionService = 1200 + iota
+	idSectionSSH
+	idSectionKeys
+	idSectionPassword
+	idSectionFiles
+)
+
+type panelLayout struct {
+	pages                 map[uintptr][]uintptr
+	side                  map[uintptr]bool
+	headings              map[uintptr]bool
+	section, current      uintptr
+	bodyFont, headingFont uintptr
+	keyboardFocus         bool
+}
+
+// Page zero is the common header. Settings share the same sidebar.
+const settingsSidebar = 1
+
+func (t *windowsTray) createPanelControls() error {
+	p := &t.panel
+	l := &p.layout
+	*l = panelLayout{pages: make(map[uintptr][]uintptr), side: make(map[uintptr]bool), headings: make(map[uintptr]bool), section: idSectionService}
+	family := windows.StringToUTF16Ptr("Microsoft YaHei UI")
+	font := func(height int32, weight uintptr) uintptr {
+		h, _, _ := gdi32.NewProc("CreateFontW").Call(uintptr(-height), 0, 0, 0, weight, 0, 0, 0, 1, 0, 0, 5, 0, uintptr(unsafe.Pointer(family)))
+		return h
+	}
+	l.bodyFont, l.headingFont = font(14, 400), font(22, 600)
+	page := uintptr(0)
+	var firstErr error
+	add := func(class, text string, id, style, ex, x, y, w, h uintptr) uintptr {
+		if firstErr != nil {
+			return 0
+		}
+		if page == 0 {
+			style |= wsVisible
+		}
+		handle, _, err := createWindow.Call(ex, uintptr(unsafe.Pointer(windows.StringToUTF16Ptr(class))), uintptr(unsafe.Pointer(windows.StringToUTF16Ptr(text))),
+			wsChild|style, x, y, w, h, p.window, id, t.instance, 0)
+		if handle == 0 {
+			firstErr = fmt.Errorf("create %s control %d: %w", class, id, err)
+			return 0
+		}
+		sendMessage.Call(handle, wmSetFont, l.bodyFont, 0)
+		if page != 0 {
+			l.pages[page] = append(l.pages[page], handle)
+		}
+		l.side[handle] = x < panelSidebarWidth && y >= panelHeaderHeight
+		return handle
+	}
+	label := func(text string, id, x, y, w, h uintptr) uintptr {
+		return add("STATIC", text, id, ssNoPrefix, 0, x, y, w, h)
+	}
+	heading := func(text string, id, x, y, w uintptr) uintptr {
+		h := label(text, id, x, y, w, 35)
+		sendMessage.Call(h, wmSetFont, l.headingFont, 0)
+		l.headings[h] = true
+		return h
+	}
+	button := func(text string, id, x, y, w uintptr) uintptr {
+		return add("BUTTON", text, id, wsTabStop|0x0b, 0, x, y, w, 32)
+	} // BS_OWNERDRAW
+	edit := func(id, style, x, y, w, h uintptr) uintptr {
+		control := add("EDIT", "", id, wsTabStop|style|0x00800000, 0, x, y, w, h) // WS_BORDER
+		sendMessage.Call(control, 0x00d3, 3, 8|8<<16)                             // EM_SETMARGINS, left and right
+		return control
+	}
+	heading("JumpVNC", 0, 20, 13, 135)
+	button("当前连接", menuConnections, 174, 12, 84)
+	button("设置", idRemoteBack, 266, 12, 64)
+	p.status = add("STATIC", "", idPanelStatus, ssNoPrefix|2, 0, 510, 20, 230, 23) // SS_RIGHT
+
+	page = menuConnections
+	p.remote.heading = label("桌面连接", idRemoteLabel, 20, 80, 185, 22)
+	p.remote.list = add("LISTBOX", "", idRemoteList, wsTabStop|wsVScroll|0x151, 0, 10, 112, panelSidebarWidth-20, 320) // NOTIFY | OWNERDRAWFIXED | HASSTRINGS | NOINTEGRALHEIGHT
+	sendMessage.Call(p.remote.list, 0x01a0, 0, 58)                                                                     // LB_SETITEMHEIGHT
+	p.remote.title = heading("", idRemoteTitle, 268, 77, 460)
+	p.remote.detail = label("", idRemoteDetail, 268, 120, 462, 60)
+	p.remote.labels = label("", 0, 268, 190, 101, 146)
+	p.remote.info = label("", idRemoteSelected, 390, 190, 330, 146)
+	p.remote.disconnect = button("断开连接", idRemoteDisconnect, 268, 382, 106)
+	p.remote.all = button("断开全部", idRemoteAll, 614, 382, 106)
+
+	page = settingsSidebar
+	label("设置", 0, 20, 80, 176, 24)
+	for i, s := range []string{"服务", "SSH 连接", "授权公钥", "VNC 密码", "文件传输"} {
+		button(s, uintptr(idSectionService+i), 12, uintptr(116+i*42), panelSidebarWidth-24)
+	}
+
+	page = idSectionService
+	heading("服务", 0, 268, 77, 440)
+	label("服务端版本", 0, 268, 132, 100, 24)
+	p.version = label("", idServerVersion, 386, 132, 348, 26)
+	label("运行账户", 0, 268, 166, 100, 24)
+	label(t.backendRunUser(), idPanelRunUser, 386, 166, 348, 28)
+	p.start = button("启动服务", menuStart, 268, 218, 104)
+	p.stop = button("停止服务", menuStop, 384, 218, 104)
+	p.restart = button("重启服务", menuRestart, 500, 218, 104)
+	p.lastError = button("查看日志", menuError, 268, 267, 104)
+	p.configEdit = button("高级配置", menuConfig, 384, 267, 104)
+	p.admin = button("以管理员身份管理", menuAdmin, 268, 372, 180)
+
+	page = idSectionSSH
+	heading("SSH 连接", 0, 268, 77, 460)
+	label("监听地址", 0, 268, 137, 130, 22)
+	p.sshListenInput = edit(idSSHListenInput, esAutoHScroll, 268, 165, 246, 30)
+	label("用户名", 0, 534, 137, 190, 22)
+	p.sshUserInput = edit(idSSHUserInput, esAutoHScroll, 534, 165, 186, 30)
+	label("主机密钥指纹", 0, 268, 224, 200, 22)
+	p.fingerprint = label("", 0, 268, 254, 452, 48)
+	p.sshHint = label("", 0, 268, 308, 452, 34)
+	p.connectionCopy = button("复制连接信息", idConnectionCopy, 268, 372, 136)
+	p.sshSave = button("保存并应用", idSSHSave, 604, 372, 116)
+
+	page = idSectionKeys
+	heading("SSH 授权公钥", 0, 268, 77, 460)
+	p.authorizedKeys = edit(idAuthorizedKeys, esMultiline|esWantReturn|wsVScroll, 268, 137, 452, 132)
+	p.keysHint = label("", 0, 268, 285, 452, 66)
+	p.keyCopy = button("复制连接私钥", idKeyCopy, 268, 372, 135)
+	p.publicCopy = button("复制授权公钥", idPublicCopy, 413, 372, 135)
+	p.keysSave = button("保存并应用", idKeysSave, 604, 372, 116)
+
+	page = idSectionPassword
+	heading("VNC 密码", 0, 268, 77, 460)
+	label("当前密码", 0, 268, 137, 180, 22)
+	p.passwordCurrent = edit(idPasswordCurrent, esReadOnly|esPassword, 268, 165, 315, 30)
+	p.passwordShow = button("显示密码", idPasswordShow, 600, 164, 120)
+	label("新密码", 0, 268, 220, 180, 22)
+	p.passwordInput = edit(idPasswordInput, esPassword|esAutoHScroll, 268, 248, 452, 30)
+	p.passwordHint = label("", idPasswordHint, 268, 294, 452, 63)
+	p.passwordSave = button("保存并应用", idPasswordSave, 604, 372, 116)
+
+	page = idSectionFiles
+	heading("文件传输", 0, 268, 77, 460)
+	label("访问模式", 0, 268, 137, 180, 22)
+	p.sftpMode = add("COMBOBOX", "", idSFTPMode, wsTabStop|cbsDropDownList|wsVScroll, 0, 268, 165, 195, 176)
+	p.rootLabel = label("根目录", 0, 268, 220, 180, 22)
+	p.rootInput = edit(idRootInput, esAutoHScroll, 268, 248, 345, 30)
+	p.rootBrowse = button("浏览…", idRootBrowse, 625, 247, 95)
+	p.rootHint = label("", idRootHint, 268, 294, 452, 63)
+	p.rootSave = button("保存并应用", idRootSave, 604, 372, 116)
+	return firstErr
+}
+
+func (t *windowsTray) setPanelPage(next uintptr) {
+	p := &t.panel
+	l := &p.layout
+	if l.current == next {
+		return
+	}
+	if l.current == idSectionSSH {
+		setControlText(p.sshHint, "")
+	}
+	if l.current == idSectionPassword {
+		p.hidePassword()
+		setControlText(p.passwordInput, "")
+	}
+	if next == idSectionService {
+		setControlText(p.version, t.serverVersion())
+	}
+	l.current = next
+	if next != menuConnections {
+		l.section = next
+	}
+	for page, handles := range l.pages {
+		for _, h := range handles {
+			show := page == next || (page == settingsSidebar && next != menuConnections)
+			if h == p.admin {
+				show = show && t.registration != nil && !t.canConfigure()
+			}
+			cmd := uintptr(swHide)
+			if show {
+				cmd = 5
+			}
+			showWindow.Call(h, cmd)
+		}
+	}
+	// Redraw tab selection and the divider after changing visible controls.
+	user32.NewProc("RedrawWindow").Call(p.window, 0, 0, 0x85) // INVALIDATE | ERASE | ALLCHILDREN
+}
+
+func (l *panelLayout) dispose() {
+	for _, h := range []uintptr{l.bodyFont, l.headingFont} {
+		if h != 0 {
+			gdi32.NewProc("DeleteObject").Call(h)
+		}
+	}
+}
