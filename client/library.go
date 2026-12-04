@@ -19,13 +19,14 @@ type Folder struct {
 }
 
 type Server struct {
-	ID         string  `json:"id"`
-	Name       string  `json:"name"`
-	FolderID   string  `json:"folderId"`
-	Favorite   bool    `json:"favorite"`
-	Profile    Profile `json:"profile"`
-	CreatedAt  int64   `json:"createdAt"`
-	LastOpened int64   `json:"lastOpened"`
+	FromJumpServer bool    `json:"fromJumpServer,omitempty"`
+	ID             string  `json:"id"`
+	Name           string  `json:"name"`
+	FolderID       string  `json:"folderId"`
+	Favorite       bool    `json:"favorite"`
+	Profile        Profile `json:"profile"`
+	CreatedAt      int64   `json:"createdAt"`
+	LastOpened     int64   `json:"lastOpened"`
 }
 
 type Library struct {
