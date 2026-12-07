@@ -361,6 +361,12 @@ function updateCredentialFields(profile) {
   form.elements.storedWindowsPassword.checked = profile.storedWindowsPassword;
 }
 
+function promptDesktopCredentials(profile, fields) {
+  const rejected = savedProfile.storedPassword && rejectedVNCRevision === (savedProfile.passwordRef || '');
+  const message = fields.includes('vncPassword') && rejected ? t('viewer.status.previousAuthFailed') : '';
+  return promptCredentials(profile, fields, message, saveProfile);
+}
+
 async function connect({ reloadSaved = false } = {}) {
   if ((!profileReady && !reloadSaved) || savingConnection || connecting || connected || disconnecting || recovery) return;
   const revision = connectionRevision;
@@ -394,9 +400,7 @@ async function connect({ reloadSaved = false } = {}) {
     status(profile.transport === 'subsystem' ? t('viewer.status.connectingSvnc') : t('viewer.status.connectingVnc'));
     const missing = missingCredentials(profile);
     if (missing.length) {
-      const message = missing.includes('vncPassword') && savedProfile.storedPassword && rejectedVNCRevision === (savedProfile.passwordRef || '')
-        ? t('viewer.status.previousAuthFailed') : '';
-      if (!await promptCredentials(profile, missing, message, saveProfile)) { await disconnect(); return; }
+      if (!await promptDesktopCredentials(profile, missing)) { await disconnect(); return; }
       updateCredentialFields(profile);
     }
     let connection;
@@ -521,7 +525,7 @@ function attachDesktop(profile, connection, resume) {
     if (!current() || (resume && !connected)) return;
     const fields = detail.types.map(type => ({ username: 'vncUsername', password: 'vncPassword' })[type]).filter(Boolean);
     if (!fields.length) { await disconnect(t('viewer.status.unsupportedAuth')); return; }
-    const accepted = await promptCredentials(profile, fields, '', saveProfile);
+    const accepted = await promptDesktopCredentials(profile, fields);
     if (client !== rfb) return;
     if (!accepted) { await disconnect(); return; }
     updateCredentialFields(profile);

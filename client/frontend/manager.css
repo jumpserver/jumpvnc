@@ -41,6 +41,10 @@ button.danger:hover:enabled { background: #b34646; }
 .search input { background: transparent; border: 0; color: #41464c; min-width: 0; width: 100%; outline: none; font-size: 12px; }
 .search:focus-within { outline: 2px solid #78ae9d75; outline-offset: 1px; background: #ffffff20; }
 .search input:focus-visible { outline: none; }
+[data-platform="win32"] .search { width: clamp(160px, 21vw, 248px); background: #fff; border-color: #cdd3d2; box-shadow: none; }
+[data-platform="win32"] .search:focus-within { outline: 2px solid var(--accent); outline-offset: -2px; }
+[data-platform="win32"] .search kbd { padding-inline: 5px; border-radius: 3px; background: #eff1f1; line-height: 16px; }
+[data-platform="win32"] #manager-settings { margin-right: 12px; }
 input::placeholder { color: var(--muted); }
 .search kbd { flex: none; font-family: inherit; font-size: 11px; white-space: nowrap; }
 .navigation { margin-top: 16px; }
@@ -83,6 +87,8 @@ body.in-settings {
 .preference-rows small { display: block; margin-top: 4px; color: var(--muted); font-size: 13px; font-weight: 400; line-height: 1.5; }
 .preference-rows .select-field { width: min(44%, 164px); flex: none; }
 #preferences select { display: block; width: 100%; min-height: 32px; padding: 4px 32px 4px 10px; color: inherit; border: 1px solid #ccd3d1; border-radius: 5px; background: white; }
+[data-platform="win32"] #preferences select { font: 400 14px/20px "Segoe UI", sans-serif; }
+[data-platform="win32"] #preferences select:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 #preferences input[role="switch"] { appearance: none; flex: none; margin: 0; width: 32px; height: 19px; border-radius: 12px; background: #697579; cursor: pointer; }
 #preferences input[role="switch"]::after { content: ""; display: block; width: 13px; height: 13px; margin: 3px; border-radius: 50%; background: white; }
 #preferences input:checked { background: var(--accent); }

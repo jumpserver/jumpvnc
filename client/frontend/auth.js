@@ -2,8 +2,10 @@ import { t } from './i18n.js';
 import { localizeBackendMessage } from './backend-messages.js';
 
 export function missingCredentials(profile) {
+  // A direct VNC server declares whether it needs credentials during the RFB handshake.
+  if (profile.transport === 'vnc') return [];
   const missing = [];
-  if (profile.transport !== 'vnc' && !profile.user.trim()) missing.push('user');
+  if (!profile.user.trim()) missing.push('user');
   if (profile.transport === 'subsystem' && profile.windowsAccount && !profile.storedWindowsPassword && !profile.windowsPassword) missing.push('windowsPassword');
   if (!profile.storedPassword && !profile.vncPassword) missing.push('vncPassword');
   return missing;
