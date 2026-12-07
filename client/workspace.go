@@ -10,7 +10,10 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-const tabBarHeight = 32
+const (
+	tabBarHeight       = 32
+	managerWindowTitle = "JumpVNC · 连接管理"
+)
 
 var networkStatus = mygo.NewEvent[float32]("tab-network-status")
 var toggleControls = mygo.NewEvent[bool]("toggle-desktop-controls")
@@ -43,7 +46,7 @@ func (m *Manager) showWindow() {
 	}
 	m.libraryLabel, m.closeLabel, m.controlLabel, m.networkLabel = "连接管理", "关闭", "工具", "网络状态"
 	win := mygo.NewWindow(mygo.WindowOptions{
-		Title: "JumpVNC", Width: 1180, Height: 780, MinWidth: 880, MinHeight: 580,
+		Title: managerWindowTitle, Width: 1180, Height: 780, MinWidth: 880, MinHeight: 580,
 		TitleBarStyle: mygo.TitleBarHidden, TitleBarHeight: tabBarHeight,
 		TrafficLightPosition: &mygo.Point{X: 14, Y: 9},
 		StateKey:             "connection-manager", Content: ui.View(m.drawWorkspace),
@@ -62,6 +65,11 @@ func (m *Manager) showWindow() {
 		win.Close()
 		return
 	}
+	// The manager page lives in a web view, whose page title does not update
+	// the native window title on its own.
+	home.Page().OnPageTitleUpdated(func(e *mygo.TitleEvent) {
+		win.SetTitle(e.Title)
+	})
 	m.tabs = []*workspaceTab{{view: home}}
 	win.Invalidate()
 }
