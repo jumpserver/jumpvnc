@@ -10,13 +10,13 @@ import (
 
 	"golang.org/x/sys/windows/svc"
 
-	"jumpvnc/internal/config"
-	"jumpvnc/internal/sshgateway"
-	"jumpvnc/internal/vnc"
+	"github.com/jumpserver/jumpvnc/internal/config"
+	"github.com/jumpserver/jumpvnc/internal/sshgateway"
+	"github.com/jumpserver/jumpvnc/internal/vnc"
 )
 
 // Keep the SCM identity so existing Windows service installations can be upgraded.
-const windowsServiceName = "SuperVNC"
+const windowsServiceName = "JumpVNC"
 
 func runWindowsService(ctx context.Context, name string) error {
 	name, err := filepath.Abs(name)

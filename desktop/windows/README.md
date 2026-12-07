@@ -49,7 +49,7 @@ Windows 默认安装为开机自动运行的系统服务。SFTP 默认关闭，�
 在仓库根目录构建 Agent：
 
 ```powershell
-go build -o bin\jumpvnc.exe .\cmd\server
+go build -o bin\jumpvnc-server.exe .\cmd\server
 ```
 
 以存放配置文件的目录为基准，将后端放到 `backends\windows\svnc-desktop.exe`。复制 `configs/windows.example.yaml`，准备 SSH 主机密钥、公钥授权文件和 `vnc-password.txt`。密码文件是 **1–8 字节可打印 ASCII 明文**，允许结尾一个 LF/CRLF，不是 TigerVNC/UltraVNC 的加密密码文件。密码不传入命令行，也不写入日志。用 NTFS ACL 限定运行账户和 SYSTEM/管理员读取配置、密钥及密码；交换目录不要包含这些文件。
@@ -77,28 +77,28 @@ vnc:
 
 服务模式由 Windows 服务控制管理器开机启动。Agent 在 Session 0 运行，`svnc-desktop.exe` 在 Windows 控制台会话里跟随当前输入桌面。服务模式使用 DXGI 抓屏，可在 DXGI 初始化失败、抓屏中断或没有首帧时回退到 Windows GDI。两种抓屏方式都依赖 Windows 提供可捕获的控制台画面。
 
-服务显示名称为 `JumpVNC Server`；内部服务名 `SuperVNC` 和安装目录沿用旧标识，以兼容已有部署。
+Windows 服务名和显示名均为 `JumpVNC`，默认安装目录为 `%ProgramFiles%\JumpVNC`。
 
 安装脚本默认同时配置登录后自动显示托盘，以及开始菜单中的 **JumpVNC Server** 入口。托盘读取系统服务的实际状态，可启动、停止、重启服务、修改 VNC 密码、编辑 `service.yaml` 和查看服务日志；关闭管理窗口只隐藏窗口，退出托盘或注销用户不会停止后台系统服务。配置和密码修改后需重启服务。普通用户可以查看服务状态；点击「以管理员身份管理」经 Windows UAC 授权后进行控制和配置。SFTP 默认关闭，可在 YAML 中设置访问模式及明确的文件根目录后启用。普通 VNC 入口保持关闭。
 
 已有服务可以单独安装托盘登录入口：
 
 ```powershell
-.\deployments\windows\install-service-tray.ps1 -Agent .\bin\jumpvnc.exe
+.\deployments\windows\install-service-tray.ps1 -Agent .\bin\jumpvnc-server.exe
 # 立即打开管理窗口：
-.\bin\jumpvnc.exe -manage-service -open-panel
+.\bin\jumpvnc-server.exe -manage-service -open-panel
 ```
 
 托盘总是使用 Windows 服务注册的配置路径，`-config` 不会更改它管理的文件。同一用户、同一桌面和权限级别只保留一个管理托盘，重复打开管理窗口会激活已有窗口。安装时加 `-NoTray` 可只安装后台服务。
 
 
-用管理员权限把发布包解压到 `%ProgramFiles%\SuperVNC`。将 [服务模式示例](../../configs/windows.service.example.yaml) 复制为部署目录下的 `service.yaml`，并准备 SSH 主机密钥、`authorized_keys` 和 `vnc-password.txt`。服务以 `LocalSystem` 运行，限制部署目录、配置引用的可执行文件及密钥文件的 ACL，只允许管理员和 SYSTEM 修改。服务模式要求使用 SSH/SVNC 和 `libvncserver` 后端，并关闭普通 VNC 兼容入口。SFTP 可按需配置，启用时不接受服务账户 HOME 作为文件根目录，原有目录隔离、凭据排除和访问模式限制继续生效。回环后端只接受来自 Agent 进程的连接。若已有托盘或计划任务占用同一端口，先停止相应实例。
+用管理员权限把发布包解压到 `%ProgramFiles%\JumpVNC`。将 [服务模式示例](../../configs/windows.service.example.yaml) 复制为部署目录下的 `service.yaml`，并准备 SSH 主机密钥、`authorized_keys` 和 `vnc-password.txt`。服务以 `LocalSystem` 运行，限制部署目录、配置引用的可执行文件及密钥文件的 ACL，只允许管理员和 SYSTEM 修改。服务模式要求使用 SSH/SVNC 和 `libvncserver` 后端，并关闭普通 VNC 兼容入口。SFTP 可按需配置，启用时不接受服务账户 HOME 作为文件根目录，原有目录隔离、凭据排除和访问模式限制继续生效。回环后端只接受来自 Agent 进程的连接。若已有托盘或计划任务占用同一端口，先停止相应实例。
 
 在部署目录打开管理员 PowerShell：
 
 ```powershell
-.\deployments\windows\install.ps1 -Agent .\bin\jumpvnc.exe -Config .\service.yaml -Start
-Get-Service SuperVNC
+.\deployments\windows\install.ps1 -Agent .\bin\jumpvnc-server.exe -Config .\service.yaml -Start
+Get-Service JumpVNC
 ```
 
 用 SVNC 连接。Windows 停留在登录或锁屏界面时，在原生界面输入 Windows 凭据。若目标要求 `Ctrl+Alt+Del`，使用 Viewer「设置」中的「发送 Ctrl+Alt+Del」，并在 Windows 组策略的「Windows 登录选项」里允许服务发送软件安全注意序列。服务通过 Windows `SendSAS` API 请求该操作，由 Windows 执行组策略。Agent 和抓屏日志分别写入 `service.yaml.service.log` 与 `service.yaml.desktop.log`。

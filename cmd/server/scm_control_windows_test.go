@@ -9,7 +9,7 @@ import (
 
 	"golang.org/x/sys/windows"
 
-	"jumpvnc/internal/config"
+	"github.com/jumpserver/jumpvnc/internal/config"
 )
 
 // Runs in the logged-in user's session during explicit deployment acceptance.
@@ -73,11 +73,11 @@ func TestInstalledServiceTrayUI(t *testing.T) {
 
 func TestParseServiceRegistration(t *testing.T) {
 	for _, tc := range []struct{ command, want string }{
-		{`"C:\Program Files\SuperVNC\bin\sshvnc.exe" -service -config "C:\Program Files\SuperVNC\service.yaml"`, `C:\Program Files\SuperVNC\service.yaml`},
-		{`C:\svnc\sshvnc.exe -config=C:\svnc\service.yaml -service`, `C:\svnc\service.yaml`},
-		{`C:\svnc\sshvnc.exe -service -config service.yaml`, ""},
-		{`C:\svnc\sshvnc.exe -config C:\svnc\config.yaml`, ""},
-		{`C:\svnc\sshvnc.exe -service`, ""},
+		{`"C:\Program Files\JumpVNC\bin\jumpvnc-server.exe" -service -config "C:\Program Files\JumpVNC\service.yaml"`, `C:\Program Files\JumpVNC\service.yaml`},
+		{`C:\svnc\jumpvnc-server.exe -config=C:\svnc\service.yaml -service`, `C:\svnc\service.yaml`},
+		{`C:\svnc\jumpvnc-server.exe -service -config service.yaml`, ""},
+		{`C:\svnc\jumpvnc-server.exe -config C:\svnc\config.yaml`, ""},
+		{`C:\svnc\jumpvnc-server.exe -service`, ""},
 	} {
 		got, err := parseServiceRegistration(tc.command)
 		if got.configPath != tc.want || (err != nil) != (tc.want == "") {

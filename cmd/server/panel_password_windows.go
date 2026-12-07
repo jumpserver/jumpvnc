@@ -5,8 +5,8 @@ import (
 	"errors"
 	"path/filepath"
 
-	"jumpvnc/internal/config"
-	"jumpvnc/internal/vnc"
+	"github.com/jumpserver/jumpvnc/internal/config"
+	"github.com/jumpserver/jumpvnc/internal/vnc"
 )
 
 const (

@@ -12,7 +12,7 @@ import (
 	"unsafe"
 
 	"golang.org/x/sys/windows"
-	"jumpvnc/internal/sshgateway"
+	"github.com/jumpserver/jumpvnc/internal/sshgateway"
 )
 
 func loadManagedLogin(configPath string) (*sshgateway.ManagedLogin, error) {
@@ -20,7 +20,7 @@ func loadManagedLogin(configPath string) (*sshgateway.ManagedLogin, error) {
 	if err != nil {
 		return nil, err
 	}
-	root = filepath.Join(root, "SuperVNC")
+	root = filepath.Join(root, "JumpVNC")
 	if !strings.EqualFold(configPath, filepath.Join(root, "service.yaml")) {
 		return nil, nil
 	}

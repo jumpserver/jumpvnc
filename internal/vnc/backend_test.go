@@ -9,7 +9,7 @@ import (
 	"strconv"
 	"testing"
 
-	"jumpvnc/internal/config"
+	"github.com/jumpserver/jumpvnc/internal/config"
 )
 
 func TestLibVNCCommand(t *testing.T) {

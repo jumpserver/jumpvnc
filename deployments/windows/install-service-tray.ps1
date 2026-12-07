@@ -5,13 +5,13 @@ if(-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrat
   throw 'Run this installer from an elevated PowerShell session.'
 }
 $Agent=(Resolve-Path -LiteralPath $Agent).Path
-$service=Get-CimInstance Win32_Service -Filter "Name='SuperVNC'"
+$service=Get-CimInstance Win32_Service -Filter "Name='JumpVNC'"
 if(-not $service -or $service.PathName -notmatch '^"([^"]+)"' -or $Matches[1] -ne $Agent) {
   throw 'The tray executable must match the installed JumpVNC service executable.'
 }
 $launcher=(Resolve-Path (Join-Path $PSScriptRoot 'run-service-tray.ps1')).Path
-$root=Join-Path ([Environment]::GetFolderPath('ProgramFiles')) 'SuperVNC'
-if($Agent -ne (Join-Path $root 'bin\jumpvnc.exe') -or $launcher -ne (Join-Path $root 'deployments\windows\run-service-tray.ps1')) {
+$root=Join-Path ([Environment]::GetFolderPath('ProgramFiles')) 'JumpVNC'
+if($Agent -ne (Join-Path $root 'bin\jumpvnc-server.exe') -or $launcher -ne (Join-Path $root 'deployments\windows\run-service-tray.ps1')) {
   throw 'Install the service and tray launcher in the protected JumpVNC installation directory first.'
 }
 # Let logged-in users execute the tray, while configuration, passwords and keys

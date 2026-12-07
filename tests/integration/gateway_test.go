@@ -19,8 +19,8 @@ import (
 	"github.com/pkg/sftp"
 	"golang.org/x/crypto/ssh"
 
-	"jumpvnc/internal/config"
-	"jumpvnc/internal/sshgateway"
+	"github.com/jumpserver/jumpvnc/internal/config"
+	"github.com/jumpserver/jumpvnc/internal/sshgateway"
 )
 
 func startGateway(t *testing.T, mode string, options ...func(*config.Config)) (*ssh.Client, string, string) {

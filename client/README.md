@@ -1,6 +1,6 @@
-# JumpVNC Viewer 桌面客户端
+# JumpVNC 桌面客户端
 
-JumpVNC Viewer 是 JumpVNC 的桌面客户端，支持 macOS、Windows 和 Linux，实现 [SVNC 接入协议](../docs/protocol.md)，同时支持普通 VNC。JumpVNC 是产品名，SVNC 是协议名，连接表单中的 SVNC / VNC 表示不同接入方式。已有配置目录、应用标识、钥匙串标识和 `.svnc` 连接文件继续沿用，改名后仍可读取原有连接与凭据。
+JumpVNC 桌面客户端支持 macOS、Windows 和 Linux，可通过 [SVNC 接入协议](../docs/protocol.md) 或普通 VNC 连接远程桌面。
 
 客户端使用 MyGo 窗口和 noVNC 画布。启动后直接显示连接列表。打开远程桌面后，窗口顶部显示「连接管理」和桌面标签。关闭最后一个桌面后，窗口回到连接列表并隐藏标签。Go 建立 SSH 连接，随后在同一连接中打开 `vnc` subsystem，并尝试打开 SFTP 会话；SFTP 被禁用或不可用时仍可使用桌面。应用仅给内置的 VNC 画布建立临时回环 WebSocket。文件管理默认隐藏，点击“工具 → 文件管理”后展开远程文件；服务端默认以运行账户 HOME 为根目录。
 
@@ -11,7 +11,7 @@ JumpVNC Viewer 是 JumpVNC 的桌面客户端，支持 macOS、Windows 和 Linux
 | 平台 | 安装方式 |
 | --- | --- |
 | macOS Apple Silicon / Intel | 解压 `jumpvnc-viewer-macos-universal.zip`，打开 `JumpVNC.app`。 |
-| Windows amd64 | 运行 `jumpvnc-viewer-windows-amd64-setup.exe`，按当前用户安装并注册 `.svnc` 文件关联；或解压同平台 `.zip` 便携包，打开 `JumpVNC.exe`。需要 [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)。 |
+| Windows amd64 | 运行 `jumpvnc-viewer-windows-amd64-setup.exe`，按当前用户安装并注册 `.svnc` 文件关联；或解压同平台 `.zip` 便携包，打开 `jumpvnc.exe`。需要 [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)。 |
 | Linux amd64 / arm64 | 解压 `jumpvnc-viewer-linux-<架构>.tar.gz`，以普通用户运行其中的 `sh install.sh`，安装到 `~/.local` 并注册应用菜单和 `.svnc` 文件关联；也可使用包内的 `.deb` 或 `.rpm`。 |
 
 Linux 使用系统 GTK 3 和 WebKitGTK。在 Debian / Ubuntu 上可用 `sudo apt-get install libgtk-3-0 libwebkit2gtk-4.1-0`（使用 t64 的发行版将 GTK 包名替换为 `libgtk-3-0t64`）；Fedora 使用 `sudo dnf install gtk3 webkit2gtk4.1`。`.deb` / `.rpm` 包声明这些运行依赖，由包管理器安装。用户安装方式可用 `sh install.sh --uninstall` 卸载。
@@ -37,11 +37,11 @@ go tool mygo build -skip-dmg
 Windows 和 Linux 构建：
 
 ```bash
-go tool mygo build -platform windows/amd64
+JUMPVNC_BUILD_OS=windows go tool mygo build -platform windows/amd64
 go tool mygo build -platform linux/amd64,linux/arm64
 ```
 
-Windows 产物位于 `build/windows-amd64/`，包括 `JumpVNC.exe` 和 NSIS 安装程序；Windows 构建机缺少 NSIS 时 MyGo 自动下载。跨平台只检查可执行文件可加 `-skip-installer`。Linux 产物位于 `build/linux-<架构>/`，包括应用归档、`install.sh`、`.deb`、`.rpm` 和 `PKGBUILD`。CI 在对应平台构建并打包源码、许可和 SHA-256 校验文件，Linux 还检查应用能否在 Xvfb 中打开窗口。
+Windows 产物位于 `build/windows-amd64/`，包括 `jumpvnc.exe` 和 NSIS 安装程序；Windows 构建机缺少 NSIS 时 MyGo 自动下载。跨平台只检查可执行文件可加 `-skip-installer`。Linux 产物位于 `build/linux-<架构>/`，包括应用归档、`install.sh`、`.deb`、`.rpm` 和 `PKGBUILD`。CI 在对应平台构建并打包源码、许可和 SHA-256 校验文件，Linux 还检查应用能否在 Xvfb 中打开窗口。
 
 ## 连接管理
 
@@ -49,7 +49,7 @@ Windows 产物位于 `build/windows-amd64/`，包括 `JumpVNC.exe` 和 NSIS 安�
 
 界面支持简体中文和 English。首次启动根据系统语言选择，之后记住用户选择；在右上角「设置 → 通用」中切换语言后，管理页立即生效，新打开的桌面标签页沿用该设置。
 
-- 侧栏左下角显示当前 Viewer 版本号。
+- 侧栏左下角显示 JumpVNC 和当前版本号。
 - 点击分类区域的 `+` 新建分类，进入分类后可重命名或删除。删除分类会将其中连接移到“未分类”。
 - 添加和编辑连接时，协议选择位于最前面，支持 SVNC 和 VNC。SVNC 默认端口 5922，填写服务器地址和用户名，客户端自动使用本机身份及已有密钥配置。账号可以留空，连接时会弹窗补填。VNC 默认端口 5900，可直接连接；勾选「使用 SSH 隧道」后才显示 SSH 服务器、端口、用户名、跳板机和私钥。添加、编辑时可输入 VNC 密码并勾选保存；SSH 隧道也支持输入和保存 SSH 密码。已保存的密码不会回显，留空保留原密码，取消勾选会删除对应的保存密码。旧版 SSH 转发连接自动按 VNC + SSH 隧道展示。表单不使用折叠区。卡片的 `…` 菜单可编辑、移动分类或删除连接，星标按钮用于收藏。
 - 单击条目选中，按住 Shift 点击可连续选择，⌘ 点击（Windows / Linux 用 Ctrl）可逐项加选或取消。卡片视图也支持按住鼠标左键拖框选择。右键点击选中的条目并选择“删除”，或按 Delete，确认后移除选中的本地连接配置。双击条目或单击“连接”会打开桌面标签页。再次打开同一条连接会切回已有标签。切换标签时，各桌面的 SSH、VNC 和 SFTP 会话保持连接。点击标签上的 × 关闭该连接，关闭整个窗口会结束所有连接。

@@ -4,7 +4,7 @@
 set -euo pipefail
 umask 077
 
-agent=$(realpath "${1:?pass the Linux jumpvnc binary}")
+agent=$(realpath "${1:?pass the Linux jumpvnc-server binary}")
 repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 tmp=$(mktemp -d)
 pids=()

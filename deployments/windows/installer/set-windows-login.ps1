@@ -2,7 +2,7 @@
 param([Parameter(Mandatory=$true)][ValidateSet('Enable','Disable')][string]$Action)
 $ErrorActionPreference = 'Stop'
 if (-not [Environment]::Is64BitProcess) { throw 'Use 64-bit Windows PowerShell.' }
-$root = Join-Path ([Environment]::GetFolderPath('ProgramFiles')) 'SuperVNC'
+$root = Join-Path ([Environment]::GetFolderPath('ProgramFiles')) 'JumpVNC'
 $dll = Join-Path $root 'backends\windows\jumpvnc-credential-provider.dll'
 $id = '{D55005C6-847D-422B-95D8-C57A72D45D2B}'
 $classes = "SOFTWARE\Classes\CLSID\$id"

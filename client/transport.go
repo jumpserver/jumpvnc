@@ -19,6 +19,7 @@ import (
 const sshTimeout = 12 * time.Second
 
 type Profile struct {
+	launchKey             ssh.PublicKey
 	TrustHostKey          string `json:"trustHostKey,omitempty"`
 	TrustHost             string `json:"trustHost,omitempty"`
 	Transport             string `json:"transport"`

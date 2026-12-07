@@ -10,7 +10,7 @@
 
 ### 1.1 协议与产品命名
 
-**SVNC 是协议名，JumpVNC 是产品名。** JumpVNC 是由 JumpServer 团队开发的远程桌面产品，客户端与服务端分别称为 JumpVNC Viewer 和 JumpVNC Server；本仓库中的实现作为 SVNC 的参考实现维护。
+**SVNC 是协议名，JumpVNC 是产品名。** JumpVNC 是由 JumpServer 团队开发的远程桌面产品，客户端与服务端分别称为 JumpVNC 和 JumpVNC Server；本仓库中的实现作为 SVNC 的参考实现维护。
 
 | 名称或标识 | 含义 |
 | --- | --- |
@@ -200,7 +200,7 @@ boolean  TRUE                         # want_reply
 
 原生适配端应负责 SSH 生命周期与 `vnc` 子系统建立，再将 RFB 字节流交给桌面处理端。现有 Guacamole VNC 连接不能仅把目标端口改成 5922 就成为 SVNC 连接。尚未实现子系统适配时，可显式使用 §7.1 的本地转发方案，但需额外配置服务端允许的后端目标；这是兼容模式，不是原生 SVNC 的必选能力。两种方式均需将会话关闭、授权收回与 SSH 连接及通道的释放关联起来。
 
-当前 JumpVNC Viewer 内部用 `transport: "subsystem"`、`"vnc"`、`"forward"` 分别记录上述三种方式。这是已有客户端配置，不是线上协议字段，也不是已定义的 JumpServer 资产 API；上层集成需显式转换，不能直接把保存值改成 `"svnc"`。客户端不得根据产品名称、默认端口或子系统失败自动降级到另一种方式。
+当前 JumpVNC 内部用 `transport: "subsystem"`、`"vnc"`、`"forward"` 分别记录上述三种方式。这是已有客户端配置，不是线上协议字段，也不是已定义的 JumpServer 资产 API；上层集成需显式转换，不能直接把保存值改成 `"svnc"`。客户端不得根据产品名称、默认端口或子系统失败自动降级到另一种方式。
 
 ## 8. 版本与扩展规则
 

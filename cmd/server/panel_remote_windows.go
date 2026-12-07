@@ -7,7 +7,7 @@ import (
 	"unsafe"
 
 	"golang.org/x/sys/windows"
-	"jumpvnc/internal/sshgateway"
+	"github.com/jumpserver/jumpvnc/internal/sshgateway"
 )
 
 const (

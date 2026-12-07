@@ -11,9 +11,9 @@ import (
 	"os/signal"
 	"syscall"
 
-	"jumpvnc/internal/config"
-	"jumpvnc/internal/sshgateway"
-	"jumpvnc/internal/vnc"
+	"github.com/jumpserver/jumpvnc/internal/config"
+	"github.com/jumpserver/jumpvnc/internal/sshgateway"
+	"github.com/jumpserver/jumpvnc/internal/vnc"
 )
 
 const productName = "JumpVNC Server"

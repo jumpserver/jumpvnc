@@ -39,6 +39,7 @@ let connecting = false;
 let disconnecting = false;
 let recovery;
 let savedProfile;
+let fromJumpServer = false;
 let rejectedVNCRevision;
 let profileReady = false;
 let savingConnection = false;
@@ -321,6 +322,7 @@ function connectOptions() {
 }
 
 function applySavedServer(server) {
+  fromJumpServer = !!server.fromJumpServer;
   loadQuality(server.id);
   savedProfile = server.profile;
   serverName = server.name;
@@ -398,7 +400,7 @@ async function connect({ reloadSaved = false } = {}) {
     $('state-endpoint').textContent = desktopEndpoint(profile);
     showPanel(null);
     status(profile.transport === 'subsystem' ? t('viewer.status.connectingSvnc') : t('viewer.status.connectingVnc'));
-    const missing = missingCredentials(profile);
+    const missing = fromJumpServer ? [] : missingCredentials(profile);
     if (missing.length) {
       if (!await promptDesktopCredentials(profile, missing)) { await disconnect(); return; }
       updateCredentialFields(profile);

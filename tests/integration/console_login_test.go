@@ -16,9 +16,9 @@ import (
 	"github.com/pkg/sftp"
 	"golang.org/x/crypto/ssh"
 
-	"jumpvnc/internal/config"
-	"jumpvnc/internal/sshgateway"
-	"jumpvnc/internal/vnc"
+	"github.com/jumpserver/jumpvnc/internal/config"
+	"github.com/jumpserver/jumpvnc/internal/sshgateway"
+	"github.com/jumpserver/jumpvnc/internal/vnc"
 )
 
 const loginAccount = `.\Operator`

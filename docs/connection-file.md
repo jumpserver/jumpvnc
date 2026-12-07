@@ -3,7 +3,7 @@
 扩展名：`.svnc`（导入时不区分大小写）
 编码：UTF-8 JSON，无 BOM
 应用声明的 MIME 类型：`application/x-svnc`（项目自定义，未注册）
-用途：分享连接设置，并通过 JumpVNC Viewer 导入。
+用途：分享连接设置，并通过 JumpVNC 导入。
 
 这是与 [SVNC 接入协议](protocol.md) 配套的文件格式。文件格式版本独立于线上接入协议和客户端软件版本。它不改变 SSH 或 RFB 握手。
 

@@ -3,7 +3,7 @@ package main
 import (
 	"testing"
 
-	"jumpvnc/internal/config"
+	"github.com/jumpserver/jumpvnc/internal/config"
 )
 
 func TestServiceAllowsScopedFilesWithoutEnablingOtherServices(t *testing.T) {

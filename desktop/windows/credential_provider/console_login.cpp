@@ -69,7 +69,7 @@ HANDLE openServicePipe() {
     SERVICE_STATUS_PROCESS status{};
     DWORD size = 0;
     SC_HANDLE scm = OpenSCManagerW(nullptr, nullptr, SC_MANAGER_CONNECT);
-    SC_HANDLE service = scm ? OpenServiceW(scm, L"SuperVNC", SERVICE_QUERY_STATUS) : nullptr;
+    SC_HANDLE service = scm ? OpenServiceW(scm, L"JumpVNC", SERVICE_QUERY_STATUS) : nullptr;
     bool trusted = service && GetNamedPipeServerProcessId(pipe, &owner) &&
                    QueryServiceStatusEx(service, SC_STATUS_PROCESS_INFO,
                                         reinterpret_cast<BYTE*>(&status), sizeof(status), &size) &&

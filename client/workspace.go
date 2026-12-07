@@ -145,7 +145,9 @@ func (m *Manager) SetTabSignal(ctx context.Context, online bool, signal int) {
 	})
 }
 
-func (m *Manager) openTab(server Server) error {
+func (m *Manager) openTab(server Server) error { return m.openViewerTab(server, nil) }
+
+func (m *Manager) openViewerTab(server Server, launch *jumpServerLaunch) error {
 	for i, tab := range m.tabs {
 		if tab.serverID == server.ID {
 			tab.title = server.Name
@@ -160,7 +162,7 @@ func (m *Manager) openTab(server Server) error {
 	}
 	page := view.Page()
 	m.viewer.mu.Lock()
-	m.viewer.sessions[page] = &viewerSession{desktop: &Desktop{}, server: server, store: m.store}
+	m.viewer.sessions[page] = &viewerSession{launch: launch, desktop: &Desktop{}, server: server, store: m.store}
 	m.viewer.mu.Unlock()
 	if err := page.LoadURL("/viewer.html"); err != nil {
 		m.viewer.detach(page)

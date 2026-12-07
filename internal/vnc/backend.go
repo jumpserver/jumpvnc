@@ -16,7 +16,7 @@ import (
 	"strings"
 	"time"
 
-	"jumpvnc/internal/config"
+	"github.com/jumpserver/jumpvnc/internal/config"
 )
 
 type Backend struct {

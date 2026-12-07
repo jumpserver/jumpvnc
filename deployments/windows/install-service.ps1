@@ -6,8 +6,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-# Keep the existing SCM identity and installation path for compatible upgrades.
-$name = 'SuperVNC'
+$name = 'JumpVNC'
 $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
 $principal = New-Object Security.Principal.WindowsPrincipal($identity)
 if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
@@ -17,7 +16,7 @@ if (Get-Service -Name $name -ErrorAction SilentlyContinue) {
   throw 'The JumpVNC service already exists. Manage it through Windows Services.'
 }
 
-$root = Join-Path ([Environment]::GetFolderPath('ProgramFiles')) 'SuperVNC'
+$root = Join-Path ([Environment]::GetFolderPath('ProgramFiles')) 'JumpVNC'
 function Resolve-ServiceFile([string]$Path) {
   $file = Get-Item -LiteralPath $Path
   $prefix = $root.TrimEnd('\') + '\'
@@ -40,7 +39,7 @@ function Resolve-ServiceFile([string]$Path) {
 $agentPath = Resolve-ServiceFile $Agent
 $configPath = Resolve-ServiceFile $Config
 $command = '"{0}" -service -config "{1}"' -f $agentPath, $configPath
-New-Service -Name $name -DisplayName 'JumpVNC Server' -Description 'Shares the Windows console over SSH/SVNC' `
+New-Service -Name $name -DisplayName 'JumpVNC' -Description 'Shares the Windows console over SSH/SVNC' `
   -BinaryPathName $command -StartupType Manual | Out-Null
 
 $sc = Join-Path ([Environment]::SystemDirectory) 'sc.exe'
