@@ -45,10 +45,10 @@ func (m *Manager) ImportPending() (ImportResult, error) {
 	return m.store.importConnectionFiles(paths)
 }
 
-func (m *Manager) ImportDialog(ctx context.Context) (ImportResult, error) {
+func (m *Manager) ImportDialog(ctx context.Context, title, filterName string) (ImportResult, error) {
 	paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
-		Parent: mygo.CallerWindow(ctx), Title: "导入 JumpVNC 连接", Multiple: true,
-		Filters: []mygo.FileFilter{{Name: "JumpVNC 连接", Extensions: []string{"svnc"}}},
+		Parent: mygo.CallerWindow(ctx), Title: title, Multiple: true,
+		Filters: []mygo.FileFilter{{Name: filterName, Extensions: []string{"svnc"}}},
 	})
 	if err != nil {
 		return ImportResult{}, err
@@ -56,7 +56,7 @@ func (m *Manager) ImportDialog(ctx context.Context) (ImportResult, error) {
 	return m.store.importConnectionFiles(paths)
 }
 
-func (m *Manager) ExportServer(ctx context.Context, id string) (bool, error) {
+func (m *Manager) ExportServer(ctx context.Context, id, title, filterName string) (bool, error) {
 	lib, err := m.store.read()
 	if err != nil {
 		return false, err
@@ -76,8 +76,8 @@ func (m *Manager) ExportServer(ctx context.Context, id string) (bool, error) {
 			return r
 		}, server.Name)
 		filename, err := mygo.Dialog.Save(mygo.SaveDialogOptions{
-			Parent: mygo.CallerWindow(ctx), Title: "导出 JumpVNC 连接", DefaultPath: name + ".svnc",
-			Filters: []mygo.FileFilter{{Name: "JumpVNC 连接", Extensions: []string{"svnc"}}},
+			Parent: mygo.CallerWindow(ctx), Title: title, DefaultPath: name + ".svnc",
+			Filters: []mygo.FileFilter{{Name: filterName, Extensions: []string{"svnc"}}},
 		})
 		if err != nil || filename == "" {
 			return false, err

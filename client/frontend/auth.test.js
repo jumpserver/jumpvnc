@@ -14,7 +14,9 @@ const base = { transport: 'subsystem', user: '', vncPassword: '', storedPassword
 assert.deepEqual(missingCredentials(base), ['user', 'vncPassword']);
 assert.deepEqual(missingCredentials({ ...base, user: 'desktop' }), ['vncPassword']);
 assert.deepEqual(missingCredentials({ ...base, storedPassword: true }), ['user']);
-assert.deepEqual(missingCredentials({ ...base, transport: 'vnc' }), ['vncPassword']);
+assert.deepEqual(missingCredentials({ ...base, transport: 'vnc' }), []);
+assert.deepEqual(missingCredentials({ ...base, transport: 'vnc', storedPassword: true }), []);
+assert.deepEqual(missingCredentials({ ...base, transport: 'forward' }), ['user', 'vncPassword']);
 assert.deepEqual(missingCredentials({ ...base, user: 'desktop', storedPassword: true }), []);
 const supplied = applyCredentials({ ...base, storedPassword: true, storedSSHPassword: true }, { user: 'entered', vncPassword: 'one-use', sshPassword: 'ssh-one-use' });
 assert.equal(supplied.storedPassword, false);

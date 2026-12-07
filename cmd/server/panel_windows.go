@@ -208,7 +208,10 @@ func (t *windowsTray) panelProc(hwnd uintptr, message uint32, wParam, lParam uin
 	case 0x0138, 0x0134: // WM_CTLCOLORSTATIC, WM_CTLCOLORLISTBOX
 		return t.panel.controlBrush(wParam, lParam)
 	case 0x002b: // WM_DRAWITEM
-		if lParam != 0 && t.panel.drawItem((*panelDrawItem)(unsafe.Pointer(lParam))) {
+		// Windows owns the DRAWITEMSTRUCT for the duration of this callback.
+		var item panelDrawItem
+		err := windows.ReadProcessMemory(windows.CurrentProcess(), lParam, (*byte)(unsafe.Pointer(&item)), unsafe.Sizeof(item), nil)
+		if err == nil && t.panel.drawItem(&item) {
 			return 1
 		}
 	case 0x0002: // WM_DESTROY

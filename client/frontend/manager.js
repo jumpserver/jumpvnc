@@ -204,7 +204,7 @@ function serverActions(server) {
   exportFile.addEventListener('click', async () => {
     menu.open = false;
     try {
-      if (await call('ExportServer', server.id)) toast(t('manager.toast.exported'));
+      if (await call('ExportServer', server.id, t('manager.card.export'), t('manager.dialog.connectionFile'))) toast(t('manager.toast.exported'));
     } catch (error) { errorAt('error', errorText(error)); }
   });
   const remove = element('button', 'delete-action', t('manager.card.delete'));
@@ -322,11 +322,11 @@ function acceptImport(result) {
   errorAt('error', result.errors.map(localizeImportError).join('\n'));
 }
 
-async function importConnections(method) {
+async function importConnections(method, ...args) {
   mutating = true;
   syncControls();
   try {
-    acceptImport(await call(method));
+    acceptImport(await call(method, ...args));
   } catch (error) {
     errorAt('error', errorText(error));
   } finally {
@@ -499,7 +499,9 @@ for (const dialog of document.querySelectorAll('dialog')) {
 for (const button of document.querySelectorAll('[data-view]')) button.addEventListener('click', () => navigate(button.dataset.view));
 $('add-server').addEventListener('click', () => showServer());
 $('import-connections').addEventListener('click', () => {
-  if (ready && !reading && !mutating) importConnections('ImportDialog');
+  if (ready && !reading && !mutating) {
+    importConnections('ImportDialog', t('manager.toolbar.import'), t('manager.dialog.connectionFile'));
+  }
 });
 $('empty-add').addEventListener('click', () => showServer());
 $('add-folder').addEventListener('click', () => showFolder());
@@ -660,7 +662,9 @@ window.addEventListener('jumpvnc:localechange', () => {
   }
   if ($('confirm-dialog').open) describeDeletion();
 });
-if (window.mygo?.platform !== 'darwin') document.querySelector('.search kbd').textContent = 'Ctrl K';
+const platform = window.mygo.platform;
+document.documentElement.dataset.platform = platform;
+if (platform !== 'darwin') document.querySelector('.search kbd').textContent = platform === 'win32' ? 'Ctrl+K' : 'Ctrl K';
 if (!ready) $('status-count').textContent = t('manager.status.reading');
 syncControls();
 refresh();
