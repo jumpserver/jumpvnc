@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       build_run_id:
-        description: Successful main build for a draft (leave empty to add macOS installers to a published release)
+        description: Successful main build for a draft (leave empty to refresh a published release)
         required: false
         type: string
       tag:
@@ -118,21 +118,31 @@ jobs:
                       assert source.pax_headers.get('comment') == commit, f'Source commit mismatch: {name}'
                       # Viewer archives contain the client module; the project license is at the package root.
               shutil.copy2(path, output / name)
-              shutil.copy2(checksum, output / checksum.name)
               print(digest, name)
           PY
-      - name: Fetch the original macOS distribution for a published release
+      - name: Check the assets of the published release
+        id: published
         if: inputs.build_run_id == ''
         shell: bash
         run: |
           set -euo pipefail
           test "$(gh release view "$RELEASE_TAG" --json isDraft --jq .isDraft)" = false
-          gh release download "$RELEASE_TAG" --pattern 'jumpvnc-viewer-macos-universal.zip*' --dir release-files
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$RELEASE_TAG" > published.json
+          jq -r '.assets[] | select(.state == "uploaded") | .name' published.json > published-assets
+          if grep -Fxq jumpvnc-viewer-macos-arm64.dmg published-assets && grep -Fxq jumpvnc-viewer-macos-x64.dmg published-assets; then
+            echo "has_installers=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          archive=jumpvnc-viewer-macos-universal.zip
+          digest=$(jq -er --arg name "$archive" '.assets[] | select(.name == $name) | .digest' published.json)
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          gh release download "$RELEASE_TAG" --pattern "$archive" --dir release-files
+          (cd release-files && printf '%s  %s\n' "${digest#sha256:}" "$archive" | shasum -a 256 -c -)
       - name: Verify the macOS distribution before signing
+        if: steps.published.outputs.has_installers != 'true'
         shell: bash
         run: |
           set -euo pipefail
-          (cd release-files && shasum -a 256 -c jumpvnc-viewer-macos-universal.zip.sha256)
           ditto -x -k release-files/jumpvnc-viewer-macos-universal.zip macos
           python3 - <<'PYTHON'
           import pathlib, tarfile
@@ -140,11 +150,13 @@ jobs:
               assert source.pax_headers.get('comment') == pathlib.Path('tag-commit').read_text().strip(), 'Wrong macOS source commit'
           PYTHON
       - name: Import the Developer ID certificate
+        if: steps.published.outputs.has_installers != 'true'
         uses: apple-actions/import-codesign-certs@288b8ec97b82c66b6f2a6baaf7acc8dfbcbe331c # v7
         with:
           p12-file-base64: ${{ secrets.APPLE_CERTIFICATE }}
           p12-password: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
       - name: Configure Apple notarization
+        if: steps.published.outputs.has_installers != 'true'
         env:
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_ID_PASSWORD: ${{ secrets.APPLE_ID_PASSWORD }}
@@ -152,16 +164,28 @@ jobs:
         run: |
           xcrun notarytool store-credentials JumpVNC-notary --apple-id "$APPLE_ID" --password "$APPLE_ID_PASSWORD" --team-id "$APPLE_TEAM_ID"
       - name: Sign, notarize and verify both macOS installers
-        run: bash deployments/macos/package-viewer.sh macos/jumpvnc-viewer-macos-universal release-files --release
-      - name: Add the macOS installers to the published release
-        if: inputs.build_run_id == ''
-        run: gh release upload "$RELEASE_TAG" release-files/*.dmg release-files/*.dmg.sha256
-      - name: Upload all assets and publish the draft
-        if: inputs.build_run_id != ''
+        if: steps.published.outputs.has_installers != 'true'
+        run: bash deployments/macos/package-viewer.sh macos/jumpvnc-viewer-macos-universal macos-installers --release
+      - name: Add missing macOS installers to the published release
+        if: inputs.build_run_id == '' && steps.published.outputs.has_installers != 'true'
         shell: bash
         run: |
           set -euo pipefail
-          test "$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)" = true
-          gh release upload "$RELEASE_TAG" release-files/* --repo "$GITHUB_REPOSITORY" --clobber
-          gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest
-          gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json url --jq .url
+          for image in macos-installers/*.dmg; do
+            if ! grep -Fxq "${image##*/}" published-assets; then
+              gh release upload "$RELEASE_TAG" "$image"
+            fi
+          done
+      - name: Upload verified packages to the draft
+        if: inputs.build_run_id != ''
+        run: |
+          test "$(gh release view "$RELEASE_TAG" --json isDraft --jq .isDraft)" = true
+          gh release upload "$RELEASE_TAG" --clobber \
+            release-files/*.tar.gz release-files/*.exe macos-installers/*.dmg
+      - name: Publish SHA256SUMS for all release assets
+        run: python3 deployments/release/checksums.py "$RELEASE_TAG"
+      - name: Publish the draft
+        if: inputs.build_run_id != ''
+        run: |
+          gh release edit "$RELEASE_TAG" --draft=false --latest
+          gh release view "$RELEASE_TAG" --json url --jq .url

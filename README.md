@@ -54,7 +54,7 @@ Linux supports X11 only and rejects Wayland sessions. Windows shares the physica
 
 | Role | Platform | Notes |
 | --- | --- | --- |
-| Viewer | macOS | Universal package for Apple Silicon and Intel. |
+| Viewer | macOS | Separate DMG installers for Apple Silicon and Intel. |
 | Viewer | Windows | amd64. Requires Microsoft Edge WebView2 Runtime. |
 | Viewer | Linux | amd64 / arm64. Requires GTK 3 and WebKitGTK. |
 | Server | Windows | x64, Windows 10 or later. Shares the physical console desktop. |
@@ -68,14 +68,13 @@ The Viewer is available in English and Simplified Chinese; the Windows server ma
 
 ### 1. Download
 
-Download the package for your platform from [Releases](https://github.com/jumpserver/jumpvnc/releases/latest). Every asset has a matching `.sha256` checksum file.
+Download the package for your platform from [Releases](https://github.com/jumpserver/jumpvnc/releases/latest). The release’s `SHA256SUMS` file lists the SHA-256 checksum for each package.
 
 | Component | Platform | Release asset |
 | --- | --- | --- |
 | Viewer | macOS (Apple Silicon) | `jumpvnc-viewer-macos-arm64.dmg` |
 | Viewer | macOS (Intel) | `jumpvnc-viewer-macos-x64.dmg` |
-| Viewer | macOS (Universal ZIP) | `jumpvnc-viewer-macos-universal.zip` |
-| Viewer | Windows amd64 | `jumpvnc-viewer-windows-amd64-setup.exe` or `jumpvnc-viewer-windows-amd64.zip` |
+| Viewer | Windows amd64 | `jumpvnc-viewer-windows-amd64-setup.exe` |
 | Viewer | Linux amd64 / arm64 | `jumpvnc-viewer-linux-amd64.tar.gz` / `jumpvnc-viewer-linux-arm64.tar.gz` |
 | Server | Linux amd64 / arm64 | `jumpvnc-server-linux-amd64.tar.gz` / `jumpvnc-server-linux-arm64.tar.gz` |
 | Server | Windows amd64 | `jumpvnc-server-windows-amd64-setup.exe` |
@@ -132,7 +131,7 @@ Server packages are built on Debian 13 for amd64 and arm64. Other distributions 
 
 ### 3. Connect and transfer files
 
-1. Open the Viewer. On macOS, open the DMG for your chip and drag JumpVNC into Applications. On Windows, run the setup program, or extract the portable zip and open `jumpvnc.exe`. On Linux, extract `jumpvnc-viewer-linux-<arch>.tar.gz` and run `sh install.sh` as a regular user, or install the included `.deb` or `.rpm`, then open JumpVNC from the application menu. Windows requires Microsoft Edge WebView2 Runtime; Linux requires GTK 3 and WebKitGTK. See [Viewer installation](client/README.md#安装) for package details.
+1. Open the Viewer. On macOS, open the DMG for your chip and drag JumpVNC into Applications. On Windows, run the setup program. On Linux, extract `jumpvnc-viewer-linux-<arch>.tar.gz` and run `sh install.sh` as a regular user, or install the included `.deb` or `.rpm`, then open JumpVNC from the application menu. Windows requires Microsoft Edge WebView2 Runtime; Linux requires GTK 3 and WebKitGTK. See [Viewer installation](client/README.md#安装) for package details.
 2. Select **SVNC** as the protocol and enter the server address and port (default `5922`). Under **Advanced settings**, set **SSH username**, which defaults to `vncuser`. To use a specific private key, copy the connection key from the Windows management window or use the file printed by the Linux installer, then click **Choose file**. Leave it empty to use your local SSH identity; encrypted keys must be added to an SSH agent first.
 3. Verify the SSH host fingerprint on first connection and enter the **VNC password** when prompted. Get the password from **复制连接信息** (Copy connection info) in the Windows management window or from the Linux installer output.
 4. To use Windows console sign-in, enter the **Windows account** (for example `.\Administrator`) and that local account's **Windows password** in the Viewer form. On macOS, you can save the password in the login keychain. Leave the Windows account blank for a normal connection when managed accounts are not enabled. The Viewer requests Windows sign-in only after SSH and VNC authentication succeed.

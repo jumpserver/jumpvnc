@@ -52,9 +52,7 @@ Linux 目前僅支援 X11，Wayland 工作階段會被拒絕。Windows 共用實
 
 | 角色 | 平台 | 說明 |
 | --- | --- | --- |
-| 用戶端 | macOS (Apple Silicon) | `jumpvnc-viewer-macos-arm64.dmg` |
-| 用戶端 | macOS (Intel) | `jumpvnc-viewer-macos-x64.dmg` |
-| 用戶端 | macOS (Universal ZIP) | `jumpvnc-viewer-macos-universal.zip` |
+| 用戶端 | macOS | 提供 Apple Silicon 和 Intel 兩種架構的 DMG 安裝套件。 |
 | 用戶端 | Windows | amd64，需要 Microsoft Edge WebView2 Runtime。 |
 | 用戶端 | Linux | amd64 / arm64，需要 GTK 3 和 WebKitGTK。 |
 | 伺服器 | Windows | x64，Windows 10 或更新版本，共用實體主控台桌面。 |
@@ -68,12 +66,13 @@ Viewer 介面支援 English 與簡體中文，尚未支援繁體中文；首次�
 
 ### 1. 下載
 
-開啟 [GitHub Releases](https://github.com/jumpserver/jumpvnc/releases/latest)，下載對應平台的安裝套件。每個檔案均提供 SHA-256 校驗檔案。
+開啟 [GitHub Releases](https://github.com/jumpserver/jumpvnc/releases/latest)，下載對應平台的安裝套件。各安裝套件的 SHA-256 校驗值列在同一份 `SHA256SUMS` 中。
 
 | 用途 | 平台 | 下載產物 |
 | --- | --- | --- |
-| 用戶端 | macOS（Apple Silicon / Intel） | `jumpvnc-viewer-macos-universal.zip` |
-| 用戶端 | Windows（amd64） | `jumpvnc-viewer-windows-amd64-setup.exe` / `jumpvnc-viewer-windows-amd64.zip` |
+| 用戶端 | macOS（Apple Silicon） | `jumpvnc-viewer-macos-arm64.dmg` |
+| 用戶端 | macOS（Intel） | `jumpvnc-viewer-macos-x64.dmg` |
+| 用戶端 | Windows（amd64） | `jumpvnc-viewer-windows-amd64-setup.exe` |
 | 用戶端 | Linux（amd64 / arm64） | `jumpvnc-viewer-linux-amd64.tar.gz` / `jumpvnc-viewer-linux-arm64.tar.gz` |
 | 伺服器 | Linux（amd64 / arm64） | `jumpvnc-server-linux-amd64.tar.gz` / `jumpvnc-server-linux-arm64.tar.gz` |
 | 伺服器 | Windows（amd64） | `jumpvnc-server-windows-amd64-setup.exe` |
@@ -130,7 +129,7 @@ bash install.sh
 
 ### 3. 連線桌面與傳輸檔案
 
-1. macOS 開啟對應晶片的 DMG，將 JumpVNC 拖入「應用程式」；Windows 執行 Viewer 安裝程式，或解壓縮可攜版壓縮包並開啟 `jumpvnc.exe`；Linux 解壓縮後以一般使用者執行套件內的 `sh install.sh`，或使用套件內的 `.deb` / `.rpm` 安裝，再從應用程式選單開啟 JumpVNC。Windows 需要 Microsoft Edge WebView2 Runtime；Linux 需要 GTK 3 和 WebKitGTK，詳見 [用戶端安裝說明](../client/README.md#安装)。
+1. macOS 開啟對應晶片的 DMG，將 JumpVNC 拖入「應用程式」；Windows 執行 Viewer 安裝程式；Linux 解壓縮後以一般使用者執行套件內的 `sh install.sh`，或使用套件內的 `.deb` / `.rpm` 安裝，再從應用程式選單開啟 JumpVNC。Windows 需要 Microsoft Edge WebView2 Runtime；Linux 需要 GTK 3 和 WebKitGTK，詳見 [用戶端安裝說明](../client/README.md#安装)。
 2. 協定選擇 **SVNC**，填寫伺服器位址和連接埠（預設 `5922`）。「高级设置」中的 **SSH 用户名**（預設 `vncuser`）用於連線 JumpVNC 服務。如需指定私密金鑰，可從 Windows 管理視窗複製連線私密金鑰並儲存為本機檔案，或使用 Linux 安裝輸出指示的檔案，然後按一下「选择文件」。留空時使用本機 SSH 身分，加密私密金鑰需先加入 SSH agent。
 3. 首次連線時核對伺服器的 SSH 主機指紋，並依提示輸入 **VNC 密碼**。Windows 伺服器可透過「复制连接信息」取得 VNC 密碼，Linux 伺服器會在安裝結束時顯示。
 4. 使用 Windows 登入元件時，在 Viewer 主表單填寫 **Windows 账号**（例如 `.\Administrator`）和該本機帳號的 **Windows 密码**，macOS 可選擇在本機鑰匙圈中記住密碼。未啟用專用帳號時，留空 Windows 帳號即可一般連線。Viewer 完成 SSH 和 VNC 驗證後，才能要求 Windows 登入。
