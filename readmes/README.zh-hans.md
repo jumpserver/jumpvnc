@@ -85,7 +85,8 @@ Linux 当前仅支持 X11，Wayland 会话会被拒绝。Windows 共享物理控
 
 1. 双击 `jumpvnc-server-windows-amd64-setup.exe`，按提示授权安装。安装程序会准备 Visual C++ 运行库、初始化配置、注册 `JumpVNC` 系统服务，并添加防火墙规则。
 2. 安装完成后从开始菜单打开 **JumpVNC Server** 管理窗口。主机密钥、连接密钥和 VNC 密码均已自动生成，默认 SSH 用户名为 `vncuser`，SSH 端口为 `5922`。文件目录默认为公用文档下的 `JumpVNC Files`。
-3. 在「设置 → SSH 连接」点击“复制连接信息”获取地址、端口、用户名、密码和主机指纹；在「授权公钥」点击“复制连接私钥”获取客户端使用的 SSH 私钥。
+3. 在「设置 → JumpServer 接入」复制接入私钥，在 JumpServer 的 SVNC 资产上创建一个 SSH 密钥账号，填写页面显示的用户名和私钥，再将该账号授权给用户。此方式需要支持单账号接入的 JumpServer 组件。升级旧安装后，首次为原有私钥启用桌面访问时需要管理员确认。
+4. 在「设置 → 高级设置 → SSH 连接」点击“复制连接信息”获取地址、端口、用户名、密码和主机指纹；在「授权公钥」点击“复制连接私钥”获取客户端使用的 SSH 私钥。
 
 双击托盘图标可随时打开管理窗口，修改用户名、监听地址、授权公钥、VNC 密码、文件目录及读写权限，保存后自动应用。也可替换授权公钥，改用已有的客户端密钥。
 
@@ -131,7 +132,7 @@ bash install.sh
 
 1. macOS 打开对应芯片的 DMG，将 JumpVNC 拖入「应用程序」；Windows 运行 Viewer 安装程序；Linux 解压后以普通用户运行包内的 `sh install.sh`，或使用包内的 `.deb` / `.rpm` 安装，再从应用菜单打开 JumpVNC。Windows 需要 Microsoft Edge WebView2 Runtime；Linux 需要 GTK 3 和 WebKitGTK，详见 [客户端安装说明](../client/README.md#安装)。
 2. 协议选择 **SVNC**，填写服务器地址和端口（默认 `5922`）。「高级设置」中的 **SSH 用户名**（默认 `vncuser`）用于连接 JumpVNC 服务。若需指定私钥，可从 Windows 管理窗口复制连接私钥并保存为本机文件，或使用 Linux 安装输出指示的文件，然后点击「选择文件」。留空时使用本机 SSH 身份，加密私钥需先加入 SSH agent。
-3. 首次连接时核对服务端的 SSH 主机指纹，并按提示输入 **VNC 密码**。Windows 服务端可通过「复制连接信息」获取 VNC 密码，Linux 服务端会在安装结束时显示。
+3. 首次连接时核对服务端的 SSH 主机指纹，并按提示输入 **VNC 密码**。Windows 服务端可通过「复制连接信息」获取 VNC 密码。Linux 服务端的桌面密码保存在配置目录的 `vnc-password.txt`。
 4. 使用 Windows 登录组件时，在 Viewer 主表单填写 **Windows 账号**（例如 `.\Administrator`）和该本机账号的 **Windows 密码**，macOS 可选择在本机钥匙串中记住密码。未启用专用账号时，留空 Windows 账号即可普通连接。Viewer 完成 SSH 和 VNC 认证后，才能请求 Windows 登录。
 5. 进入桌面后，点击“文件管理”浏览远程目录，从本机文件管理器拖入文件上传，或选中文件下载到本机。文件管理需服务端已启用 SFTP。
 6. 按需在“设置”中切换清晰或视频模式。当前窗口激活时，文本剪贴板自动双向同步。

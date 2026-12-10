@@ -20,13 +20,15 @@
 
 ## 查看连接信息
 
-安装结束会显示连接地址、用户名、VNC 密码、主机指纹及连接私钥文件路径。之后可以再次查看：
+安装结束会显示接入地址、端口、用户名和私钥文件路径。使用支持单账号接入的 JumpServer 时，在 SVNC 资产上创建一个 SSH 密钥账号，使用显示的用户名和私钥，并授权给用户。之后可以再次查看：
 
 ```bash
 bash /opt/jumpvnc/install.sh --info
 ```
 
 默认连接私钥文件为 `/var/lib/jumpvnc/<用户名>/client_ed25519_key`。将私钥保存到客户端的受限目录，在 Viewer 中选择 SVNC 并填写“SSH 私钥文件”路径；也可修改 `authorized_keys`，改用自己已有的密钥。
+
+旧版升级会保留密钥权限。要允许原有密钥单独访问桌面，请管理员在 `authorized_keys` 中给对应公钥行加上 `jumpvnc-desktop ` 前缀，再重启服务。普通 Viewer 直连时，原桌面密码可在受限的 `vnc-password.txt` 中查看。
 
 ## 服务与配置
 

@@ -15,7 +15,7 @@ import (
 	"github.com/jumpserver/jumpvnc/internal/config"
 )
 
-func loadAuth(cfg config.SSH) (ssh.Signer, map[string]struct{}, error) {
+func loadAuth(cfg config.SSH) (ssh.Signer, map[string]bool, error) {
 	hostKey, err := openCredential(cfg.HostKeyFile, 0077)
 	if err != nil {
 		return nil, nil, fmt.Errorf("open SSH host key: %w", err)
@@ -35,7 +35,7 @@ func loadAuth(cfg config.SSH) (ssh.Signer, map[string]struct{}, error) {
 		return nil, nil, fmt.Errorf("read authorized keys: %w", err)
 	}
 	defer f.Close()
-	keys := make(map[string]struct{})
+	keys := make(map[string]bool)
 	scanner := bufio.NewScanner(f)
 	for line := 1; scanner.Scan(); line++ {
 		data := bytes.TrimSpace(scanner.Bytes())
@@ -43,13 +43,14 @@ func loadAuth(cfg config.SSH) (ssh.Signer, map[string]struct{}, error) {
 			continue
 		}
 		pub, _, options, _, err := ssh.ParseAuthorizedKey(data)
-		if err != nil || len(options) != 0 {
-			return nil, nil, fmt.Errorf("authorized keys line %d: expected an unqualified public key", line)
+		desktop := len(options) == 1 && options[0] == "jumpvnc-desktop"
+		if err != nil || (len(options) != 0 && !desktop) {
+			return nil, nil, fmt.Errorf("authorized keys line %d: unsupported public key or option", line)
 		}
 		if _, isCert := pub.(*ssh.Certificate); isCert {
 			return nil, nil, fmt.Errorf("authorized keys line %d: certificates are unsupported", line)
 		}
-		keys[string(pub.Marshal())] = struct{}{}
+		keys[string(pub.Marshal())] = desktop
 	}
 	if err := scanner.Err(); err != nil {
 		return nil, nil, err
@@ -76,8 +77,12 @@ func (s *Server) authConfig(log *slog.Logger) *ssh.ServerConfig {
 	cfg := &ssh.ServerConfig{
 		MaxAuthTries: 3,
 		PublicKeyCallback: func(conn ssh.ConnMetadata, key ssh.PublicKey) (*ssh.Permissions, error) {
-			if _, ok := s.keys[string(key.Marshal())]; ok && conn.User() == s.cfg.SSH.User {
-				return &ssh.Permissions{Extensions: map[string]string{"fingerprint": ssh.FingerprintSHA256(key)}}, nil
+			if desktop, ok := s.keys[string(key.Marshal())]; ok && conn.User() == s.cfg.SSH.User {
+				permissions := &ssh.Permissions{Extensions: map[string]string{"fingerprint": ssh.FingerprintSHA256(key)}}
+				if desktop {
+					permissions.Extensions["jumpvnc-desktop"] = "true"
+				}
+				return permissions, nil
 			}
 			return nil, errors.New("unauthorized public key")
 		},

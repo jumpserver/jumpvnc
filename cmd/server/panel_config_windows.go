@@ -53,10 +53,13 @@ func (t *windowsTray) refreshPanelSettings(keepDraft bool) {
 		setControlText(p.rootHint, hint)
 		setControlText(p.passwordHint, hint)
 		setControlText(p.keysHint, hint)
+		setControlText(p.accessInfo, hint)
+		setControlText(p.accessHint, "")
 	} else {
 		t.setPanelPasswordFile(desktopPasswordFile(t.configPath, cfg))
 		setControlText(p.sshListenInput, cfg.SSH.Listen)
 		setControlText(p.sshUserInput, cfg.SSH.User)
+		setControlText(p.accessInfo, strings.ReplaceAll(accessAccountInfo(cfg), "\n", "\r\n"))
 		t.refreshPanelAuthorization(cfg)
 		p.rootEnabled = true
 		p.savedMode = cfg.SFTP.Mode
@@ -70,6 +73,7 @@ func (t *windowsTray) refreshPanelSettings(keepDraft bool) {
 		}
 		setControlText(p.rootHint, "")
 	}
+	setControlEnabled(p.accessCopy, err == nil && cfg.SSH.AllowVNC && cfg.VNC.Engine == "libvncserver")
 	setControlEnabled(p.rootInput, p.rootEnabled)
 	setControlEnabled(p.rootBrowse, p.rootEnabled)
 	for _, control := range []uintptr{p.sshListenInput, p.sshUserInput, p.sshSave, p.authorizedKeys, p.keysSave, p.keyCopy, p.publicCopy, p.connectionCopy, p.sftpMode} {

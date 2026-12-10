@@ -75,6 +75,10 @@ func TestInstalledManagementWindow(t *testing.T) {
 	expectVisible(idPasswordInput, false)
 	click(idRemoteBack)
 	expectVisible(idRemoteList, false)
+	expectVisible(idAccessCopy, true)
+	expectVisible(idSectionPassword, false)
+	expectVisible(idSectionKeys, false)
+	click(idSectionService)
 	expectVisible(menuStart, true)
 	expectVisible(idServerVersion, true)
 	build, err := buildinfo.ReadFile(command.Path)
@@ -84,17 +88,20 @@ func TestInstalledManagementWindow(t *testing.T) {
 	if got, want := installedControlText(installedControl(hwnd, idServerVersion)), formatServerVersion(build); got != want {
 		t.Fatalf("installed server version = %q, want %q", got, want)
 	}
+	click(idSectionAdvanced)
 	click(idSectionPassword)
 	click(idPasswordShow)
 	if installedControlText(installedControl(hwnd, idPasswordShow)) != "隐藏密码" {
 		t.Fatal("password was not revealed")
 	}
+	click(idSectionAdvanced)
 	click(idSectionSSH)
 	if installedControlText(installedControl(hwnd, idPasswordShow)) != "显示密码" {
 		t.Fatal("leaving the password page did not mask it")
 	}
 	for _, id := range []uintptr{idConnectionCopy, idKeyCopy, idPublicCopy} {
 		if id == idKeyCopy {
+			click(idSectionAdvanced)
 			click(idSectionKeys)
 		}
 		click(id)

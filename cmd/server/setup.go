@@ -36,7 +36,7 @@ func initializeServiceFilesWithBackend(name, fileRoot, backend string) error {
 	if err != nil {
 		return err
 	}
-	if err := createInstallationFile(filepath.Join(dir, "authorized_keys"), public); err != nil {
+	if err := createInstallationFile(filepath.Join(dir, "authorized_keys"), append([]byte("jumpvnc-desktop "), public...)); err != nil {
 		return err
 	}
 	var random [6]byte
@@ -143,8 +143,8 @@ func validatePublicKeys(data []byte) error {
 			continue
 		}
 		key, _, options, _, err := ssh.ParseAuthorizedKey(line)
-		if err != nil || len(options) != 0 {
-			return fmt.Errorf("第 %d 行不是有效的 SSH 公钥（不接受 authorized_keys 选项）", i+1)
+		if err != nil || !validKeyOptions(options) {
+			return fmt.Errorf("第 %d 行不是有效的 SSH 公钥（仅支持 jumpvnc-desktop 选项）", i+1)
 		}
 		if _, cert := key.(*ssh.Certificate); cert {
 			return errors.New("暂不支持 SSH 证书，请使用普通公钥")
@@ -157,10 +157,38 @@ func validatePublicKeys(data []byte) error {
 	return nil
 }
 
+func validKeyOptions(options []string) bool {
+	return len(options) == 0 || (len(options) == 1 && options[0] == "jumpvnc-desktop")
+}
+
+// Only an already-authorized key may be enrolled for managed desktop access.
+func enrollDesktopKey(data []byte, key ssh.PublicKey) ([]byte, bool, error) {
+	if err := validatePublicKeys(data); err != nil {
+		return nil, false, err
+	}
+	lines := bytes.Split(data, []byte("\n"))
+	found, changed := false, false
+	for i, line := range lines {
+		pub, _, options, _, err := ssh.ParseAuthorizedKey(line)
+		if err != nil || !bytes.Equal(pub.Marshal(), key.Marshal()) {
+			continue
+		}
+		found = true
+		if len(options) == 0 {
+			lines[i] = append([]byte("jumpvnc-desktop "), bytes.TrimLeft(line, " \t")...)
+			changed = true
+		}
+	}
+	if !found {
+		return nil, false, errors.New("该连接密钥已不在授权列表中")
+	}
+	return bytes.Join(lines, []byte("\n")), changed, nil
+}
+
 func authorizedContains(data []byte, key ssh.PublicKey) bool {
 	for _, line := range bytes.Split(data, []byte("\n")) {
 		public, _, options, _, err := ssh.ParseAuthorizedKey(line)
-		if err == nil && len(options) == 0 && bytes.Equal(public.Marshal(), key.Marshal()) {
+		if err == nil && validKeyOptions(options) && bytes.Equal(public.Marshal(), key.Marshal()) {
 			return true
 		}
 	}

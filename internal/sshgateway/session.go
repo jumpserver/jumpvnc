@@ -2,8 +2,8 @@ package sshgateway
 
 import (
 	"context"
-	"io"
 	"log/slog"
+	"net"
 	"time"
 
 	"github.com/pkg/sftp"
@@ -37,9 +37,13 @@ func (s *Server) session(ctx context.Context, incoming ssh.NewChannel, log *slog
 				rejectRequest(req, log)
 				continue
 			}
-			if subsystem.Name == "vnc" && s.cfg.SSH.AllowVNC {
+			password := ""
+			if subsystem.Name == "desktop-session@jumpvnc" {
+				password, _ = ctx.Value(desktopPasswordKey{}).(string)
+			}
+			if (subsystem.Name == "vnc" || password != "") && s.cfg.SSH.AllowVNC {
 				timer.Stop()
-				s.vncSubsystem(ctx, channel, requests, req, log.With("subsystem", "vnc"))
+				s.vncSubsystem(ctx, channel, requests, req, password, log.With("subsystem", subsystem.Name))
 				return
 			}
 			if subsystem.Name != "sftp" || s.files == nil {
@@ -88,7 +92,7 @@ func rejectRequest(req *ssh.Request, log *slog.Logger) {
 	log.Info("policy.denied", "request", req.Type)
 }
 
-func (s *Server) vncSubsystem(ctx context.Context, channel ssh.Channel, requests <-chan *ssh.Request, req *ssh.Request, log *slog.Logger) {
+func (s *Server) vncSubsystem(ctx context.Context, channel ssh.Channel, requests <-chan *ssh.Request, req *ssh.Request, sessionPassword string, log *slog.Logger) {
 	if s.Managed != nil {
 		peer, _ := ctx.Value(peerKey{}).(desktopPeer)
 		if peer.Key != s.Managed.Fingerprint || !s.Managed.Valid() {
@@ -114,12 +118,23 @@ func (s *Server) vncSubsystem(ctx context.Context, channel ssh.Channel, requests
 	if req.WantReply && req.Reply(true, nil) != nil {
 		return
 	}
+	if sessionPassword != "" {
+		host, _, err := net.SplitHostPort(s.cfg.VNC.Listen)
+		if err != nil || !net.ParseIP(host).IsLoopback() {
+			return
+		}
+		if err = s.authenticateDesktopSession(ctx, channel, backend.TCPConn, sessionPassword); err != nil {
+			log.Info("vnc.session", "result", "failed", "reason", "desktop_authentication")
+			return
+		}
+		login.proof.ok.Store(true)
+	}
 	login.provider = backend.Login
 	if login.provider == nil {
 		done := make(chan struct{})
 		defer close(done)
 		go denyRequests(requests, done, log)
-		s.relayVNC(ctx, channel, backend.TCPConn, log)
+		s.relayDesktop(ctx, channel, backend.TCPConn, &login.proof, log)
 		return
 	}
 	done := make(chan struct{})
@@ -137,7 +152,7 @@ func (s *Server) vncSubsystem(ctx context.Context, channel ssh.Channel, requests
 			}
 		}
 	}()
-	s.relayDesktop(ctx, channel, backend.TCPConn, io.TeeReader(backend, &login.proof), log)
+	s.relayDesktop(ctx, channel, backend.TCPConn, &login.proof, log)
 	cancel()
 	<-done
 }

@@ -155,9 +155,12 @@ func (p *managementWindow) drawItem(d *panelDrawItem) bool {
 		panelText(d.DC, row.Address, top, panelMuted, 0x24)
 	} else {
 		id := uintptr(d.ID)
-		section := id >= idSectionService && id <= idSectionFiles
+		section := id == idSectionService || id == idSectionFiles || id == idSectionAccess || id == idSectionAdvanced
 		tab := id == menuConnections || id == idRemoteBack
 		selected := id == p.layout.current || (id == idRemoteBack && p.layout.current != menuConnections)
+		if id == idSectionAdvanced && p.layout.current >= idSectionSSH && p.layout.current <= idSectionPassword {
+			selected = true
+		}
 		if section {
 			bg = panelSide
 		}

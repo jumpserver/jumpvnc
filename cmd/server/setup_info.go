@@ -10,7 +10,6 @@ import (
 	"golang.org/x/crypto/ssh"
 
 	"github.com/jumpserver/jumpvnc/internal/config"
-	"github.com/jumpserver/jumpvnc/internal/vnc"
 )
 
 // This is an explicit local credential-display action, never a startup log.
@@ -30,24 +29,6 @@ func installationConnectionInfo(name string) (string, error) {
 		}
 		return filepath.Join(filepath.Dir(name), path)
 	}
-	private, err := os.ReadFile(resolve(cfg.SSH.HostKeyFile))
-	if err != nil {
-		return "", err
-	}
-	defer clear(private)
-	host, err := ssh.ParsePrivateKey(private)
-	if err != nil {
-		return "", err
-	}
-	password := "使用原有桌面密码"
-	if cfg.VNC.Engine == "libvncserver" && cfg.VNC.PasswordFile != "" {
-		secret, err := vnc.ReadDesktopPassword(resolve(cfg.VNC.PasswordFile))
-		if err != nil {
-			return "", err
-		}
-		password = string(secret)
-		clear(secret)
-	}
 	identity := "使用原有客户端私钥"
 	clientPath := filepath.Join(filepath.Dir(name), connectionKeyName)
 	if client, err := os.ReadFile(clientPath); err == nil {
@@ -59,6 +40,10 @@ func installationConnectionInfo(name string) (string, error) {
 			}
 		}
 	}
+	return accessAccountInfo(cfg) + "\n连接私钥文件: " + identity + "\n", nil
+}
+
+func accessAccountInfo(cfg config.Config) string {
 	listen, port, _ := net.SplitHostPort(cfg.SSH.Listen)
 	var addresses []string
 	if listen != "" && listen != "0.0.0.0" && listen != "::" {
@@ -75,5 +60,5 @@ func installationConnectionInfo(name string) (string, error) {
 		hostname, _ := os.Hostname()
 		addresses = []string{hostname}
 	}
-	return fmt.Sprintf("协议: SVNC\n服务器: %s\n端口: %s\n用户名: %s\nVNC 密码: %s\n主机指纹: %s\n连接私钥文件: %s\n配置文件: %s\n", strings.Join(addresses, ", "), port, cfg.SSH.User, password, ssh.FingerprintSHA256(host.PublicKey()), identity, name), nil
+	return fmt.Sprintf("协议: SVNC\n服务器: %s\n端口: %s\n用户名: %s", strings.Join(addresses, ", "), port, cfg.SSH.User)
 }

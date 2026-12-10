@@ -71,17 +71,19 @@ type desktopStream interface {
 }
 
 func (s *Server) relayVNC(ctx context.Context, channel desktopStream, backend *net.TCPConn, log *slog.Logger) {
-	s.relayDesktop(ctx, channel, backend, backend, log)
+	s.relayDesktop(ctx, channel, backend, &rfbAuthProof{}, log)
 }
 
-func (s *Server) relayDesktop(ctx context.Context, channel desktopStream, backend *net.TCPConn, download io.Reader, log *slog.Logger) {
+func (s *Server) relayDesktop(ctx context.Context, channel desktopStream, backend *net.TCPConn, proof *rfbAuthProof, log *slog.Logger) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	var download io.Reader = backend
+	if !proof.ok.Load() {
+		download = io.TeeReader(backend, proof)
+	}
 	if s.Connections != nil {
 		peer, _ := ctx.Value(peerKey{}).(desktopPeer)
-		var proof rfbAuthProof
-		download = io.TeeReader(download, &proof)
-		untrack := s.Connections.track(peer, s.cfg.VNC.ViewOnly, &proof, cancel)
+		untrack := s.Connections.track(peer, s.cfg.VNC.ViewOnly, proof, cancel)
 		defer untrack()
 	}
 	stop := context.AfterFunc(ctx, func() { backend.Close(); channel.Close() })

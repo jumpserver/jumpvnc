@@ -29,7 +29,7 @@ func main() {
 	manageService := flag.Bool("manage-service", false, "show the tray for the installed Windows service")
 	openPanel := flag.Bool("open-panel", false, "open the Windows service management window")
 	initializeService := flag.Bool("initialize-service", false, "initialize missing service credentials and configuration")
-	connectionInfo := flag.Bool("connection-info", false, "print connection settings and VNC password without starting the server")
+	connectionInfo := flag.Bool("connection-info", false, "print JumpServer connection settings without starting the server")
 	flag.Parse()
 	ctx := context.Background()
 	if !*service {

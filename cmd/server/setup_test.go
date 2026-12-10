@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"golang.org/x/crypto/ssh"
@@ -38,7 +39,7 @@ func TestInstallationGeneratesWorkingDistinctCredentialsAndPreservesUpgrades(t *
 	if bytes.Equal(host.PublicKey().Marshal(), client.PublicKey().Marshal()) {
 		t.Fatal("the server and client must have separate identities")
 	}
-	if !bytes.Equal(read("authorized_keys"), ssh.MarshalAuthorizedKey(client.PublicKey())) {
+	if !bytes.Equal(read("authorized_keys"), append([]byte("jumpvnc-desktop "), ssh.MarshalAuthorizedKey(client.PublicKey())...)) {
 		t.Fatal("the generated client is not authorized")
 	}
 	if err := validatePublicKeys(read("authorized_keys")); err != nil {
@@ -50,6 +51,17 @@ func TestInstallationGeneratesWorkingDistinctCredentialsAndPreservesUpgrades(t *
 	cfg, err := config.ReadSettings(name)
 	if err != nil || cfg.SSH.User != "vncuser" || cfg.SFTP.Mode != "read_write" || cfg.SFTP.Root != root || cfg.VNC.Compatibility.Enabled {
 		t.Fatalf("unexpected installation configuration: %+v, %v", cfg, err)
+	}
+	originalKey := ssh.MarshalAuthorizedKey(client.PublicKey())
+	enrolled, changed, err := enrollDesktopKey(originalKey, client.PublicKey())
+	if err != nil || !changed || !bytes.Equal(enrolled, read("authorized_keys")) {
+		t.Fatal("explicitly enabling the installed desktop key failed", err)
+	}
+	if _, changed, err := enrollDesktopKey(enrolled, client.PublicKey()); err != nil || changed {
+		t.Fatal("existing enrollment should not restart the service", err)
+	}
+	if _, _, err := enrollDesktopKey(ssh.MarshalAuthorizedKey(host.PublicKey()), client.PublicKey()); err == nil {
+		t.Fatal("a revoked connection key was enrolled")
 	}
 	// An intentionally revoked key list must never be repopulated on upgrade.
 	if err := os.WriteFile(filepath.Join(dir, "authorized_keys"), []byte("# revoked\n"), 0600); err != nil {
@@ -110,12 +122,12 @@ func TestLinuxInstallationBackendAndCurrentConnectionInformation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, expected := range []string{"SVNC", "127.0.0.1", "15922", "custom-user", "SHA256:", filepath.Join(dir, connectionKeyName)} {
+	for _, expected := range []string{"SVNC", "127.0.0.1", "15922", "custom-user", filepath.Join(dir, connectionKeyName)} {
 		if !bytes.Contains([]byte(info), []byte(expected)) {
 			t.Fatalf("connection information omitted %q", expected)
 		}
 	}
-	if bytes.Contains([]byte(info), []byte("PRIVATE KEY")) {
+	if strings.Contains(info, "VNC 密码") || bytes.Contains([]byte(info), []byte("PRIVATE KEY")) {
 		t.Fatal("connection information leaked a private key")
 	}
 }
