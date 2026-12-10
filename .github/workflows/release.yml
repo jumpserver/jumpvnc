@@ -4,11 +4,11 @@ on:
   workflow_dispatch:
     inputs:
       build_run_id:
-        description: Successful Build JumpVNC run on main
-        required: true
+        description: Successful main build for a draft (leave empty to add macOS installers to a published release)
+        required: false
         type: string
       tag:
-        description: Existing draft release tag (for example v0.1.0)
+        description: Existing release tag (for example v0.1.0)
         required: true
         type: string
 
@@ -22,21 +22,31 @@ concurrency:
 
 jobs:
   publish:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    if: github.ref == 'refs/heads/main'
+    runs-on: macos-15
+    timeout-minutes: 90
     env:
       GH_TOKEN: ${{ github.token }}
       BUILD_RUN_ID: ${{ inputs.build_run_id }}
       RELEASE_TAG: ${{ inputs.tag }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Validate the release tag
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.-]+)?$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/commits/$RELEASE_TAG" --jq .sha > tag-commit
       - name: Validate the successful build and draft release
+        if: inputs.build_run_id != ''
         shell: bash
         run: |
           set -euo pipefail
           python3 - <<'PY'
           import os, re
           assert re.fullmatch(r'[0-9]+', os.environ['BUILD_RUN_ID']), 'Invalid build run ID'
-          assert re.fullmatch(r'v[0-9]+\.[0-9]+\.[0-9]+(?:-[A-Za-z0-9.-]+)?', os.environ['RELEASE_TAG']), 'Invalid release tag'
           PY
           gh run view "$BUILD_RUN_ID" --repo "$GITHUB_REPOSITORY" --json status,conclusion,headSha,headBranch,workflowName,event > build.json
           gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json isDraft,tagName,targetCommitish > release.json
@@ -49,11 +59,14 @@ jobs:
           assert build['event'] in ('push', 'workflow_dispatch'), 'Pull request builds cannot be released'
           assert release['isDraft'] and release['tagName'] == os.environ['RELEASE_TAG'], 'An existing draft release is required'
           assert release['targetCommitish'] == build['headSha'], 'Draft must target the exact verified build commit'
+          assert build['headSha'] == open('tag-commit').read().strip(), 'Tag must match the verified build'
           print('Verified build commit:', build['headSha'])
           PY
       - name: Download the verified build artifacts
+        if: inputs.build_run_id != ''
         run: gh run download "$BUILD_RUN_ID" --repo "$GITHUB_REPOSITORY" --dir artifacts
       - name: Verify checksums, licenses and corresponding source commits
+        if: inputs.build_run_id != ''
         shell: bash
         run: |
           set -euo pipefail
@@ -108,7 +121,43 @@ jobs:
               shutil.copy2(checksum, output / checksum.name)
               print(digest, name)
           PY
+      - name: Fetch the original macOS distribution for a published release
+        if: inputs.build_run_id == ''
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(gh release view "$RELEASE_TAG" --json isDraft --jq .isDraft)" = false
+          gh release download "$RELEASE_TAG" --pattern 'jumpvnc-viewer-macos-universal.zip*' --dir release-files
+      - name: Verify the macOS distribution before signing
+        shell: bash
+        run: |
+          set -euo pipefail
+          (cd release-files && shasum -a 256 -c jumpvnc-viewer-macos-universal.zip.sha256)
+          ditto -x -k release-files/jumpvnc-viewer-macos-universal.zip macos
+          python3 - <<'PYTHON'
+          import pathlib, tarfile
+          with tarfile.open('macos/jumpvnc-viewer-macos-universal/sources/jumpvnc.tar.gz') as source:
+              assert source.pax_headers.get('comment') == pathlib.Path('tag-commit').read_text().strip(), 'Wrong macOS source commit'
+          PYTHON
+      - name: Import the Developer ID certificate
+        uses: apple-actions/import-codesign-certs@288b8ec97b82c66b6f2a6baaf7acc8dfbcbe331c # v7
+        with:
+          p12-file-base64: ${{ secrets.APPLE_CERTIFICATE }}
+          p12-password: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+      - name: Configure Apple notarization
+        env:
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_ID_PASSWORD: ${{ secrets.APPLE_ID_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          xcrun notarytool store-credentials JumpVNC-notary --apple-id "$APPLE_ID" --password "$APPLE_ID_PASSWORD" --team-id "$APPLE_TEAM_ID"
+      - name: Sign, notarize and verify both macOS installers
+        run: bash deployments/macos/package-viewer.sh macos/jumpvnc-viewer-macos-universal release-files --release
+      - name: Add the macOS installers to the published release
+        if: inputs.build_run_id == ''
+        run: gh release upload "$RELEASE_TAG" release-files/*.dmg release-files/*.dmg.sha256
       - name: Upload all assets and publish the draft
+        if: inputs.build_run_id != ''
         shell: bash
         run: |
           set -euo pipefail
