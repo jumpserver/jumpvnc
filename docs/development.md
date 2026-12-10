@@ -46,7 +46,7 @@ Apple Silicon 构建结果为 `client/build/darwin-arm64/JumpVNC.app`。在 `cli
 go tool mygo build -platform darwin/universal -skip-dmg
 ```
 
-macOS 构建会分别生成并挂载 arm64 和 x64 测试 DMG，检查架构、应用签名及「应用程序」快捷方式。正式发版从同一份通用 ZIP 提取两个架构，使用 Developer ID 签名，通过 Apple 公证和 Gatekeeper 校验后上传 DMG。Windows Viewer 和 Server 各发布一个安装程序，macOS Viewer 发布两种架构的 DMG。Windows 和 macOS 的 ZIP 保留在 CI 构建产物中，Linux 按组件和架构发布 tar.gz 归档。每次发布都会生成一份涵盖全部安装包的 `SHA256SUMS`。在 `main` 上运行 `Publish JumpVNC release` 时，填写已有标签。留空 `build_run_id` 可补齐缺少的 DMG 或刷新校验清单；要替换已发布的两个 DMG，填写与标签提交完全一致的成功 `main` 构建 ID，发布流程会从该构建的通用 ZIP 重新签名、公证并更新校验清单。
+macOS 构建会分别生成并挂载 arm64 和 x64 测试 DMG，检查架构、应用签名及「应用程序」快捷方式。正式发版从同一份通用 ZIP 提取两个架构，使用 Developer ID 签名，通过 Apple 公证和 Gatekeeper 校验后上传 DMG。Windows Viewer 和 Server 各发布一个安装程序，macOS Viewer 发布两种架构的 DMG。Windows 和 macOS 的 ZIP 保留在 CI 构建产物中，Linux 按组件和架构发布 tar.gz 归档。每次发布都会生成一份涵盖全部安装包的 `SHA256SUMS`。在 GitHub Actions 中从 `main` 运行 `Publish JumpVNC release`，填写新版本号（例如 `v0.1.5`），留空 `build_run_id`。工作流会更新 Viewer 和 Windows Server 安装程序的版本，自动提交到 `main` 并创建标签，构建、签名和校验全部通过后发布正式版。中断后可用相同标签重试。对于已发布版本，留空 `build_run_id` 可补齐缺少的 DMG 或刷新校验清单；要替换已发布的两个 DMG，填写与标签提交完全一致的成功 `main` 构建 ID，发布流程会从该构建的通用 ZIP 重新签名、公证并更新校验清单。
 
 Windows 和 Linux 构建：
 
@@ -92,7 +92,7 @@ go vet ./...
 CI 在完成后端构建及打包后执行：
 
 ```powershell
-.\deployments\windows\installer\build.ps1 -Version 0.1.4
+.\deployments\windows\installer\build.ps1
 .\deployments\windows\installer\test.ps1 -Installer .\dist\jumpvnc-server-windows-amd64-setup.exe
 ```
 

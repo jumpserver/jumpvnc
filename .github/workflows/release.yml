@@ -8,7 +8,7 @@ on:
         required: false
         type: string
       tag:
-        description: Existing release tag (for example v0.1.0)
+        description: Version to publish, or an existing release tag (for example v0.1.5)
         required: true
         type: string
 
@@ -21,13 +21,44 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  publish:
+  prepare:
     if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    outputs:
+      sha: ${{ steps.prepare.outputs.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        if: inputs.build_run_id == ''
+        with:
+          fetch-depth: 0
+      - name: Prepare the version, tag and draft
+        id: prepare
+        if: inputs.build_run_id == ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: bash deployments/release/prepare.sh "$RELEASE_TAG"
+
+  build:
+    needs: prepare
+    if: needs.prepare.outputs.sha != ''
+    permissions:
+      contents: read
+    uses: ./.github/workflows/build.yml
+    with:
+      build_sha: ${{ needs.prepare.outputs.sha }}
+
+  publish:
+    needs: [prepare, build]
+    if: >-
+      !cancelled() && needs.prepare.result == 'success' &&
+      (needs.build.result == 'success' || needs.build.result == 'skipped')
     runs-on: macos-15
     timeout-minutes: 90
     env:
       GH_TOKEN: ${{ github.token }}
-      BUILD_RUN_ID: ${{ inputs.build_run_id }}
+      PREPARED_SHA: ${{ needs.prepare.outputs.sha }}
+      BUILD_RUN_ID: ${{ needs.prepare.outputs.sha && github.run_id || inputs.build_run_id }}
       RELEASE_TAG: ${{ inputs.tag }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -41,10 +72,15 @@ jobs:
           gh api "repos/$GITHUB_REPOSITORY/commits/$RELEASE_TAG" --jq .sha > tag-commit
       - name: Validate the successful build against the release tag
         id: build
-        if: inputs.build_run_id != ''
+        if: env.BUILD_RUN_ID != ''
         shell: bash
         run: |
           set -euo pipefail
+          if [[ -n "$PREPARED_SHA" ]]; then
+            test "$(cat tag-commit)" = "$PREPARED_SHA"
+            echo "draft=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           python3 - <<'PY'
           import os, re
           assert re.fullmatch(r'[0-9]+', os.environ['BUILD_RUN_ID']), 'Invalid build run ID'
@@ -75,8 +111,8 @@ jobs:
         run: |
           set -euo pipefail
           python3 - <<'PY'
-          import hashlib, io, json, pathlib, re, shutil, tarfile, zipfile
-          commit = json.load(open('build.json'))['headSha']
+          import hashlib, io, pathlib, re, shutil, tarfile, zipfile
+          commit = pathlib.Path('tag-commit').read_text().strip()
           names = ['jumpvnc-viewer-macos-universal.zip', 'jumpvnc-viewer-windows-amd64.zip',
                    'jumpvnc-viewer-windows-amd64-setup.exe',
                    'jumpvnc-viewer-linux-amd64.tar.gz', 'jumpvnc-viewer-linux-arm64.tar.gz',
@@ -126,7 +162,7 @@ jobs:
           PY
       - name: Check the assets of the published release
         id: published
-        if: inputs.build_run_id == ''
+        if: env.BUILD_RUN_ID == ''
         shell: bash
         run: |
           set -euo pipefail
@@ -179,7 +215,7 @@ jobs:
         if: steps.published.outputs.has_installers != 'true'
         run: bash deployments/macos/package-viewer.sh macos/jumpvnc-viewer-macos-universal macos-installers --release
       - name: Add missing macOS installers to the published release
-        if: inputs.build_run_id == '' && steps.published.outputs.has_installers != 'true'
+        if: env.BUILD_RUN_ID == '' && steps.published.outputs.has_installers != 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -202,5 +238,9 @@ jobs:
       - name: Publish the draft
         if: steps.build.outputs.draft == 'true'
         run: |
-          gh release edit "$RELEASE_TAG" --draft=false --latest
+          if [[ "$RELEASE_TAG" == *-* ]]; then
+            gh release edit "$RELEASE_TAG" --draft=false --prerelease --latest=false
+          else
+            gh release edit "$RELEASE_TAG" --draft=false --latest
+          fi
           gh release view "$RELEASE_TAG" --json url --jq .url
