@@ -9,6 +9,15 @@ function Install-JumpVNC([switch]$EnableWindowsLogin) {
 }
 Install-JumpVNC
 $root = Join-Path $env:ProgramFiles 'JumpVNC'
+$payload = @(
+  'bin/jumpvnc-server.exe', 'backends/windows/svnc-desktop.exe', 'backends/windows/jumpvnc-credential-provider.dll',
+  'LICENSE', 'THIRD_PARTY_NOTICES.md', 'sources/jumpvnc.tar.gz', 'sources/go-vendor/modules.txt',
+  'sources/libvncserver.tar.gz', 'sources/jpeg.tar.gz', 'sources/zlib.tar.gz',
+  'licenses/LibVNCServer-COPYING', 'licenses/libjpeg-turbo-LICENSE.md', 'licenses/zlib-LICENSE'
+)
+foreach ($file in $payload) {
+  if (-not (Test-Path -LiteralPath (Join-Path $root $file) -PathType Leaf)) { throw "Missing installed file: $file" }
+}
 $loginID = '{D55005C6-847D-422B-95D8-C57A72D45D2B}'
 $class = "HKLM:\SOFTWARE\Classes\CLSID\$loginID"
 $provider = "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Authentication\Credential Providers\$loginID"

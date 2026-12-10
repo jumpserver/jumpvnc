@@ -181,8 +181,7 @@ jobs:
         run: |
           test "$(gh release view "$RELEASE_TAG" --json isDraft --jq .isDraft)" = true
           gh release upload "$RELEASE_TAG" --clobber \
-            release-files/*.tar.gz release-files/*.exe \
-            release-files/jumpvnc-server-windows-amd64.zip macos-installers/*.dmg
+            release-files/*.tar.gz release-files/*.exe macos-installers/*.dmg
       - name: Publish SHA256SUMS for all release assets
         run: python3 deployments/release/checksums.py "$RELEASE_TAG"
       - name: Publish the draft
