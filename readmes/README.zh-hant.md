@@ -68,7 +68,7 @@ Viewer 介面支援 English 與簡體中文，尚未支援繁體中文；首次�
 
 ### 1. 下載
 
-開啟 [GitHub Releases](https://github.com/jumpserver/jumpvnc/releases/latest)，下載對應平台的安裝套件。每個檔案均提供 SHA-256 校驗檔案。
+開啟 [GitHub Releases](https://github.com/jumpserver/jumpvnc/releases/latest)，下載對應平台的安裝套件。各安裝套件的 SHA-256 校驗值列在同一份 `SHA256SUMS` 中。
 
 | 用途 | 平台 | 下載產物 |
 | --- | --- | --- |

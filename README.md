@@ -68,7 +68,7 @@ The Viewer is available in English and Simplified Chinese; the Windows server ma
 
 ### 1. Download
 
-Download the package for your platform from [Releases](https://github.com/jumpserver/jumpvnc/releases/latest). Every asset has a matching `.sha256` checksum file.
+Download the package for your platform from [Releases](https://github.com/jumpserver/jumpvnc/releases/latest). The release’s `SHA256SUMS` file lists the SHA-256 checksum for each package.
 
 | Component | Platform | Release asset |
 | --- | --- | --- |

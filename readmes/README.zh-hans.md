@@ -68,7 +68,7 @@ Linux 当前仅支持 X11，Wayland 会话会被拒绝。Windows 共享物理控
 
 ### 1. 下载
 
-打开 [GitHub Releases](https://github.com/jumpserver/jumpvnc/releases/latest)，下载对应平台的安装包。每个文件均提供 SHA-256 校验文件。
+打开 [GitHub Releases](https://github.com/jumpserver/jumpvnc/releases/latest)，下载对应平台的安装包。各安装包的 SHA-256 校验值列在同一份 `SHA256SUMS` 中。
 
 | 用途 | 平台 | 下载产物 |
 | --- | --- | --- |
