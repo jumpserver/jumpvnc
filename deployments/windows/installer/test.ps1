@@ -54,8 +54,12 @@ foreach ($file in $files) {
 }
 $env:JUMPVNC_TEST_INSTALLED_PANEL = '1'
 $env:JUMPVNC_PANEL_SCREENSHOT = Join-Path $PWD 'dist\jumpvnc-management.png'
+Start-Service JumpVNC
+$running = Get-CimInstance Win32_Service -Filter "Name='JumpVNC'"
 go test ./cmd/server -run TestInstalledManagementWindow -count=1 -v
 if ($LASTEXITCODE -ne 0) { throw 'Installed management window check failed.' }
+$afterCopy = Get-CimInstance Win32_Service -Filter "Name='JumpVNC'"
+if ($afterCopy.State -ne 'Running' -or $afterCopy.ProcessId -ne $running.ProcessId) { throw 'Copying credentials interrupted the service.' }
 $uninstaller = Get-ChildItem -LiteralPath $root -Filter 'unins*.exe' | Select-Object -First 1
 $process = Start-Process -FilePath $uninstaller.FullName -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait -PassThru
 if ($process.ExitCode -ne 0) { throw 'Uninstaller failed.' }

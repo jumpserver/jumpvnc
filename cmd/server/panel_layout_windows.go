@@ -13,6 +13,8 @@ const (
 	idSectionKeys
 	idSectionPassword
 	idSectionFiles
+	idSectionAccess
+	idSectionAdvanced
 )
 
 type panelLayout struct {
@@ -30,7 +32,7 @@ const settingsSidebar = 1
 func (t *windowsTray) createPanelControls() error {
 	p := &t.panel
 	l := &p.layout
-	*l = panelLayout{pages: make(map[uintptr][]uintptr), side: make(map[uintptr]bool), headings: make(map[uintptr]bool), section: idSectionService}
+	*l = panelLayout{pages: make(map[uintptr][]uintptr), side: make(map[uintptr]bool), headings: make(map[uintptr]bool), section: idSectionAccess}
 	family := windows.StringToUTF16Ptr("Microsoft YaHei UI")
 	font := func(height int32, weight uintptr) uintptr {
 		h, _, _ := gdi32.NewProc("CreateFontW").Call(uintptr(-height), 0, 0, 0, weight, 0, 0, 0, 1, 0, 0, 5, 0, uintptr(unsafe.Pointer(family)))
@@ -94,9 +96,28 @@ func (t *windowsTray) createPanelControls() error {
 
 	page = settingsSidebar
 	label("设置", 0, 20, 80, 176, 24)
-	for i, s := range []string{"服务", "SSH 连接", "授权公钥", "VNC 密码", "文件传输"} {
-		button(s, uintptr(idSectionService+i), 12, uintptr(116+i*42), panelSidebarWidth-24)
-	}
+	button("JumpServer 接入", idSectionAccess, 12, 116, panelSidebarWidth-24)
+	button("服务", idSectionService, 12, 158, panelSidebarWidth-24)
+	button("文件传输", idSectionFiles, 12, 200, panelSidebarWidth-24)
+	button("高级设置", idSectionAdvanced, 12, 242, panelSidebarWidth-24)
+
+	page = idSectionAccess
+	heading("JumpServer 接入", 0, 268, 77, 460)
+	p.accessInfo = label("", 0, 268, 120, 452, 60)
+	label("1. 添加隧道账号，密文类型选「SSH 密钥」", 0, 268, 188, 452, 24)
+	p.accessUser = label("", 0, 268, 221, 298, 44)
+	p.accessCopy = button("复制 SSH 私钥", idAccessCopy, 578, 214, 142)
+	label("2. 在同一资产添加桌面账号，密文类型选「密码」", 0, 268, 273, 452, 24)
+	label("名称和用户名可填 vnc-desktop", 0, 268, 306, 298, 40)
+	p.accessPassword = button("复制 VNC 密码", idAccessPassword, 578, 299, 142)
+	p.accessGrant = label("", 0, 268, 355, 452, 52)
+	p.accessHint = label("", 0, 268, 409, 452, 25)
+
+	page = idSectionAdvanced
+	heading("高级设置", 0, 268, 77, 460)
+	button("SSH 连接", idSectionSSH, 268, 140, 160)
+	button("授权公钥", idSectionKeys, 268, 190, 160)
+	button("VNC 密码", idSectionPassword, 268, 240, 160)
 
 	page = idSectionService
 	heading("服务", 0, 268, 77, 440)
@@ -109,7 +130,7 @@ func (t *windowsTray) createPanelControls() error {
 	p.restart = button("重启服务", menuRestart, 500, 218, 104)
 	p.lastError = button("查看日志", menuError, 268, 267, 104)
 	p.configEdit = button("高级配置", menuConfig, 384, 267, 104)
-	p.admin = button("以管理员身份管理", menuAdmin, 268, 372, 180)
+	p.admin = button("以管理员身份管理", menuAdmin, 540, 372, 180)
 
 	page = idSectionSSH
 	heading("SSH 连接", 0, 268, 77, 460)
@@ -177,7 +198,7 @@ func (t *windowsTray) setPanelPage(next uintptr) {
 		for _, h := range handles {
 			show := page == next || (page == settingsSidebar && next != menuConnections)
 			if h == p.admin {
-				show = show && t.registration != nil && !t.canConfigure()
+				show = (next == idSectionService || next == idSectionAccess) && t.registration != nil && !t.canConfigure()
 			}
 			cmd := uintptr(swHide)
 			if show {

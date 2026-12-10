@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"golang.org/x/crypto/ssh"
@@ -110,12 +111,16 @@ func TestLinuxInstallationBackendAndCurrentConnectionInformation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, expected := range []string{"SVNC", "127.0.0.1", "15922", "custom-user", "SHA256:", filepath.Join(dir, connectionKeyName)} {
+	for _, expected := range []string{"SVNC", "127.0.0.1", "15922", "custom-user", "vnc-desktop", "授权这两个账号", filepath.Join(dir, connectionKeyName), filepath.Join(dir, "vnc-password.txt")} {
 		if !bytes.Contains([]byte(info), []byte(expected)) {
 			t.Fatalf("connection information omitted %q", expected)
 		}
 	}
-	if bytes.Contains([]byte(info), []byte("PRIVATE KEY")) {
-		t.Fatal("connection information leaked a private key")
+	password, err := vnc.ReadDesktopPassword(filepath.Join(dir, "vnc-password.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(info, string(password)) || strings.Contains(info, "PRIVATE KEY") {
+		t.Fatal("connection information included credentials")
 	}
 }

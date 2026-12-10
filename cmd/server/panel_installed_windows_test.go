@@ -15,6 +15,8 @@ import (
 	"unsafe"
 
 	"golang.org/x/sys/windows"
+
+	"github.com/jumpserver/jumpvnc/internal/vnc"
 )
 
 // The installer job runs this on its disposable Windows runner after installing
@@ -75,6 +77,11 @@ func TestInstalledManagementWindow(t *testing.T) {
 	expectVisible(idPasswordInput, false)
 	click(idRemoteBack)
 	expectVisible(idRemoteList, false)
+	expectVisible(idAccessCopy, true)
+	expectVisible(idAccessPassword, true)
+	expectVisible(idSectionPassword, false)
+	expectVisible(idSectionKeys, false)
+	click(idSectionService)
 	expectVisible(menuStart, true)
 	expectVisible(idServerVersion, true)
 	build, err := buildinfo.ReadFile(command.Path)
@@ -84,23 +91,34 @@ func TestInstalledManagementWindow(t *testing.T) {
 	if got, want := installedControlText(installedControl(hwnd, idServerVersion)), formatServerVersion(build); got != want {
 		t.Fatalf("installed server version = %q, want %q", got, want)
 	}
+	click(idSectionAdvanced)
 	click(idSectionPassword)
 	click(idPasswordShow)
 	if installedControlText(installedControl(hwnd, idPasswordShow)) != "隐藏密码" {
 		t.Fatal("password was not revealed")
 	}
+	click(idSectionAdvanced)
 	click(idSectionSSH)
 	if installedControlText(installedControl(hwnd, idPasswordShow)) != "显示密码" {
 		t.Fatal("leaving the password page did not mask it")
 	}
-	for _, id := range []uintptr{idConnectionCopy, idKeyCopy, idPublicCopy} {
+	for _, id := range []uintptr{idConnectionCopy, idKeyCopy, idPublicCopy, idAccessCopy, idAccessPassword} {
 		if id == idKeyCopy {
+			click(idSectionAdvanced)
 			click(idSectionKeys)
+		} else if id == idAccessCopy {
+			click(idSectionAccess)
 		}
 		click(id)
 		copied := readInstalledClipboard(t)
 		switch id {
-		case idKeyCopy:
+		case idAccessPassword:
+			password, err := vnc.ReadDesktopPassword(filepath.Join(root, "vnc-password.txt"))
+			if err != nil || !bytes.Equal([]byte(copied), password) {
+				t.Fatal("copy action did not return the installed VNC password")
+			}
+			clear(password)
+		case idKeyCopy, idAccessCopy:
 			private, err := os.ReadFile(filepath.Join(root, connectionKeyName))
 			if err != nil || !bytes.Equal([]byte(copied), private) {
 				t.Fatal("copy action did not return the generated connection private key")
@@ -116,15 +134,15 @@ func TestInstalledManagementWindow(t *testing.T) {
 			}
 		}
 	}
+	// Capture only the management window; credentials remain masked in this image.
+	if name := os.Getenv("JUMPVNC_PANEL_SCREENSHOT"); name != "" {
+		writeInstalledPanelScreenshot(t, hwnd, name)
+	}
 	click(idSectionFiles)
 	expectVisible(idRootInput, true)
 	click(menuConnections)
 	expectVisible(idRemoteList, true)
 	expectVisible(idRootInput, false)
-	// Capture only the management window; credentials remain masked in this image.
-	if name := os.Getenv("JUMPVNC_PANEL_SCREENSHOT"); name != "" {
-		writeInstalledPanelScreenshot(t, hwnd, name)
-	}
 	if err := setWindowsClipboard(hwnd, ""); err != nil {
 		t.Fatal(err)
 	}

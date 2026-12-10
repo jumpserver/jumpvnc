@@ -10,7 +10,6 @@ import (
 	"golang.org/x/crypto/ssh"
 
 	"github.com/jumpserver/jumpvnc/internal/config"
-	"github.com/jumpserver/jumpvnc/internal/vnc"
 )
 
 // This is an explicit local credential-display action, never a startup log.
@@ -30,24 +29,6 @@ func installationConnectionInfo(name string) (string, error) {
 		}
 		return filepath.Join(filepath.Dir(name), path)
 	}
-	private, err := os.ReadFile(resolve(cfg.SSH.HostKeyFile))
-	if err != nil {
-		return "", err
-	}
-	defer clear(private)
-	host, err := ssh.ParsePrivateKey(private)
-	if err != nil {
-		return "", err
-	}
-	password := "使用原有桌面密码"
-	if cfg.VNC.Engine == "libvncserver" && cfg.VNC.PasswordFile != "" {
-		secret, err := vnc.ReadDesktopPassword(resolve(cfg.VNC.PasswordFile))
-		if err != nil {
-			return "", err
-		}
-		password = string(secret)
-		clear(secret)
-	}
 	identity := "使用原有客户端私钥"
 	clientPath := filepath.Join(filepath.Dir(name), connectionKeyName)
 	if client, err := os.ReadFile(clientPath); err == nil {
@@ -59,6 +40,21 @@ func installationConnectionInfo(name string) (string, error) {
 			}
 		}
 	}
+	password := "使用外部 VNC 服务的密码"
+	if cfg.VNC.Engine == "libvncserver" && cfg.VNC.PasswordFile != "" {
+		password = "VNC 密码文件: " + resolve(cfg.VNC.PasswordFile)
+	}
+	return fmt.Sprintf("%s\n1. SSH 密钥账号 — 用户名: %s\n连接私钥文件: %s\n2. 密码账号 — 名称和用户名可填 vnc-desktop\n%s\n%s\n", accessAccountInfo(cfg), cfg.SSH.User, identity, password, accessGrantInfo(cfg)), nil
+}
+
+func accessGrantInfo(cfg config.Config) string {
+	if cfg.SSH.User != "vncuser" {
+		return "在 JumpServer 授权这两个账号，连接时选择桌面密码账号。"
+	}
+	return "隧道账号保留为非特权账号。在 JumpServer 授权桌面密码账号，连接时选择该账号。"
+}
+
+func accessAccountInfo(cfg config.Config) string {
 	listen, port, _ := net.SplitHostPort(cfg.SSH.Listen)
 	var addresses []string
 	if listen != "" && listen != "0.0.0.0" && listen != "::" {
@@ -75,5 +71,5 @@ func installationConnectionInfo(name string) (string, error) {
 		hostname, _ := os.Hostname()
 		addresses = []string{hostname}
 	}
-	return fmt.Sprintf("协议: SVNC\n服务器: %s\n端口: %s\n用户名: %s\nVNC 密码: %s\n主机指纹: %s\n连接私钥文件: %s\n配置文件: %s\n", strings.Join(addresses, ", "), port, cfg.SSH.User, password, ssh.FingerprintSHA256(host.PublicKey()), identity, name), nil
+	return fmt.Sprintf("资产协议: SVNC    端口: %s\n服务器: %s", port, strings.Join(addresses, ", "))
 }

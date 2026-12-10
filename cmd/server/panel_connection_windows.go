@@ -109,7 +109,7 @@ func (t *windowsTray) copyPanelSettings(command uintptr) {
 	var text string
 	if err == nil {
 		switch command {
-		case idKeyCopy:
+		case idKeyCopy, idAccessCopy:
 			var private []byte
 			private, err = os.ReadFile(filepath.Join(filepath.Dir(t.configPath), connectionKeyName))
 			if err == nil {
@@ -127,6 +127,13 @@ func (t *windowsTray) copyPanelSettings(command uintptr) {
 			}
 		case idPublicCopy:
 			text = controlText(t.panel.authorizedKeys)
+		case idAccessPassword:
+			var password []byte
+			password, err = vnc.ReadDesktopPassword(desktopPasswordFile(t.configPath, cfg))
+			if err == nil {
+				text = string(password)
+				clear(password)
+			}
 		case idConnectionCopy:
 			var password []byte
 			password, err = vnc.ReadDesktopPassword(desktopPasswordFile(t.configPath, cfg))
@@ -158,6 +165,9 @@ func (t *windowsTray) copyPanelSettings(command uintptr) {
 		return
 	}
 	hint := t.panel.keysHint
+	if command == idAccessCopy || command == idAccessPassword {
+		hint = t.panel.accessHint
+	}
 	if command == idConnectionCopy {
 		hint = t.panel.sshHint
 	}
