@@ -11,7 +11,7 @@ import (
 
 const (
 	emSetPasswordChar = 0x00cc
-	passwordHint      = "新密码须为 1–8 个可打印 ASCII 字符，保存后自动应用。"
+	passwordHint      = "新密码须为 1–8 个可打印 ASCII 字符。保存后请同步更新 JumpServer 桌面账号的密码。"
 )
 
 func desktopPasswordFile(name string, cfg config.Config) string {

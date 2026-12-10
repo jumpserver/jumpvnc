@@ -40,7 +40,18 @@ func installationConnectionInfo(name string) (string, error) {
 			}
 		}
 	}
-	return accessAccountInfo(cfg) + "\n连接私钥文件: " + identity + "\n", nil
+	password := "使用外部 VNC 服务的密码"
+	if cfg.VNC.Engine == "libvncserver" && cfg.VNC.PasswordFile != "" {
+		password = "VNC 密码文件: " + resolve(cfg.VNC.PasswordFile)
+	}
+	return fmt.Sprintf("%s\n1. SSH 密钥账号 — 用户名: %s\n连接私钥文件: %s\n2. 密码账号 — 名称和用户名可填 vnc-desktop\n%s\n%s\n", accessAccountInfo(cfg), cfg.SSH.User, identity, password, accessGrantInfo(cfg)), nil
+}
+
+func accessGrantInfo(cfg config.Config) string {
+	if cfg.SSH.User != "vncuser" {
+		return "在 JumpServer 授权这两个账号，连接时选择桌面密码账号。"
+	}
+	return "隧道账号保留为非特权账号。在 JumpServer 授权桌面密码账号，连接时选择该账号。"
 }
 
 func accessAccountInfo(cfg config.Config) string {
@@ -60,5 +71,5 @@ func accessAccountInfo(cfg config.Config) string {
 		hostname, _ := os.Hostname()
 		addresses = []string{hostname}
 	}
-	return fmt.Sprintf("协议: SVNC\n服务器: %s\n端口: %s\n用户名: %s", strings.Join(addresses, ", "), port, cfg.SSH.User)
+	return fmt.Sprintf("资产协议: SVNC    端口: %s\n服务器: %s", port, strings.Join(addresses, ", "))
 }

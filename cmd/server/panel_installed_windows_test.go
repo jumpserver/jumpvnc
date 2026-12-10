@@ -15,6 +15,8 @@ import (
 	"unsafe"
 
 	"golang.org/x/sys/windows"
+
+	"github.com/jumpserver/jumpvnc/internal/vnc"
 )
 
 // The installer job runs this on its disposable Windows runner after installing
@@ -76,6 +78,7 @@ func TestInstalledManagementWindow(t *testing.T) {
 	click(idRemoteBack)
 	expectVisible(idRemoteList, false)
 	expectVisible(idAccessCopy, true)
+	expectVisible(idAccessPassword, true)
 	expectVisible(idSectionPassword, false)
 	expectVisible(idSectionKeys, false)
 	click(idSectionService)
@@ -99,7 +102,7 @@ func TestInstalledManagementWindow(t *testing.T) {
 	if installedControlText(installedControl(hwnd, idPasswordShow)) != "显示密码" {
 		t.Fatal("leaving the password page did not mask it")
 	}
-	for _, id := range []uintptr{idConnectionCopy, idKeyCopy, idPublicCopy, idAccessCopy} {
+	for _, id := range []uintptr{idConnectionCopy, idKeyCopy, idPublicCopy, idAccessCopy, idAccessPassword} {
 		if id == idKeyCopy {
 			click(idSectionAdvanced)
 			click(idSectionKeys)
@@ -109,6 +112,12 @@ func TestInstalledManagementWindow(t *testing.T) {
 		click(id)
 		copied := readInstalledClipboard(t)
 		switch id {
+		case idAccessPassword:
+			password, err := vnc.ReadDesktopPassword(filepath.Join(root, "vnc-password.txt"))
+			if err != nil || !bytes.Equal([]byte(copied), password) {
+				t.Fatal("copy action did not return the installed VNC password")
+			}
+			clear(password)
 		case idKeyCopy, idAccessCopy:
 			private, err := os.ReadFile(filepath.Join(root, connectionKeyName))
 			if err != nil || !bytes.Equal([]byte(copied), private) {

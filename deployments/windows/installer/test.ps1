@@ -54,22 +54,12 @@ foreach ($file in $files) {
 }
 $env:JUMPVNC_TEST_INSTALLED_PANEL = '1'
 $env:JUMPVNC_PANEL_SCREENSHOT = Join-Path $PWD 'dist\jumpvnc-management.png'
-# Exercise the copy button with a key that is authorized for SSH only.
-$authorized = Join-Path $root 'authorized_keys'
-$original = [IO.File]::ReadAllBytes($authorized)
-try {
-  $publicKey = Join-Path $root 'client_ed25519_key.pub'
-  [IO.File]::WriteAllBytes($authorized, [IO.File]::ReadAllBytes($publicKey))
-  Start-Service JumpVNC
-  $running = Get-CimInstance Win32_Service -Filter "Name='JumpVNC'"
-  go test ./cmd/server -run TestInstalledManagementWindow -count=1 -v
-  if ($LASTEXITCODE -ne 0) { throw 'Installed management window check failed.' }
-  if ((Get-FileHash $authorized).Hash -ne (Get-FileHash $publicKey).Hash) { throw 'Copying the key modified desktop authorization.' }
-  $afterCopy = Get-CimInstance Win32_Service -Filter "Name='JumpVNC'"
-  if ($afterCopy.State -ne 'Running' -or $afterCopy.ProcessId -ne $running.ProcessId) { throw 'Copying the key interrupted the service.' }
-} finally {
-  [IO.File]::WriteAllBytes($authorized, $original)
-}
+Start-Service JumpVNC
+$running = Get-CimInstance Win32_Service -Filter "Name='JumpVNC'"
+go test ./cmd/server -run TestInstalledManagementWindow -count=1 -v
+if ($LASTEXITCODE -ne 0) { throw 'Installed management window check failed.' }
+$afterCopy = Get-CimInstance Win32_Service -Filter "Name='JumpVNC'"
+if ($afterCopy.State -ne 'Running' -or $afterCopy.ProcessId -ne $running.ProcessId) { throw 'Copying credentials interrupted the service.' }
 $uninstaller = Get-ChildItem -LiteralPath $root -Filter 'unins*.exe' | Select-Object -First 1
 $process = Start-Process -FilePath $uninstaller.FullName -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait -PassThru
 if ($process.ExitCode -ne 0) { throw 'Uninstaller failed.' }

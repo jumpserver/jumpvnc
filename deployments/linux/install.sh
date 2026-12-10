@@ -8,7 +8,7 @@ usage() {
 JumpVNC Server Linux installer
 Usage: bash install.sh [--no-start | --info]
   --no-start  Install now; start automatically at the next X11 desktop login.
-  --info      Show this user's JumpServer connection information.
+  --info      Show this user's current connection information and VNC password.
   --help      Show this help.
 Run as the desktop user. The installer requests sudo for system files and dependencies.
 HELP

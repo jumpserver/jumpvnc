@@ -2,8 +2,6 @@ package sshgateway
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -25,7 +23,7 @@ type Server struct {
 	cfg            config.Config
 	log            *slog.Logger
 	signer         ssh.Signer
-	keys           map[string]bool
+	keys           map[string]struct{}
 	files          *sftpfs.Filesystem
 	dialVNCBackend func(context.Context) (vnc.Desktop, error)
 	desktops       desktopAccess
@@ -141,14 +139,6 @@ func (s *Server) serveConn(ctx context.Context, raw net.Conn, log *slog.Logger) 
 	transport.enable()
 	ctx = context.WithValue(ctx, peerKey{}, desktopPeer{conn.User(), raw.RemoteAddr().String(), conn.Permissions.Extensions["fingerprint"]})
 	log = log.With("user", conn.User())
-	// This password is valid only on this authenticated transport's desktop subsystem.
-	sessionPassword := ""
-	if conn.Permissions.Extensions["jumpvnc-desktop"] == "true" && s.cfg.SSH.AllowVNC && s.cfg.VNC.Engine == "libvncserver" && (s.Managed == nil || (conn.Permissions.Extensions["fingerprint"] == s.Managed.Fingerprint && s.Managed.Valid())) {
-		var random [6]byte
-		rand.Read(random[:])
-		sessionPassword = base64.RawURLEncoding.EncodeToString(random[:])
-		ctx = context.WithValue(ctx, desktopPasswordKey{}, sessionPassword)
-	}
 
 	var handlers sync.WaitGroup
 	defer func() {
@@ -160,10 +150,6 @@ func (s *Server) serveConn(ctx context.Context, raw net.Conn, log *slog.Logger) 
 		for req := range requests {
 			allowed := req.Type == "keepalive@openssh.com" && len(req.Payload) == 0
 			var payload []byte
-			if req.Type == "desktop-session@jumpvnc" && req.WantReply && len(req.Payload) == 0 && sessionPassword != "" {
-				allowed = true
-				payload = []byte(sessionPassword)
-			}
 			if req.Type == "windows-managed-account@jumpvnc" && len(req.Payload) == 0 && s.Managed != nil {
 				allowed = true
 				payload = []byte(ManagedAccount)

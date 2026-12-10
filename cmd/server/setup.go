@@ -36,7 +36,7 @@ func initializeServiceFilesWithBackend(name, fileRoot, backend string) error {
 	if err != nil {
 		return err
 	}
-	if err := createInstallationFile(filepath.Join(dir, "authorized_keys"), append([]byte("jumpvnc-desktop "), public...)); err != nil {
+	if err := createInstallationFile(filepath.Join(dir, "authorized_keys"), public); err != nil {
 		return err
 	}
 	var random [6]byte
@@ -143,8 +143,8 @@ func validatePublicKeys(data []byte) error {
 			continue
 		}
 		key, _, options, _, err := ssh.ParseAuthorizedKey(line)
-		if err != nil || !validKeyOptions(options) {
-			return fmt.Errorf("第 %d 行不是有效的 SSH 公钥（仅支持 jumpvnc-desktop 选项）", i+1)
+		if err != nil || len(options) != 0 {
+			return fmt.Errorf("第 %d 行不是有效的 SSH 公钥（不接受 authorized_keys 选项）", i+1)
 		}
 		if _, cert := key.(*ssh.Certificate); cert {
 			return errors.New("暂不支持 SSH 证书，请使用普通公钥")
@@ -157,14 +157,10 @@ func validatePublicKeys(data []byte) error {
 	return nil
 }
 
-func validKeyOptions(options []string) bool {
-	return len(options) == 0 || (len(options) == 1 && options[0] == "jumpvnc-desktop")
-}
-
 func authorizedContains(data []byte, key ssh.PublicKey) bool {
 	for _, line := range bytes.Split(data, []byte("\n")) {
 		public, _, options, _, err := ssh.ParseAuthorizedKey(line)
-		if err == nil && validKeyOptions(options) && bytes.Equal(public.Marshal(), key.Marshal()) {
+		if err == nil && len(options) == 0 && bytes.Equal(public.Marshal(), key.Marshal()) {
 			return true
 		}
 	}

@@ -90,11 +90,7 @@ func rfbLoginFixture(t *testing.T, mode string) string {
 						return
 					}
 					result := uint32(1)
-					expected := bytes.Repeat([]byte{5}, 16)
-					if mode == "managed-session" {
-						expected = desktopChallengeReply("localpwd", bytes.Repeat([]byte{3}, 16))
-					}
-					if bytes.Equal(response[:], expected) {
+					if bytes.Equal(response[:], bytes.Repeat([]byte{5}, 16)) {
 						result = 0
 					}
 					binary.Write(conn, binary.BigEndian, result)

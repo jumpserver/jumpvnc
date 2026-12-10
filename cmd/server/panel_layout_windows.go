@@ -103,10 +103,15 @@ func (t *windowsTray) createPanelControls() error {
 
 	page = idSectionAccess
 	heading("JumpServer 接入", 0, 268, 77, 460)
-	p.accessInfo = label("", 0, 268, 135, 452, 108)
-	label("在 JumpServer 资产上添加 SSH 密钥账号，并将该账号授权给用户。", 0, 268, 254, 452, 55)
-	p.accessCopy = button("复制接入私钥", idAccessCopy, 268, 335, 145)
-	p.accessHint = label("", 0, 268, 382, 452, 44)
+	p.accessInfo = label("", 0, 268, 120, 452, 60)
+	label("1. 添加隧道账号，密文类型选「SSH 密钥」", 0, 268, 188, 452, 24)
+	p.accessUser = label("", 0, 268, 221, 298, 44)
+	p.accessCopy = button("复制 SSH 私钥", idAccessCopy, 578, 214, 142)
+	label("2. 在同一资产添加桌面账号，密文类型选「密码」", 0, 268, 273, 452, 24)
+	label("名称和用户名可填 vnc-desktop", 0, 268, 306, 298, 40)
+	p.accessPassword = button("复制 VNC 密码", idAccessPassword, 578, 299, 142)
+	p.accessGrant = label("", 0, 268, 355, 452, 52)
+	p.accessHint = label("", 0, 268, 409, 452, 25)
 
 	page = idSectionAdvanced
 	heading("高级设置", 0, 268, 77, 460)

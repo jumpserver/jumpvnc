@@ -39,7 +39,7 @@ func TestInstallationGeneratesWorkingDistinctCredentialsAndPreservesUpgrades(t *
 	if bytes.Equal(host.PublicKey().Marshal(), client.PublicKey().Marshal()) {
 		t.Fatal("the server and client must have separate identities")
 	}
-	if !bytes.Equal(read("authorized_keys"), append([]byte("jumpvnc-desktop "), ssh.MarshalAuthorizedKey(client.PublicKey())...)) {
+	if !bytes.Equal(read("authorized_keys"), ssh.MarshalAuthorizedKey(client.PublicKey())) {
 		t.Fatal("the generated client is not authorized")
 	}
 	if err := validatePublicKeys(read("authorized_keys")); err != nil {
@@ -111,12 +111,16 @@ func TestLinuxInstallationBackendAndCurrentConnectionInformation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, expected := range []string{"SVNC", "127.0.0.1", "15922", "custom-user", filepath.Join(dir, connectionKeyName)} {
+	for _, expected := range []string{"SVNC", "127.0.0.1", "15922", "custom-user", "vnc-desktop", "授权这两个账号", filepath.Join(dir, connectionKeyName), filepath.Join(dir, "vnc-password.txt")} {
 		if !bytes.Contains([]byte(info), []byte(expected)) {
 			t.Fatalf("connection information omitted %q", expected)
 		}
 	}
-	if strings.Contains(info, "VNC 密码") || bytes.Contains([]byte(info), []byte("PRIVATE KEY")) {
-		t.Fatal("connection information leaked a private key")
+	password, err := vnc.ReadDesktopPassword(filepath.Join(dir, "vnc-password.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(info, string(password)) || strings.Contains(info, "PRIVATE KEY") {
+		t.Fatal("connection information included credentials")
 	}
 }
