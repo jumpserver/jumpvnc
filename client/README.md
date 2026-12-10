@@ -14,6 +14,8 @@ JumpVNC 桌面客户端支持 macOS、Windows 和 Linux，可通过 [SVNC 接入
 | Windows amd64 | 运行 `jumpvnc-viewer-windows-amd64-setup.exe`，按当前用户安装并注册 `.svnc` 文件关联。需要 [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)。 |
 | Linux amd64 / arm64 | 解压 `jumpvnc-viewer-linux-<架构>.tar.gz`，以普通用户运行其中的 `sh install.sh`，安装到 `~/.local` 并注册应用菜单和 `.svnc` 文件关联；也可使用包内的 `.deb` 或 `.rpm`。 |
 
+macOS 在 Finder 中将 JumpVNC 拖到 Applications 即可安装。许可证、第三方声明和对应源码位于应用包的 `Contents/Resources/Documentation/`。
+
 Windows 安装程序的对应源码和依赖可在同版本 Linux Viewer 归档的 `sources/` 目录中获取。
 
 Linux 使用系统 GTK 3 和 WebKitGTK。在 Debian / Ubuntu 上可用 `sudo apt-get install libgtk-3-0 libwebkit2gtk-4.1-0`（使用 t64 的发行版将 GTK 包名替换为 `libgtk-3-0t64`）；Fedora 使用 `sudo dnf install gtk3 webkit2gtk4.1`。`.deb` / `.rpm` 包声明这些运行依赖，由包管理器安装。用户安装方式可用 `sh install.sh --uninstall` 卸载。
