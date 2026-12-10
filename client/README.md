@@ -10,7 +10,7 @@ JumpVNC 桌面客户端支持 macOS、Windows 和 Linux，可通过 [SVNC 接入
 
 | 平台 | 安装方式 |
 | --- | --- |
-| macOS Apple Silicon / Intel | 解压 `jumpvnc-viewer-macos-universal.zip`，打开 `JumpVNC.app`。 |
+| macOS Apple Silicon / Intel | Apple Silicon 下载 `jumpvnc-viewer-macos-arm64.dmg`，Intel 下载 `jumpvnc-viewer-macos-x64.dmg`。打开 DMG，将 JumpVNC 拖入「应用程序」后启动。也可下载通用 ZIP。 |
 | Windows amd64 | 运行 `jumpvnc-viewer-windows-amd64-setup.exe`，按当前用户安装并注册 `.svnc` 文件关联；或解压同平台 `.zip` 便携包，打开 `jumpvnc.exe`。需要 [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)。 |
 | Linux amd64 / arm64 | 解压 `jumpvnc-viewer-linux-<架构>.tar.gz`，以普通用户运行其中的 `sh install.sh`，安装到 `~/.local` 并注册应用菜单和 `.svnc` 文件关联；也可使用包内的 `.deb` 或 `.rpm`。 |
 
