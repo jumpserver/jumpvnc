@@ -101,32 +101,6 @@ func (t *windowsTray) canApplyPanelSettings() bool {
 	return t.canConfigure() && (t.service.canStart() || t.service.canStop())
 }
 
-func (t *windowsTray) enableDesktopKey(path string, authorized []byte, key ssh.PublicKey) (bool, error) {
-	_, changed, err := enrollDesktopKey(authorized, key)
-	if err != nil || !changed {
-		return err == nil, err
-	}
-	if !t.canApplyPanelSettings() {
-		return false, errors.New("请等待服务就绪后再启用接入")
-	}
-	answer, err := windows.MessageBox(windows.HWND(t.panel.window),
-		windows.StringToUTF16Ptr("允许持有这把私钥的用户连接桌面？服务将重启，现有连接会断开。"),
-		windows.StringToUTF16Ptr("启用 JumpServer 桌面接入"), windows.MB_YESNO|windows.MB_ICONQUESTION|windows.MB_DEFBUTTON2)
-	const idYes = 6 // Win32 IDYES
-	if err != nil || answer != idYes {
-		return false, err
-	}
-	err = updateProtectedFile(path, func(current []byte) ([]byte, error) {
-		updated, _, err := enrollDesktopKey(current, key)
-		return updated, err
-	})
-	if err != nil {
-		return false, err
-	}
-	t.applyPanelSettings()
-	return true, nil
-}
-
 func (t *windowsTray) copyPanelSettings(command uintptr) {
 	if !t.canConfigure() {
 		return
@@ -147,13 +121,6 @@ func (t *windowsTray) copyPanelSettings(command uintptr) {
 					authorized, err = os.ReadFile(settingPath(t.configPath, cfg.SSH.AuthorizedKeysFile))
 					if err == nil && !authorizedContains(authorized, signer.PublicKey()) {
 						err = errors.New("自动生成的连接密钥已不在授权列表中，请使用你配置的客户端私钥")
-					}
-					if err == nil && command == idAccessCopy {
-						proceed, enableErr := t.enableDesktopKey(settingPath(t.configPath, cfg.SSH.AuthorizedKeysFile), authorized, signer.PublicKey())
-						if enableErr == nil && !proceed {
-							return
-						}
-						err = enableErr
 					}
 				}
 				text = string(private)

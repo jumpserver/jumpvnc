@@ -161,30 +161,6 @@ func validKeyOptions(options []string) bool {
 	return len(options) == 0 || (len(options) == 1 && options[0] == "jumpvnc-desktop")
 }
 
-// Only an already-authorized key may be enrolled for managed desktop access.
-func enrollDesktopKey(data []byte, key ssh.PublicKey) ([]byte, bool, error) {
-	if err := validatePublicKeys(data); err != nil {
-		return nil, false, err
-	}
-	lines := bytes.Split(data, []byte("\n"))
-	found, changed := false, false
-	for i, line := range lines {
-		pub, _, options, _, err := ssh.ParseAuthorizedKey(line)
-		if err != nil || !bytes.Equal(pub.Marshal(), key.Marshal()) {
-			continue
-		}
-		found = true
-		if len(options) == 0 {
-			lines[i] = append([]byte("jumpvnc-desktop "), bytes.TrimLeft(line, " \t")...)
-			changed = true
-		}
-	}
-	if !found {
-		return nil, false, errors.New("该连接密钥已不在授权列表中")
-	}
-	return bytes.Join(lines, []byte("\n")), changed, nil
-}
-
 func authorizedContains(data []byte, key ssh.PublicKey) bool {
 	for _, line := range bytes.Split(data, []byte("\n")) {
 		public, _, options, _, err := ssh.ParseAuthorizedKey(line)

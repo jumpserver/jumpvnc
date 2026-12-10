@@ -87,7 +87,7 @@ The server only needs TCP `5922` reachable from the Viewer by default. The inter
 
 1. Run `jumpvnc-server-windows-amd64-setup.exe` and approve the elevation prompt. The installer prepares the Visual C++ runtime, initializes the configuration, registers the `JumpVNC` system service, and adds the firewall rule.
 2. Open **JumpVNC Server** from the Start menu. Host keys, the connection key, and the VNC password are generated automatically. The default SSH user is `vncuser`, the SSH port is `5922`, and the file root is `JumpVNC Files` under Public Documents.
-3. For JumpServer, open **设置 → JumpServer 接入**, copy the connection private key, and create one SSH key account on the SVNC asset with the displayed username. Grant the account to the users who need the desktop. This flow requires JumpServer components with single-account support. When upgrading an existing server, the administrator confirms before enabling desktop access for an existing key.
+3. For JumpServer, open **设置 → JumpServer 接入**, copy the connection private key, and create one SSH key account on the SVNC asset with the displayed username. Grant the account to the users who need the desktop. This flow requires JumpServer components with single-account support.
 4. For a standalone Viewer, in **设置 → 高级设置 → SSH 连接**, click **复制连接信息** (Copy connection info) to get the address, port, user name, password, and host fingerprint. In **授权公钥**, click **复制连接私钥** (Copy connection key) to get the SSH private key used by the Viewer.
 
 Double-click the tray icon to reopen the management window. You can change the SSH user name, listen address, authorized public keys, VNC password, file root, and read/write mode; changes apply when saved. You can also replace the authorized key with your own client key.

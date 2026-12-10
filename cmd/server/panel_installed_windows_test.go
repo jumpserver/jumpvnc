@@ -99,15 +99,17 @@ func TestInstalledManagementWindow(t *testing.T) {
 	if installedControlText(installedControl(hwnd, idPasswordShow)) != "显示密码" {
 		t.Fatal("leaving the password page did not mask it")
 	}
-	for _, id := range []uintptr{idConnectionCopy, idKeyCopy, idPublicCopy} {
+	for _, id := range []uintptr{idConnectionCopy, idKeyCopy, idPublicCopy, idAccessCopy} {
 		if id == idKeyCopy {
 			click(idSectionAdvanced)
 			click(idSectionKeys)
+		} else if id == idAccessCopy {
+			click(idSectionAccess)
 		}
 		click(id)
 		copied := readInstalledClipboard(t)
 		switch id {
-		case idKeyCopy:
+		case idKeyCopy, idAccessCopy:
 			private, err := os.ReadFile(filepath.Join(root, connectionKeyName))
 			if err != nil || !bytes.Equal([]byte(copied), private) {
 				t.Fatal("copy action did not return the generated connection private key")
@@ -123,15 +125,15 @@ func TestInstalledManagementWindow(t *testing.T) {
 			}
 		}
 	}
+	// Capture only the management window; credentials remain masked in this image.
+	if name := os.Getenv("JUMPVNC_PANEL_SCREENSHOT"); name != "" {
+		writeInstalledPanelScreenshot(t, hwnd, name)
+	}
 	click(idSectionFiles)
 	expectVisible(idRootInput, true)
 	click(menuConnections)
 	expectVisible(idRemoteList, true)
 	expectVisible(idRootInput, false)
-	// Capture only the management window; credentials remain masked in this image.
-	if name := os.Getenv("JUMPVNC_PANEL_SCREENSHOT"); name != "" {
-		writeInstalledPanelScreenshot(t, hwnd, name)
-	}
 	if err := setWindowsClipboard(hwnd, ""); err != nil {
 		t.Fatal(err)
 	}
