@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       build_run_id:
-        description: Successful main build for a draft (leave empty to refresh a published release)
+        description: Verified main build for this tag (publish a draft or replace published DMGs)
         required: false
         type: string
       tag:
@@ -39,7 +39,8 @@ jobs:
           set -euo pipefail
           [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.-]+)?$ ]]
           gh api "repos/$GITHUB_REPOSITORY/commits/$RELEASE_TAG" --jq .sha > tag-commit
-      - name: Validate the successful build and draft release
+      - name: Validate the successful build against the release tag
+        id: build
         if: inputs.build_run_id != ''
         shell: bash
         run: |
@@ -57,16 +58,19 @@ jobs:
           assert build['status'] == 'completed' and build['conclusion'] == 'success', 'Build must pass before publishing'
           assert build['workflowName'] == 'Build JumpVNC' and build['headBranch'] == 'main', 'Only the main build can be released'
           assert build['event'] in ('push', 'workflow_dispatch'), 'Pull request builds cannot be released'
-          assert release['isDraft'] and release['tagName'] == os.environ['RELEASE_TAG'], 'An existing draft release is required'
-          assert release['targetCommitish'] == build['headSha'], 'Draft must target the exact verified build commit'
+          assert release['tagName'] == os.environ['RELEASE_TAG'], 'Wrong release tag'
+          if release['isDraft']:
+              assert release['targetCommitish'] == build['headSha'], 'Draft must target the exact verified build commit'
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as outputs:
+              print('draft=' + str(release['isDraft']).lower(), file=outputs)
           assert build['headSha'] == open('tag-commit').read().strip(), 'Tag must match the verified build'
           print('Verified build commit:', build['headSha'])
           PY
       - name: Download the verified build artifacts
-        if: inputs.build_run_id != ''
+        if: steps.build.outputs.draft == 'true'
         run: gh run download "$BUILD_RUN_ID" --repo "$GITHUB_REPOSITORY" --dir artifacts
       - name: Verify checksums, licenses and corresponding source commits
-        if: inputs.build_run_id != ''
+        if: steps.build.outputs.draft == 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -138,6 +142,14 @@ jobs:
           [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
           gh release download "$RELEASE_TAG" --pattern "$archive" --dir release-files
           (cd release-files && printf '%s  %s\n' "${digest#sha256:}" "$archive" | shasum -a 256 -c -)
+      - name: Download the tagged macOS build to replace published installers
+        if: steps.build.outputs.draft == 'false'
+        run: |
+          gh run download "$BUILD_RUN_ID" --repo "$GITHUB_REPOSITORY" \
+            --name jumpvnc-viewer-macos-universal --dir release-files
+          cd release-files
+          shasum -a 256 -c jumpvnc-viewer-macos-universal.zip.sha256
+
       - name: Verify the macOS distribution before signing
         if: steps.published.outputs.has_installers != 'true'
         shell: bash
@@ -176,8 +188,11 @@ jobs:
               gh release upload "$RELEASE_TAG" "$image"
             fi
           done
+      - name: Replace both verified macOS installers on the published release
+        if: steps.build.outputs.draft == 'false'
+        run: gh release upload "$RELEASE_TAG" --clobber macos-installers/*.dmg
       - name: Upload verified packages to the draft
-        if: inputs.build_run_id != ''
+        if: steps.build.outputs.draft == 'true'
         run: |
           test "$(gh release view "$RELEASE_TAG" --json isDraft --jq .isDraft)" = true
           gh release upload "$RELEASE_TAG" --clobber \
@@ -185,7 +200,7 @@ jobs:
       - name: Publish SHA256SUMS for all release assets
         run: python3 deployments/release/checksums.py "$RELEASE_TAG"
       - name: Publish the draft
-        if: inputs.build_run_id != ''
+        if: steps.build.outputs.draft == 'true'
         run: |
           gh release edit "$RELEASE_TAG" --draft=false --latest
           gh release view "$RELEASE_TAG" --json url --jq .url
