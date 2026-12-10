@@ -46,7 +46,7 @@ Apple Silicon 构建结果为 `client/build/darwin-arm64/JumpVNC.app`。在 `cli
 go tool mygo build -platform darwin/universal -skip-dmg
 ```
 
-macOS 构建会分别生成并挂载 arm64 和 x64 测试 DMG，检查架构、应用签名及「应用程序」快捷方式。正式发版从同一份通用 ZIP 提取两个架构，使用 Developer ID 签名，通过 Apple 公证和 Gatekeeper 校验后上传 DMG。每次发布都会生成一份涵盖全部安装包的 `SHA256SUMS`。为已发布版本补充 DMG 或更新校验清单时，在 `main` 上运行 `Publish JumpVNC release`，填写已有标签并留空 `build_run_id`。
+macOS 构建会分别生成并挂载 arm64 和 x64 测试 DMG，检查架构、应用签名及「应用程序」快捷方式。正式发版从同一份通用 ZIP 提取两个架构，使用 Developer ID 签名，通过 Apple 公证和 Gatekeeper 校验后上传 DMG。Windows Viewer 发布安装程序，macOS Viewer 发布两种架构的 DMG。两个平台的 Viewer ZIP 保留在 CI 构建产物中。每次发布都会生成一份涵盖全部安装包的 `SHA256SUMS`。为已发布版本补充 DMG 或更新校验清单时，在 `main` 上运行 `Publish JumpVNC release`，填写已有标签并留空 `build_run_id`。
 
 Windows 和 Linux 构建：
 
