@@ -52,7 +52,7 @@ func initializePlatformService(name string) error {
 	}
 	// Old manually installed files may have explicit permissions. Protect the
 	// credentials as well as their parent without changing other user files.
-	for _, file := range []string{"service.yaml", "ssh_host_ed25519_key", connectionKeyName, "authorized_keys", "vnc-password.txt"} {
+	for _, file := range []string{"service.yaml", "ssh_host_ed25519_key", "connection-password.txt"} {
 		path := filepath.Join(dir, file)
 		info, err := os.Lstat(path)
 		if err != nil || !info.Mode().IsRegular() {

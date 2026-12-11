@@ -11,7 +11,7 @@ function fixture() {
     'windowsAccount', 'windowsPassword', 'storedWindowsPassword'].map(name => [name, field()]));
   elements.sshTunnel.type = elements.storedPassword.type = elements.storedSSHPassword.type = elements.storedWindowsPassword.type = 'checkbox';
   const advanced = { open: false };
-  const rows = Object.fromEntries(['data-vnc', 'data-ssh-tunnel', 'data-user', 'data-ssh', 'data-windows', 'data-windows-keychain'].map(name => [name, { hidden: false }]));
+  const rows = Object.fromEntries(['data-vnc', 'data-access-password', 'data-ssh-tunnel', 'data-user', 'data-ssh', 'data-windows', 'data-windows-keychain'].map(name => [name, { hidden: false }]));
   return { elements, rows, dataset: {}, querySelector: selector => selector === '.connection-advanced' ? advanced : rows[selector.slice(1, -1)],
     querySelectorAll: selector => [rows[selector.slice(1, -1)]] };
 }
@@ -25,8 +25,9 @@ assert.equal(form.rows['data-ssh-tunnel'].hidden, true);
 assert.equal(form.elements.sshHost.required, false);
 assert.equal(form.elements.sshHost.disabled, true);
 assert.equal(form.rows['data-user'].hidden, false);
-assert.equal(form.rows['data-ssh'].hidden, false);
-assert.deepEqual(profileFromForm(form), { ...p, vncHost: '', vncPassword: '', vncUsername: '', sshPassword: '', storedSSHPassword: false,
+assert.equal(form.rows['data-ssh'].hidden, true);
+assert.equal(form.rows['data-access-password'].hidden, false);
+assert.deepEqual(profileFromForm(form), { ...p, storedPassword: false, vncHost: '', vncPassword: '', vncUsername: '', sshPassword: '', storedSSHPassword: false,
   windowsAccount: '', windowsPassword: '', storedWindowsPassword: false });
 
 // Windows and SSH identities can differ. Never carry a Windows password to a VNC tunnel.
@@ -123,7 +124,7 @@ for (const revision of ['', 'old-keychain-item']) {
   assert.equal(profileFromForm(reopened).storedPassword, false);
   assert.equal(reopened.elements.storedWindowsPassword.checked, true);
   setProfile(reopened, { ...saved, passwordRef: 'replacement' }, revision);
-  assert.equal(profileFromForm(reopened).storedPassword, true);
+  assert.equal(profileFromForm(reopened).storedPassword, false);
 }
 
 const keyForm = fixture();

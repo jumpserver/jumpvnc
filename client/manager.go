@@ -170,7 +170,7 @@ func (v *Viewer) Connect(ctx context.Context, p Profile) (Connection, error) {
 		return Connection{}, err
 	}
 	var missing []string
-	if p.Transport != "vnc" && wantedPassword && !p.StoredPassword && p.VNCPassword == "" {
+	if p.Transport == "forward" && wantedPassword && !p.StoredPassword && p.VNCPassword == "" {
 		missing = append(missing, "vncPassword")
 	}
 	if wantedSSH && !p.StoredSSHPassword && p.SSHPassword == "" {

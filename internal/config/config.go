@@ -24,6 +24,7 @@ type Config struct {
 type SSH struct {
 	Listen             string `yaml:"listen"`
 	HostKeyFile        string `yaml:"host_key_file"`
+	PasswordFile       string `yaml:"password_file,omitempty"`
 	AuthorizedKeysFile string `yaml:"authorized_keys_file"`
 	User               string `yaml:"user"`
 	AllowVNC           bool   `yaml:"allow_vnc"`
@@ -135,7 +136,7 @@ func (cfg Config) validateSettings() (Config, error) {
 
 func (cfg Config) resolvePaths(name string) (Config, error) {
 	dir := filepath.Dir(name)
-	for _, value := range []*string{&cfg.SSH.HostKeyFile, &cfg.SSH.AuthorizedKeysFile, &cfg.VNC.PasswordFile} {
+	for _, value := range []*string{&cfg.SSH.HostKeyFile, &cfg.SSH.AuthorizedKeysFile, &cfg.SSH.PasswordFile, &cfg.VNC.PasswordFile} {
 		if *value != "" && !filepath.IsAbs(*value) {
 			*value = filepath.Join(dir, *value)
 		}
@@ -149,7 +150,7 @@ func (cfg Config) resolvePaths(name string) (Config, error) {
 		if err != nil {
 			return Config{}, err
 		}
-		protected := []string{name, cfg.SSH.HostKeyFile, cfg.SSH.AuthorizedKeysFile}
+		protected := []string{name, cfg.SSH.HostKeyFile, cfg.SSH.AuthorizedKeysFile, cfg.SSH.PasswordFile}
 		if cfg.SSH.AllowVNC {
 			protected = append(protected, cfg.VNC.PasswordFile)
 		}
@@ -223,8 +224,11 @@ func (c Config) validate() error {
 	if _, _, err := net.SplitHostPort(c.SSH.Listen); err != nil {
 		return fmt.Errorf("ssh.listen: %w", err)
 	}
-	if strings.TrimSpace(c.SSH.User) != c.SSH.User || c.SSH.User == "" || c.SSH.HostKeyFile == "" || c.SSH.AuthorizedKeysFile == "" {
-		return errors.New("ssh.user, ssh.host_key_file and ssh.authorized_keys_file are required")
+	if strings.TrimSpace(c.SSH.User) != c.SSH.User || c.SSH.User == "" || c.SSH.HostKeyFile == "" || (c.SSH.AuthorizedKeysFile == "") == (c.SSH.PasswordFile == "") {
+		return errors.New("configure one SSH login method and a host key for the SSH user")
+	}
+	if c.SSH.PasswordFile != "" && (c.SSH.User != "vncuser" || c.VNC.Compatibility.Enabled || (c.SSH.AllowVNC && (c.VNC.Engine != "libvncserver" || c.VNC.PasswordFile != ""))) {
+		return errors.New("password-based SVNC requires vncuser and a managed loopback desktop without a separate VNC password")
 	}
 	l := c.SSH.Limits
 	if l.MaxConnections < 1 || l.MaxConnections > 1024 || l.MaxChannelsPerConnection < 1 || l.MaxChannelsPerConnection > 64 ||
@@ -279,7 +283,7 @@ func (c Config) validate() error {
 			return errors.New("UltraVNC requires vnc.executable and uses the adjacent ultravnc.ini for authentication")
 		}
 	case "libvncserver":
-		if c.VNC.Executable == "" || c.VNC.PasswordFile == "" {
+		if c.VNC.Executable == "" || (c.VNC.PasswordFile == "" && c.SSH.PasswordFile == "") {
 			return errors.New("LibVNCServer requires vnc.executable and vnc.password_file")
 		}
 	default:

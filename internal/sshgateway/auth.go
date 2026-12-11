@@ -3,6 +3,8 @@ package sshgateway
 import (
 	"bufio"
 	"bytes"
+	"crypto/sha256"
+	"crypto/subtle"
 	"errors"
 	"fmt"
 	"io"
@@ -30,6 +32,9 @@ func loadAuth(cfg config.SSH) (ssh.Signer, map[string]struct{}, error) {
 		return nil, nil, fmt.Errorf("parse SSH host key: %w", err)
 	}
 
+	if cfg.PasswordFile != "" {
+		return signer, nil, nil
+	}
 	f, err := openCredential(cfg.AuthorizedKeysFile, 0022)
 	if err != nil {
 		return nil, nil, fmt.Errorf("read authorized keys: %w", err)
@@ -92,6 +97,16 @@ func (s *Server) authConfig(log *slog.Logger) *ssh.ServerConfig {
 			}
 			log.Info("ssh.auth", "user", conn.User(), "method", method, "result", result)
 		},
+	}
+	if s.cfg.SSH.PasswordFile != "" {
+		cfg.PublicKeyCallback = nil
+		cfg.PasswordCallback = func(conn ssh.ConnMetadata, password []byte) (*ssh.Permissions, error) {
+			candidate := sha256.Sum256(password)
+			if conn.User() != s.cfg.SSH.User || subtle.ConstantTimeCompare(candidate[:], s.passwordHash[:]) != 1 {
+				return nil, errors.New("invalid SVNC credentials")
+			}
+			return &ssh.Permissions{Extensions: map[string]string{"fingerprint": s.HostFingerprint()}}, nil
+		}
 	}
 	cfg.AddHostKey(s.signer)
 	return cfg

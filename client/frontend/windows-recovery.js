@@ -18,7 +18,7 @@ export function windowsLoginTransition(request, now = Date.now) {
 export function displayProfile(profile, password) {
   const { host, port, user, jump, identity, knownHosts, hostKeyAlias, vncUsername } = profile;
   return { transport: 'subsystem', host, port, user, jump, identity, knownHosts, hostKeyAlias,
-    vncUsername, vncPassword: password || '' };
+    vncUsername, vncPassword: password || '', sshPassword: profile.sshPassword || '', storedSSHPassword: !!profile.storedSSHPassword };
 }
 
 export function waitForSignal(operation, signal) {

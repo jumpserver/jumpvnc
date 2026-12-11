@@ -198,3 +198,45 @@ func yamlField(mapping *yaml.Node, key string) *yaml.Node {
 	mapping.Content = append(mapping.Content, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: key}, value)
 	return value
 }
+
+// UpgradeInstalledAuth changes only the credentials of packaged SVNC installations.
+func UpgradeInstalledAuth(original []byte, passwordFile string) ([]byte, error) {
+	cfg, err := decodeSettings(bytes.NewReader(original))
+	if err != nil {
+		return nil, err
+	}
+	if cfg.SSH.PasswordFile == passwordFile {
+		return original, nil
+	}
+	if cfg.SSH.User != "vncuser" || cfg.SSH.AuthorizedKeysFile != "authorized_keys" || cfg.VNC.Engine != "libvncserver" || cfg.VNC.PasswordFile != "vnc-password.txt" || cfg.VNC.Compatibility.Enabled {
+		return nil, errors.New("existing configuration differs from the packaged SVNC settings; review before changing authentication")
+	}
+	doc, err := yamlSettings(original)
+	if err != nil {
+		return nil, err
+	}
+	ssh, err := yamlSettingsSection(doc.Content[0], "ssh", cfg.SSH)
+	if err != nil {
+		return nil, err
+	}
+	vnc, err := yamlSettingsSection(doc.Content[0], "vnc", cfg.VNC)
+	if err != nil {
+		return nil, err
+	}
+	for _, field := range []struct {
+		node *yaml.Node
+		name string
+	}{{ssh, "authorized_keys_file"}, {vnc, "password_file"}} {
+		for i := 0; i < len(field.node.Content); i += 2 {
+			if field.node.Content[i].Value == field.name {
+				field.node.Content = append(field.node.Content[:i], field.node.Content[i+2:]...)
+				break
+			}
+		}
+	}
+	setStringSetting(ssh, "password_file", passwordFile)
+	cfg.SSH.AuthorizedKeysFile = ""
+	cfg.SSH.PasswordFile = passwordFile
+	cfg.VNC.PasswordFile = ""
+	return checkedSettingsEdit(doc, cfg)
+}

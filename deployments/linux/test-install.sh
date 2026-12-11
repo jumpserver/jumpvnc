@@ -12,16 +12,15 @@ printf '%s ALL=(root) NOPASSWD: ALL\n' "$account" > "$sudoers"
 chmod 440 "$sudoers"
 # Install the exact tar contents, using the real Go initializer and ELF backend.
 runuser -u "$account" -- bash "$package/install.sh" --no-start > /tmp/jumpvnc-install-output
-for file in config.yaml ssh_host_ed25519_key client_ed25519_key authorized_keys vnc-password.txt; do
+for file in config.yaml ssh_host_ed25519_key connection-password.txt; do
     test "$(stat -c %a "$state/$file")" = 600
     test "$(stat -c %U "$state/$file")" = "$account"
 done
 test -f "$home/.config/autostart/jumpvnc.desktop"
 test -f "$home/.config/systemd/user/jumpvnc.service"
 test -x /opt/jumpvnc/bin/jumpvnc-session
-# Customized access lists must survive upgrades, including an intentional revoke.
-printf '# installed key revoked by the administrator\n' > "$state/authorized_keys"
-sha256sum "$state/config.yaml" "$state/ssh_host_ed25519_key" "$state/client_ed25519_key" "$state/authorized_keys" "$state/vnc-password.txt" > /tmp/jumpvnc-install-before.sha256
+# Upgrades preserve the host identity, connection password and configuration.
+sha256sum "$state/config.yaml" "$state/ssh_host_ed25519_key" "$state/connection-password.txt" > /tmp/jumpvnc-install-before.sha256
 runuser -u "$account" -- bash "$package/install.sh" --no-start > /tmp/jumpvnc-upgrade-output
 sha256sum -c /tmp/jumpvnc-install-before.sha256
 # Simulate the old state directory and verify migration keeps all credentials.
@@ -38,7 +37,7 @@ chmod 755 /var/lib/sshvnc
 runuser -u "$account" -- bash "$package/install.sh" --no-start > /tmp/jumpvnc-migrate-output
 sha256sum -c /tmp/jumpvnc-install-before.sha256
 runuser -u "$account" -- bash /opt/jumpvnc/install.sh --info > /tmp/jumpvnc-info-output
-grep -q '使用原有客户端私钥' /tmp/jumpvnc-info-output
+grep -q 'connection-password.txt' /tmp/jumpvnc-info-output
 if grep -q 'BEGIN OPENSSH PRIVATE KEY' /tmp/jumpvnc-info-output; then
     echo 'Connection information leaked a private key' >&2
     exit 1

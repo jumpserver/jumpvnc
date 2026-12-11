@@ -14,10 +14,10 @@ import (
 	"time"
 	"unsafe"
 
+	"github.com/jumpserver/jumpvnc/internal/config"
+	"github.com/jumpserver/jumpvnc/internal/svncpassword"
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/sys/windows"
-	"github.com/jumpserver/jumpvnc/internal/config"
-	"github.com/jumpserver/jumpvnc/internal/vnc"
 )
 
 // This opt-in acceptance runs in the interactive manager's Windows session.
@@ -32,15 +32,6 @@ func TestInstalledRemoteConnections(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	private, err := os.ReadFile(filepath.Join(root, connectionKeyName))
-	if err != nil {
-		t.Fatal(err)
-	}
-	signer, err := ssh.ParsePrivateKey(private)
-	clear(private)
-	if err != nil {
-		t.Fatal(err)
-	}
 	pub, err := os.ReadFile(cfg.SSH.HostKeyFile + ".pub")
 	if err != nil {
 		t.Fatal(err)
@@ -49,13 +40,13 @@ func TestInstalledRemoteConnections(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	password, err := vnc.ReadDesktopPassword(cfg.VNC.PasswordFile)
+	password, err := svncpassword.Read(cfg.SSH.PasswordFile)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer clear(password)
 	var key [8]byte
-	for i, b := range password {
+	for i, b := range []byte(svncpassword.Desktop(password)) {
 		key[i] = bits.Reverse8(b)
 	}
 	cipher, err := des.NewCipher(key[:])
@@ -70,7 +61,7 @@ func TestInstalledRemoteConnections(t *testing.T) {
 	peer := net.JoinHostPort("127.0.0.1", port)
 	newViewer := func() (ssh.Channel, string) {
 		t.Helper()
-		client, err := ssh.Dial("tcp", peer, &ssh.ClientConfig{User: cfg.SSH.User, Auth: []ssh.AuthMethod{ssh.PublicKeys(signer)}, HostKeyCallback: ssh.FixedHostKey(host), Timeout: 8 * time.Second})
+		client, err := ssh.Dial("tcp", peer, &ssh.ClientConfig{User: cfg.SSH.User, Auth: []ssh.AuthMethod{ssh.Password(string(password))}, HostKeyCallback: ssh.FixedHostKey(host), Timeout: 8 * time.Second})
 		if err != nil {
 			t.Fatal(err)
 		}

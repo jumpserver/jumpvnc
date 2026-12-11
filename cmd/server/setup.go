@@ -8,6 +8,8 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"github.com/jumpserver/jumpvnc/internal/config"
+	"github.com/jumpserver/jumpvnc/internal/svncpassword"
 	"os"
 	"path/filepath"
 	"strings"
@@ -16,10 +18,7 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
-const connectionKeyName = "client_ed25519_key"
-
-// Initialization is additive: upgrades never replace existing identities,
-// passwords, access lists or configuration, including an intentionally empty list.
+// Keep the host identity and existing connection password across upgrades.
 func initializeServiceFiles(name, fileRoot string) error {
 	return initializeServiceFilesWithBackend(name, fileRoot, "backends/windows/svnc-desktop.exe")
 }
@@ -32,18 +31,41 @@ func initializeServiceFilesWithBackend(name, fileRoot, backend string) error {
 	if _, err := ensureInstallationKey(filepath.Join(dir, "ssh_host_ed25519_key")); err != nil {
 		return err
 	}
-	public, err := ensureInstallationKey(filepath.Join(dir, connectionKeyName))
-	if err != nil {
-		return err
-	}
-	if err := createInstallationFile(filepath.Join(dir, "authorized_keys"), public); err != nil {
-		return err
-	}
-	var random [6]byte
+	var random [24]byte
 	if _, err := rand.Read(random[:]); err != nil {
 		return err
 	}
-	if err := createInstallationFile(filepath.Join(dir, "vnc-password.txt"), []byte(base64.RawURLEncoding.EncodeToString(random[:])+"\n")); err != nil {
+	path := filepath.Join(dir, svncpassword.Filename)
+	if err := createInstallationFile(path, []byte(base64.RawURLEncoding.EncodeToString(random[:])+"\n")); err != nil {
+		return err
+	}
+	password, err := svncpassword.Read(path)
+	if err != nil {
+		return err
+	}
+	clear(password)
+	if original, err := os.ReadFile(name); err == nil {
+		next, err := config.UpgradeInstalledAuth(original, svncpassword.Filename)
+		if err != nil {
+			return err
+		}
+		if bytes.Equal(original, next) {
+			return nil
+		}
+		if err := createInstallationFile(name+".before-password", original); err != nil {
+			return err
+		}
+		tmp, err := os.CreateTemp(dir, ".service-*")
+		if err != nil {
+			return err
+		}
+		defer os.Remove(tmp.Name())
+		_, err = tmp.Write(next)
+		if err = errors.Join(err, tmp.Sync(), tmp.Close()); err != nil {
+			return err
+		}
+		return os.Rename(tmp.Name(), name)
+	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
 	// The file root is separate from configuration, binaries and credentials.
@@ -61,7 +83,7 @@ func initializeServiceFilesWithBackend(name, fileRoot, backend string) error {
 	settings := fmt.Sprintf(`ssh:
   listen: "0.0.0.0:5922"
   host_key_file: ssh_host_ed25519_key
-  authorized_keys_file: authorized_keys
+  password_file: connection-password.txt
   user: vncuser
   allow_vnc: true
 sftp:
@@ -71,7 +93,6 @@ vnc:
   engine: libvncserver
   listen: "127.0.0.1:5900"
   executable: %s
-  password_file: vnc-password.txt
   view_only: false
   compatibility:
     enabled: false
@@ -130,39 +151,4 @@ func createInstallationFile(name string, data []byte) error {
 		_ = os.Remove(name)
 	}
 	return err
-}
-
-func validatePublicKeys(data []byte) error {
-	if len(data) > 1<<20 {
-		return errors.New("公钥列表不能超过 1 MiB")
-	}
-	count := 0
-	for i, line := range bytes.Split(data, []byte("\n")) {
-		line = bytes.TrimSpace(line)
-		if len(line) == 0 || line[0] == '#' {
-			continue
-		}
-		key, _, options, _, err := ssh.ParseAuthorizedKey(line)
-		if err != nil || len(options) != 0 {
-			return fmt.Errorf("第 %d 行不是有效的 SSH 公钥（不接受 authorized_keys 选项）", i+1)
-		}
-		if _, cert := key.(*ssh.Certificate); cert {
-			return errors.New("暂不支持 SSH 证书，请使用普通公钥")
-		}
-		count++
-	}
-	if count == 0 {
-		return errors.New("请至少保留一个客户端公钥；停止访问可使用“停止服务”")
-	}
-	return nil
-}
-
-func authorizedContains(data []byte, key ssh.PublicKey) bool {
-	for _, line := range bytes.Split(data, []byte("\n")) {
-		public, _, options, _, err := ssh.ParseAuthorizedKey(line)
-		if err == nil && len(options) == 0 && bytes.Equal(public.Marshal(), key.Marshal()) {
-			return true
-		}
-	}
-	return false
 }

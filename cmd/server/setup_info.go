@@ -7,13 +7,11 @@ import (
 	"path/filepath"
 	"strings"
 
-	"golang.org/x/crypto/ssh"
-
 	"github.com/jumpserver/jumpvnc/internal/config"
 )
 
 // This is an explicit local credential-display action, never a startup log.
-// The client private key is referenced by path, never printed.
+// Only the credential path is printed.
 func installationConnectionInfo(name string) (string, error) {
 	name, err := filepath.Abs(name)
 	if err != nil {
@@ -29,29 +27,11 @@ func installationConnectionInfo(name string) (string, error) {
 		}
 		return filepath.Join(filepath.Dir(name), path)
 	}
-	identity := "使用原有客户端私钥"
-	clientPath := filepath.Join(filepath.Dir(name), connectionKeyName)
-	if client, err := os.ReadFile(clientPath); err == nil {
-		defer clear(client)
-		key, err := ssh.ParsePrivateKey(client)
-		if err == nil {
-			if keys, err := os.ReadFile(resolve(cfg.SSH.AuthorizedKeysFile)); err == nil && authorizedContains(keys, key.PublicKey()) {
-				identity = clientPath
-			}
-		}
-	}
-	password := "使用外部 VNC 服务的密码"
-	if cfg.VNC.Engine == "libvncserver" && cfg.VNC.PasswordFile != "" {
-		password = "VNC 密码文件: " + resolve(cfg.VNC.PasswordFile)
-	}
-	return fmt.Sprintf("%s\n1. SSH 密钥账号 — 用户名: %s\n连接私钥文件: %s\n2. 密码账号 — 名称和用户名可填 vnc-desktop\n%s\n%s\n", accessAccountInfo(cfg), cfg.SSH.User, identity, password, accessGrantInfo(cfg)), nil
+	return fmt.Sprintf("%s\n用户名: %s\n连接密码文件: %s\n%s\n", accessAccountInfo(cfg), cfg.SSH.User, resolve(cfg.SSH.PasswordFile), accessGrantInfo()), nil
 }
 
-func accessGrantInfo(cfg config.Config) string {
-	if cfg.SSH.User != "vncuser" {
-		return "在 JumpServer 授权这两个账号，连接时选择桌面密码账号。"
-	}
-	return "隧道账号保留为非特权账号。在 JumpServer 授权桌面密码账号，连接时选择该账号。"
+func accessGrantInfo() string {
+	return "将此账号授权给需要连接的用户。"
 }
 
 func accessAccountInfo(cfg config.Config) string {

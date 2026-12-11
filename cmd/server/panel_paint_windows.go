@@ -177,7 +177,7 @@ func (p *managementWindow) drawItem(d *panelDrawItem) bool {
 		border := bg
 		if !tab && !section {
 			border = panelLine
-			if (id == idSSHSave || id == idKeysSave || id == idPasswordSave || id == idRootSave) && d.State&4 == 0 {
+			if (id == idSSHSave || id == idPasswordSave || id == idRootSave) && d.State&4 == 0 {
 				bg, border, fg = panelGreen, panelGreen, panelWhite
 			}
 		}

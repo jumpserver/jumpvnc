@@ -62,7 +62,7 @@ Linux supports X11 only and rejects Wayland sessions. Windows shares the physica
 
 ## Quick start
 
-Server packages include the binaries and deployment scripts; Go, Node.js, and compilers are not required. Installers generate the connection credentials automatically, and the authorized key can be replaced with an existing SSH public key after installation.
+Server packages include the binaries and deployment scripts; Go, Node.js, and compilers are not required. Installers generate a host key and a long connection password for the `vncuser` account.
 
 The Viewer is available in English and Simplified Chinese; the Windows server management window still uses Chinese labels, shown with English translations here.
 
@@ -86,21 +86,19 @@ The server only needs TCP `5922` reachable from the Viewer by default. The inter
 #### Windows: run the installer
 
 1. Run `jumpvnc-server-windows-amd64-setup.exe` and approve the elevation prompt. The installer prepares the Visual C++ runtime, initializes the configuration, registers the `JumpVNC` system service, and adds the firewall rule.
-2. Open **JumpVNC Server** from the Start menu. Host keys, the connection key, and the VNC password are generated automatically. The default SSH user is `vncuser`, the SSH port is `5922`, and the file root is `JumpVNC Files` under Public Documents.
-3. Open **设置 → JumpServer 接入** and create **two accounts on the same SVNC asset** in JumpServer.
-   - **Tunnel account** — choose **SSH key**, enter the displayed SSH username (default `vncuser`), and use **复制 SSH 私钥**. Leave the default account unprivileged.
-   - **Desktop account** — choose **Password**, use e.g. `vnc-desktop` for the name and username, and use **复制 VNC 密码**. Grant users this account and select it when connecting. If you changed the tunnel username, grant the tunnel account as well. Update the desktop account if the server's VNC password changes.
-4. For a standalone Viewer, in **设置 → 高级设置 → SSH 连接**, click **复制连接信息** (Copy connection info) to get the address, port, user name, password, and host fingerprint. In **授权公钥**, click **复制连接私钥** (Copy connection key) to get the SSH private key used by the Viewer.
+2. Open **JumpVNC Server → 设置 → JumpServer 接入**. Copy the generated connection password.
+3. On the JumpServer asset, enable **SVNC** (default port 5922). Add a **Password** account with username `vncuser`, paste the full password and grant this account to the intended users.
+4. For a standalone Viewer, choose **SVNC**, enter the same address, port and connection password, and verify the SSH host fingerprint on first connection.
 
-Double-click the tray icon to reopen the management window. You can change the SSH user name, listen address, authorized public keys, VNC password, file root, and read/write mode; changes apply when saved. You can also replace the authorized key with your own client key.
+To rotate the password, change **高级设置 → 连接密码** on the Server, then update the JumpServer account and any standalone Viewer using it.
 
-The `JumpVNC Server` service starts with Windows. Closing the management window, quitting the tray app, signing out, or switching users does not stop SSH or SFTP access. When the physical console session changes, the previous desktop connection ends and the server starts a capture process for the current console; reconnect in the Viewer to see the current sign-in screen or authorized desktop. Running the installer again upgrades in place and keeps the existing configuration and credentials. Uninstalling removes the service and firewall rule but keeps user configuration and files.
+The `JumpVNC Server` service starts with Windows. Closing the management window, quitting the tray app, signing out, or switching users does not stop SSH or SFTP access. When the physical console session changes, the previous desktop connection ends and the server starts a capture process for the current console; reconnect in the Viewer to see the current sign-in screen or authorized desktop. Running the installer again upgrades in place and keeps the host identity. Upgrading the stock key-based setup creates a connection password for the new account configuration. Uninstalling removes the service and firewall rule but keeps user configuration and files.
 
 #### Windows console sign-in (optional)
 
 To sign in to Windows from the Viewer, select **Enable Windows console sign-in from JumpVNC** during installation. This installs an optional Windows Credential Provider. The default connection shares the physical console; without the provider, you can still view the desktop and type credentials at the Windows sign-in screen. Both paths carry video, keyboard, and mouse over VNC and do not require RDP.
 
-To enter a dedicated desktop automatically, select **Use a dedicated standard local account (JumpVNCUser) with a device-generated password** under the sign-in option. The installer creates the standard local user `JumpVNCUser` on each machine and stores a random password encrypted with Windows DPAPI on the server. In the Viewer, leave the Windows account blank and connect with the generated SSH private key and VNC password. Upgrades reuse the account and key. Clearing the option or uninstalling disables the account but keeps user files. An existing account with the same name is not taken over.
+To enter a dedicated desktop automatically, select **Use a dedicated standard local account (JumpVNCUser) with a device-generated password** under the sign-in option. The installer creates the standard local user `JumpVNCUser` on each machine and stores a random password encrypted with Windows DPAPI on the server. In the Viewer, leave the Windows account blank and connect with the connection password. Upgrades preserve the managed Windows account. Clearing the option or uninstalling disables the account but keeps user files. An existing account with the same name is not taken over.
 
 The Viewer waits until Windows confirms that the target account's console desktop is unlocked, then shows the picture and enables input. It can sign in when nobody is logged in and unlock the account's own desktop when that account is locked. If another account is using the physical console, the dedicated desktop follows the normal Windows user-switch flow. The example below authorizes switching to `wrd`; to authorize the dedicated desktop, use `JumpVNCUser` as the target. Run it from the current desktop user's PowerShell session:
 
@@ -135,8 +133,8 @@ Server packages are built on Debian 13 for amd64 and arm64. Other distributions 
 ### 3. Connect and transfer files
 
 1. Open the Viewer. On macOS, open the DMG for your chip and drag JumpVNC into Applications. On Windows, run the setup program. On Linux, extract `jumpvnc-viewer-linux-<arch>.tar.gz` and run `sh install.sh` as a regular user, or install the included `.deb` or `.rpm`, then open JumpVNC from the application menu. Windows requires Microsoft Edge WebView2 Runtime; Linux requires GTK 3 and WebKitGTK. See [Viewer installation](client/README.md#安装) for package details.
-2. Select **SVNC** as the protocol and enter the server address and port (default `5922`). Under **Advanced settings**, set **SSH username**, which defaults to `vncuser`. To use a specific private key, copy the connection key from the Windows management window or use the file printed by the Linux installer, then click **Choose file**. Leave it empty to use your local SSH identity; encrypted keys must be added to an SSH agent first.
-3. Verify the SSH host fingerprint on first connection and enter the **VNC password** when prompted. Get the password from **复制连接信息** (Copy connection info) in the Windows management window or from the restricted `vnc-password.txt` in the Linux server configuration directory.
+2. Add an SVNC connection using the server address, port (default 5922), and username `vncuser`.
+3. Verify the SSH host fingerprint and enter the full **connection password**. The Windows Server exposes it under **设置 → JumpServer 接入 → 复制连接密码**. On Linux the protected credential file is `connection-password.txt`.
 4. To use Windows console sign-in, enter the **Windows account** (for example `.\Administrator`) and that local account's **Windows password** in the Viewer form. On macOS, you can save the password in the login keychain. Leave the Windows account blank for a normal connection when managed accounts are not enabled. The Viewer requests Windows sign-in only after SSH and VNC authentication succeed.
 5. After the desktop opens, click **Files** to browse remote directories. Drag files from your computer into the panel to upload, or select a file and download it. File management requires SFTP to be enabled on the server.
 6. Use **Settings** to switch between **Sharp** and **Video** modes. While the window is active, the text clipboard syncs in both directions automatically.

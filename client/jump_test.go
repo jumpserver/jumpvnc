@@ -62,6 +62,15 @@ func startJumpTestServer(t *testing.T, username string, identity ssh.PublicKey, 
 		}
 		return nil, nil
 	}}
+	if username == "desktop" {
+		config.PublicKeyCallback = nil
+		config.PasswordCallback = func(meta ssh.ConnMetadata, password []byte) (*ssh.Permissions, error) {
+			if meta.User() == username && string(password) == "test-access-password-A" {
+				return nil, nil
+			}
+			return nil, errors.New("invalid connection password")
+		}
+	}
 	config.AddHostKey(host)
 	listener, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
@@ -160,7 +169,7 @@ func testGoJumpWithoutLocalSSH(t *testing.T, multiple bool) {
 	}
 	host, port, _ = net.SplitHostPort(target)
 	portNumber, _ := strconv.Atoi(port)
-	p := Profile{Host: host, Port: portNumber, User: "desktop", Transport: "subsystem", Jump: "test-gateway", Identity: identity}
+	p := Profile{Host: host, Port: portNumber, User: "desktop", Transport: "subsystem", Jump: "test-gateway", Identity: identity, SSHPassword: "test-access-password-A"}
 	for _, expected := range expected {
 		client, err := p.dial(t.Context())
 		if client != nil {
