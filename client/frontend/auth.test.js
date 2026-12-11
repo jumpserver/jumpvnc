@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { missingCredentials, applyCredentials, credentialsTitle } from './auth.js';
 import { setLocale } from './i18n.js';
 
-assert.equal(credentialsTitle(['windowsPassword']), '输入 Windows 密码');
 assert.equal(credentialsTitle(['vncPassword']), '输入 VNC 密码');
 assert.equal(credentialsTitle(['user', 'vncPassword']), '补全连接信息');
 setLocale('en', { persist: false });
@@ -31,14 +30,5 @@ assert.equal(saved.storedSSHPassword, true);
 assert.equal(profileToSave(base, { vncPassword: 'new-vnc' }).storedPassword, true);
 
 const windows = { ...base, user: 'gateway', windowsAccount: '.\\alice', storedPassword: true, storedSSHPassword: true };
-assert.deepEqual(missingCredentials(windows), ['windowsPassword']);
+assert.deepEqual(missingCredentials(windows), []);
 assert.deepEqual(missingCredentials({ ...windows, storedWindowsPassword: true }), []);
-assert.deepEqual(missingCredentials({ ...windows, transport: 'forward' }), []);
-assert.equal(profileToSave({ ...windows, windowsPassword: 'temporary' }).windowsPassword, '');
-const savedBoth = profileToSave(windows, { windowsPassword: 'win-test', vncPassword: 'vnc-test' });
-assert.equal(savedBoth.storedWindowsPassword, true);
-assert.equal(savedBoth.windowsPassword, 'win-test');
-assert.equal(savedBoth.storedPassword, true);
-assert.equal(savedBoth.vncPassword, 'vnc-test');
-assert.ok(!applyCredentials({ ...windows }, { windowsPassword: 'one-use' }).storedWindowsPassword);
-assert.equal(profileToSave({ ...windows, storedWindowsPassword: true }, { windowsPassword: 'chosen' }).windowsPassword, 'chosen');

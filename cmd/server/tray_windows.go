@@ -14,7 +14,6 @@ import (
 	"golang.org/x/sys/windows"
 
 	"github.com/jumpserver/jumpvnc/internal/sshgateway"
-	"github.com/jumpserver/jumpvnc/internal/vnc"
 )
 
 const (
@@ -353,9 +352,6 @@ func (t *windowsTray) windowProc(hwnd uintptr, message uint32, wParam, lParam ui
 		return 0
 	case wmTimer:
 		if wParam == servicePollTimer && !t.closing {
-			if err := vnc.PollConsoleSwitch(); err != nil {
-				slog.Warn("windows_login.tray_lock_failed", "error", err)
-			}
 			t.service.update()
 			t.refreshStatus()
 			return 0

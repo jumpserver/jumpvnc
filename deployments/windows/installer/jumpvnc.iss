@@ -29,16 +29,12 @@ SolidCompression=yes
 WizardStyle=modern
 SetupLogging=yes
 CloseApplications=yes
+CloseApplicationsFilterExcludes=jumpvnc-credential-provider.dll
 RestartApplications=no
 UninstallDisplayName=JumpVNC Server
 
-[Tasks]
-Name: "windowslogin"; Description: "Enable Windows console sign-in from JumpVNC"; Flags: unchecked
-
-Name: "windowslogin\managedaccount"; Description: "Use a dedicated standard local account (JumpVNCUser) with a device-generated password"; Flags: unchecked
-
 [Files]
-Source: "{#PackageDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#PackageDir}\*"; DestDir: "{app}"; Excludes: "\backends\windows\jumpvnc-credential-provider.dll"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#RedistPath}"; DestDir: "{tmp}"; Flags: deleteafterinstall
 Source: "prepare-install.ps1"; Flags: dontcopy
 
@@ -77,8 +73,6 @@ begin
     RaiseException('The Visual C++ runtime could not be installed.');
   Extra := '';
   if ExpandConstant('{param:NoStartService|0}') = '1' then Extra := '-NoStartService';
-  if WizardIsTaskSelected('windowslogin') then Extra := Extra + ' -EnableWindowsLogin';
-  if WizardIsTaskSelected('windowslogin\managedaccount') then Extra := Extra + ' -ManagedAccount';
   if not RunPowerShell(ExpandConstant('{app}\deployments\windows\installer\setup-service.ps1'), Extra) then
     RaiseException('Could not configure JumpVNC. See setup.log in the installation directory.');
 end;

@@ -38,7 +38,6 @@
           <h2 id="state-title" data-i18n="viewer.state.connecting">正在连接</h2>
           <p id="state-endpoint"></p>
           <p id="state-error" role="alert" hidden></p>
-          <button id="cancel-recovery" type="button" data-i18n="viewer.state.cancelRecovery" hidden>取消恢复</button>
           <div id="state-actions" hidden><button id="reconnect" class="primary" type="button" data-i18n="viewer.state.reconnect">重新连接</button><button id="edit-connection" type="button" data-i18n="viewer.state.connectionSettings">连接设置</button></div>
         </div>
       </div>
@@ -156,12 +155,6 @@
               <label><span data-i18n="viewer.connection.port">端口</span><input name="port" type="number" min="1" max="65535" placeholder="5922"></label>
                     <label class="wide" data-access-password><span data-i18n="viewer.connection.sshPassword">SSH 密码</span><input name="sshPassword" type="password" autocomplete="off" placeholder="连接时输入" data-i18n-placeholder="viewer.connection.sshPasswordPlaceholder"></label>
               <label class="checkbox-row wide" data-access-password><input name="storedSSHPassword" type="checkbox"><span data-i18n="viewer.connection.useSavedSsh">使用已保存的 SSH 密码</span></label>
-        <div class="wide windows-fields" data-windows>
-                <label><span data-i18n="viewer.connection.windowsAccount">Windows 账号</span><input name="windowsAccount" placeholder="可选" data-i18n-placeholder="common.optional" aria-describedby="managed-account-hint" autocomplete="off" spellcheck="false"></label>
-                <label><span data-i18n="viewer.connection.windowsPassword">Windows 密码</span><input name="windowsPassword" type="password" autocomplete="off" placeholder="连接时输入" data-i18n-placeholder="viewer.connection.windowsPasswordPlaceholder"></label>
-                <p class="wide field-hint" id="managed-account-hint" data-i18n="connection.managedAccountHint">服务器已启用托管账号时，留空即可使用。</p>
-                <label class="checkbox-row wide" data-windows-keychain hidden><input name="storedWindowsPassword" type="checkbox"><span data-i18n="viewer.connection.rememberWindowsPassword">在本机钥匙串中记住 Windows 密码</span></label>
-              </div>
               <details class="wide connection-advanced">
                 <summary data-i18n="viewer.connection.advanced">高级设置</summary>
                 <div class="fields">
@@ -221,7 +214,6 @@
       <h2 id="credentials-title" data-i18n="viewer.credentials.title">补全连接信息</h2>
       <p id="credentials-message" aria-live="polite"></p>
       <div class="fields">
-        <label class="wide" data-credential="windowsPassword"><span data-i18n="viewer.credentials.windowsPassword">Windows 密码</span><input name="windowsPassword" type="password" autocomplete="off"></label>
         <label class="wide" data-credential="user"><span data-i18n="viewer.credentials.user">SSH 用户名</span><input name="user" autocomplete="username"></label>
         <label class="wide" data-credential="vncPassword"><span data-i18n="viewer.credentials.vncPassword">VNC 密码</span><input name="vncPassword" type="password" autocomplete="current-password"></label>
         <label class="wide" data-credential="sshPassword"><span data-i18n="viewer.credentials.sshPassword">SSH 密码</span><input name="sshPassword" type="password" autocomplete="current-password"></label>

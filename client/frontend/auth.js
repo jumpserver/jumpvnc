@@ -6,7 +6,6 @@ export function missingCredentials(profile) {
   if (profile.transport === 'vnc') return [];
   const missing = [];
   if (!profile.user.trim()) missing.push('user');
-  if (profile.transport === 'subsystem' && profile.windowsAccount && !profile.storedWindowsPassword && !profile.windowsPassword) missing.push('windowsPassword');
   if (profile.transport === 'subsystem') {
     if (!profile.storedSSHPassword && !profile.sshPassword) missing.push('sshPassword');
   } else if (!profile.storedPassword && !profile.vncPassword) missing.push('vncPassword');
@@ -25,8 +24,6 @@ export function profileToSave(profile, values = {}) {
   const next = applyCredentials({ ...profile }, values);
   next.storedPassword = !!next.vncPassword || profile.storedPassword;
   next.storedSSHPassword = !!next.sshPassword || profile.storedSSHPassword;
-  if (profile.transport === 'subsystem' && profile.windowsAccount && values.windowsPassword) next.storedWindowsPassword = true;
-  if (!next.storedWindowsPassword) next.windowsPassword = '';
   return next;
 }
 
@@ -37,7 +34,6 @@ export function cancelCredentials() { activeCancel?.(); }
 export function credentialsTitle(fields) {
   if (fields.length === 1) {
     if (fields[0] === 'vncPassword') return t('viewer.credentials.enterVncPassword');
-    if (fields[0] === 'windowsPassword') return t('viewer.credentials.enterWindowsPassword');
     if (fields[0] === 'sshPassword') return t('viewer.credentials.enterSshPassword');
   }
   return t('viewer.credentials.title');
@@ -55,9 +51,7 @@ export async function promptCredentials(profile, fields, message, onSave) {
   document.getElementById('credentials-title').textContent = credentialsTitle(fields);
   document.getElementById('credentials-message').textContent = message
     ? localizeBackendMessage(message)
-    : (fields.includes('windowsPassword')
-      ? t('viewer.credentials.loginWindows', { account: profile.windowsAccount })
-      : '');
+    : '';
   for (const row of form.querySelectorAll('[data-credential]')) {
     const name = row.dataset.credential;
     const input = form.elements[name];
@@ -97,8 +91,7 @@ export async function promptCredentials(profile, fields, message, onSave) {
     save.textContent = t('viewer.credentials.saving');
     try {
       const server = await onSave(next);
-      const windowsPassword = fields.includes('windowsPassword') ? values.windowsPassword : profile.windowsPassword;
-      Object.assign(profile, server.profile, { vncPassword: next.vncPassword, sshPassword: next.sshPassword, windowsPassword });
+      Object.assign(profile, server.profile, { vncPassword: next.vncPassword, sshPassword: next.sshPassword });
       if (dialog.open) document.getElementById('credentials-message').textContent = t('viewer.credentials.saved');
     } catch (err) {
       if (dialog.open) document.getElementById('credentials-message').textContent = localizeBackendMessage(err?.message || String(err));

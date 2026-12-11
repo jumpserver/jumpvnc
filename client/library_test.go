@@ -271,8 +271,6 @@ func TestRememberIdentityOnConnectionAndReload(t *testing.T) {
 	server.Profile.Transport = "subsystem"
 	server.Profile.Identity = ""
 	server.Profile.StoredPassword = true
-	server.Profile.StoredWindowsPassword = true
-	server.Profile.WindowsAccount, server.Profile.WindowsPassword = "wrd", "windows-fixture"
 	lib, err := s.saveServer(server)
 	if err != nil {
 		t.Fatal(err)
@@ -283,7 +281,6 @@ func TestRememberIdentityOnConnectionAndReload(t *testing.T) {
 	for _, change := range []func(*Profile){
 		func(p *Profile) { p.PasswordRef = "older-revision" },
 		func(p *Profile) { p.KnownHosts = "/another/trust-file" },
-		func(p *Profile) { p.WindowsAccount = "different-user" },
 	} {
 		other := target
 		change(&other)
@@ -292,7 +289,7 @@ func TestRememberIdentityOnConnectionAndReload(t *testing.T) {
 		}
 	}
 	updated, err := s.rememberIdentity(saved.ID, target, "")
-	if err != nil || updated == nil || updated.StoredPassword || updated.StoredWindowsPassword || updated.PasswordRef != "" {
+	if err != nil || updated == nil || updated.StoredPassword || updated.PasswordRef != "" {
 		t.Fatalf("key path change retained credentials or failed: %v", err)
 	}
 	if _, err := s.passwords.Get(saved.Profile.PasswordRef); !errors.Is(err, errPasswordNotFound) {

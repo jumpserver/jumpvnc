@@ -1,16 +1,19 @@
 param([Parameter(Mandatory=$true)][string]$Installer)
 $ErrorActionPreference = 'Stop'
 $Installer = (Resolve-Path -LiteralPath $Installer).Path
-function Install-JumpVNC([switch]$EnableWindowsLogin) {
-  $options = @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/NoStartService=1')
-  if ($EnableWindowsLogin) { $options += '/TASKS=windowslogin,windowslogin\managedaccount' }
+function Install-JumpVNC([switch]$LegacyLoginTasks) {
+  $options = @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/RESTARTEXITCODE=3010', '/NoStartService=1')
+  if ($LegacyLoginTasks) { $options += '/TASKS=windowslogin,windowslogin\managedaccount' }
   $process = Start-Process -FilePath $Installer -ArgumentList $options -Wait -PassThru
   if ($process.ExitCode -ne 0) { throw "Installer failed: $($process.ExitCode)" }
 }
-Install-JumpVNC
 $root = Join-Path $env:ProgramFiles 'JumpVNC'
+if ((Test-Path $root) -or (Get-LocalUser JumpVNCUser -ErrorAction SilentlyContinue)) { throw 'Run this test on a clean disposable Windows machine.' }
+Install-JumpVNC -LegacyLoginTasks
+$dll = Join-Path $root 'backends\windows\jumpvnc-credential-provider.dll'
+if (Test-Path $dll) { throw 'A new installation included the old sign-in DLL.' }
 $payload = @(
-  'bin/jumpvnc-server.exe', 'backends/windows/svnc-desktop.exe', 'backends/windows/jumpvnc-credential-provider.dll',
+  'bin/jumpvnc-server.exe', 'backends/windows/svnc-desktop.exe',
   'LICENSE', 'THIRD_PARTY_NOTICES.md', 'sources/jumpvnc.tar.gz', 'sources/go-vendor/modules.txt',
   'sources/libvncserver.tar.gz', 'sources/jpeg.tar.gz', 'sources/zlib.tar.gz',
   'licenses/LibVNCServer-COPYING', 'licenses/libjpeg-turbo-LICENSE.md', 'licenses/zlib-LICENSE'
@@ -21,7 +24,7 @@ foreach ($file in $payload) {
 $loginID = '{D55005C6-847D-422B-95D8-C57A72D45D2B}'
 $class = "HKLM:\SOFTWARE\Classes\CLSID\$loginID"
 $provider = "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Authentication\Credential Providers\$loginID"
-if ((Test-Path -LiteralPath $class) -or (Test-Path -LiteralPath $provider) -or (Get-LocalUser JumpVNCUser -ErrorAction SilentlyContinue)) { throw 'Windows login must be opt-in.' }
+if ((Test-Path -LiteralPath $class) -or (Test-Path -LiteralPath $provider) -or (Get-LocalUser JumpVNCUser -ErrorAction SilentlyContinue)) { throw 'A new installation enabled Windows sign-in.' }
 $service = Get-CimInstance Win32_Service -Filter "Name='JumpVNC'"
 $expectedCommand = '"{0}" -service -config "{1}"' -f (Join-Path $root 'bin\jumpvnc-server.exe'), (Join-Path $root 'service.yaml')
 if (-not $service -or $service.DisplayName -cne 'JumpVNC' -or $service.PathName -ne $expectedCommand -or $service.StartMode -ne 'Auto' -or $service.State -ne 'Stopped') { throw 'Incorrect service registration.' }
@@ -34,19 +37,24 @@ foreach ($file in $files) {
   $sddl = (Get-Acl -LiteralPath $path).Sddl
   if ($sddl -match ';;;BU\)') { throw "Users can access private configuration: $file" }
 }
-Install-JumpVNC -EnableWindowsLogin
+# Recreate the enrollment metadata that the old installer left behind.
 $record = Join-Path $root 'managed-account.json'
-$managedUser = Get-LocalUser -Name 'JumpVNCUser'
-$state = Get-Content $record -Raw | ConvertFrom-Json
-if (!$managedUser.Enabled -or $state.sid -ne $managedUser.SID.Value -or !$state.encrypted) { throw 'Invalid managed account' }
-if ((Get-LocalGroupMember -SID 'S-1-5-32-544').SID.Value -contains $state.sid) { throw 'Managed user is an administrator' }
-$recordHash = (Get-FileHash $record).Hash
-Install-JumpVNC -EnableWindowsLogin
-if ((Get-FileHash $record).Hash -ne $recordHash) { throw 'Upgrade changed the managed credential' }
-if (-not (Test-Path -LiteralPath $provider)) { throw 'Requested Windows login component is not registered.' }
-$inproc = Get-Item -LiteralPath "$class\InprocServer32"
-if ($inproc.GetValue('') -ne (Join-Path $root 'backends\windows\jumpvnc-credential-provider.dll') -or
-    $inproc.GetValue('ThreadingModel') -ne 'Apartment') { throw 'Invalid in-process login server registration.' }
+$password = ConvertTo-SecureString ([Guid]::NewGuid().ToString() + 'aA!') -AsPlainText -Force
+try { $managedUser = New-LocalUser -Name 'JumpVNCUser' -Password $password } finally { $password.Dispose() }
+@{sid=$managedUser.SID.Value} | ConvertTo-Json | Set-Content -LiteralPath $record
+$label = 'JumpVNC Windows Login'
+New-Item -Path $class -Value $label | Out-Null
+New-Item -Path "$class\InprocServer32" -Value $dll | Out-Null
+New-Item -Path $provider -Value $label | Out-Null
+[IO.File]::WriteAllText($dll, 'previously installed provider')
+$lock = [IO.File]::Open($dll, 'Open', 'Read', 'Read')
+try {
+  Install-JumpVNC -LegacyLoginTasks
+  Install-JumpVNC
+  if ((Test-Path $class) -or (Test-Path $provider)) { throw 'Upgrade left the old provider registered.' }
+  if ((Get-LocalUser -SID $managedUser.SID).Enabled -or (Test-Path $record)) { throw 'Upgrade left the managed account active.' }
+  if ([IO.File]::ReadAllText($dll) -ne 'previously installed provider') { throw 'Upgrade replaced the locked provider.' }
+} finally { $lock.Dispose() }
 $upgraded = Get-CimInstance Win32_Service -Filter "Name='JumpVNC'"
 if ($upgraded.PathName -ne $expectedCommand) { throw 'Reinstall changed the service executable.' }
 foreach ($file in $files) {
