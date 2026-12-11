@@ -100,7 +100,7 @@ export function desktopEndpoint(profile) {
 export function bindConnectionForm(form, showError) {
   const fields = form.elements;
   form.addEventListener('input', ({ target }) => {
-    if (target === fields.identity && fields.identity.value.trim() !== form.dataset.identity) {
+    if (target === fields.identity && form.dataset.identity !== undefined && fields.identity.value.trim() !== form.dataset.identity) {
       fields.storedPassword.checked = false;
       fields.storedSSHPassword.checked = false;
       fields.storedWindowsPassword.checked = false;

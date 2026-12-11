@@ -142,3 +142,14 @@ checkRemembered(true);
 keyForm.elements.identity.value = '/new/test-key';
 onInput({ target: keyForm.elements.identity });
 checkRemembered(false);
+
+// A new connection has no previous identity. Choosing its key preserves each checkbox.
+delete keyForm.dataset.identity;
+keyForm.elements.storedWindowsPassword.checked = true;
+keyForm.elements.storedPassword.checked = true;
+onInput({ target: keyForm.elements.identity });
+assert.equal(keyForm.elements.storedWindowsPassword.checked, true);
+assert.equal(keyForm.elements.storedPassword.checked, true);
+keyForm.elements.storedWindowsPassword.checked = false;
+onInput({ target: keyForm.elements.identity });
+assert.equal(keyForm.elements.storedWindowsPassword.checked, false);
