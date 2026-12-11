@@ -386,10 +386,6 @@ function syncStoredPassword() {
     ? t('manager.password.saved') : t('manager.dialog.vncPasswordPlaceholder');
   serverForm.elements.sshPassword.placeholder = matches && saved.storedSSHPassword
     ? t('manager.password.saved') : t('manager.dialog.sshPasswordPlaceholder');
-  const windowsPassword = serverForm.elements.windowsPassword;
-  windowsPassword.placeholder = matches && current.windowsAccount === saved.windowsAccount && current.storedWindowsPassword && saved.storedWindowsPassword
-    ? t('manager.password.saved')
-    : windowsPassword.disabled ? t('manager.dialog.windowsPasswordPlaceholder') : t('manager.password.enter');
 }
 
 function showServer(server) {
@@ -405,7 +401,6 @@ function showServer(server) {
     delete serverForm.dataset.identity;
     serverForm.elements.storedPassword.checked = true;
   }
-  if (!server || !profile.windowsAccount) serverForm.elements.storedWindowsPassword.checked = true;
   serverForm.elements.storedSSHPassword.checked = true;
   serverForm.elements.name.value = server?.name || '';
   fillFolders(server ? server.folderId : view === 'folder' ? folderID : '');
@@ -472,7 +467,6 @@ serverForm.addEventListener('input', syncStoredPassword);
 $('server-dialog').addEventListener('close', () => {
   serverForm.elements.vncPassword.value = '';
   serverForm.elements.sshPassword.value = '';
-  serverForm.elements.windowsPassword.value = '';
 });
 
 folderForm.addEventListener('submit', async event => {

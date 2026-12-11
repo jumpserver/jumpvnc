@@ -94,27 +94,9 @@ Viewer 介面支援 English 與簡體中文，尚未支援繁體中文；首次�
 
 `JumpVNC Server` 服務隨系統啟動。關閉管理視窗、結束系統匣、登出或切換使用者後，服務繼續接受 SSH 和 SFTP 連線。切換實體主控台時，舊桌面連線結束，服務會為目前主控台啟動新的擷取程序；在 Viewer 中重新連線即可存取目前登入畫面或已授權的桌面。再次執行安裝程式可升級，保留既有設定與認證資料。解除安裝會移除服務和防火牆規則，保留使用者設定及檔案。
 
-#### Windows 主控台登入（選用）
+#### Windows 登入
 
-如需從 Viewer 登入 Windows，請在安裝時勾選 **Enable Windows console sign-in from JumpVNC**，啟用選用的 Windows 認證提供者（Credential Provider）。預設連線共用實體主控台，未啟用此元件也能查看桌面並在 Windows 登入畫面手動輸入認證資料。兩種方式的畫面、鍵盤和滑鼠都透過 VNC 傳輸，無需開啟 RDP。
-
-如需自動進入專用桌面，管理員可在 Windows console sign-in 選項下勾選 **Use a dedicated standard local account (JumpVNCUser) with a device-generated password**。每台機器建立一般本機使用者 `JumpVNCUser`，隨機密碼透過 Windows DPAPI 加密，只儲存在伺服器端。Viewer 留空 Windows 帳號，使用安裝產生的 SSH 連線私密金鑰和 VNC 密碼連線。升級會沿用原帳號和金鑰；取消勾選或解除安裝會停用專用帳號，保留使用者檔案。同名的既有帳號不會被接管。
-
-Viewer 會等到 Windows 確認目標帳號的主控台桌面已解鎖，再顯示畫面並啟用操作。無人登入時可登入目標帳號，該帳號已鎖定時可解鎖自己的桌面。如果其他帳號正在使用實體主控台，專用桌面也遵循 Windows 使用者切換流程。以下以切換到 `wrd` 為例；如要授權切換到專用桌面，請將目標帳號填為 `JumpVNCUser`。由目前桌面使用者在自己的 PowerShell 中執行，授權僅對該目標帳號的 SID 生效。
-
-```powershell
-$target = (Get-LocalUser -Name 'wrd' -ErrorAction Stop).SID.Value
-if (!(Test-Path 'HKCU:\Software\JumpVNC')) { New-Item 'HKCU:\Software\JumpVNC' | Out-Null }
-New-ItemProperty 'HKCU:\Software\JumpVNC' -Name AllowConsoleSwitchToSID -Value $target -PropertyType String -Force | Out-Null
-```
-
-伺服器會先驗證目標帳號的 Windows 互動式登入認證資料，目前使用者的 JumpVNC 系統匣隨後要求 Windows 鎖定畫面。Windows 顯示目標使用者的登入磚時，認證提供者會提交該使用者的認證資料，原使用者的程式繼續執行。此功能需要更新後的服務、系統匣和認證提供者，並允許 Windows 快速使用者切換。
-
-如果認證提供者記錄依序出現 `pipe.opened.unlock` 和 `tile.console_mismatch`，表示 Windows 正在要求解鎖原帳號。此時由主控台使用者在 Ctrl+Alt+Del 安全性畫面選擇 **切換使用者**，再從 Viewer 連線目標帳號。原工作階段和其中的程式會保留。Windows 要求額外驗證或有其他 Viewer 佔用連線時，自動切換也會停止。撤銷授權可執行：
-
-```powershell
-Remove-ItemProperty 'HKCU:\Software\JumpVNC' -Name AllowConsoleSwitchToSID
-```
+Viewer 共用目前的主控台。升級安裝時會取消註冊舊版 JumpVNC 認證提供者，並停用由 JumpVNC 建立的專用本機帳號，保留其使用者設定與檔案。
 
 #### Linux：執行安裝指令碼
 
@@ -135,7 +117,7 @@ bash install.sh
 1. macOS 開啟對應晶片的 DMG，將 JumpVNC 拖入「應用程式」；Windows 執行 Viewer 安裝程式；Linux 解壓縮後以一般使用者執行套件內的 `sh install.sh`，或使用套件內的 `.deb` / `.rpm` 安裝，再從應用程式選單開啟 JumpVNC。Windows 需要 Microsoft Edge WebView2 Runtime；Linux 需要 GTK 3 和 WebKitGTK，詳見 [用戶端安裝說明](../client/README.md#安装)。
 2. 協定選擇 **SVNC**，填寫伺服器位址和連接埠（預設 `5922`）。「高级设置」中的 **SSH 用户名**（預設 `vncuser`）用於連線 JumpVNC 服務。如需指定私密金鑰，可從 Windows 管理視窗複製連線私密金鑰並儲存為本機檔案，或使用 Linux 安裝輸出指示的檔案，然後按一下「选择文件」。留空時使用本機 SSH 身分，加密私密金鑰需先加入 SSH agent。
 3. 首次連線時核對伺服器的 SSH 主機指紋，並依提示輸入 **VNC 密碼**。Windows 伺服器可透過「复制连接信息」取得 VNC 密碼。Linux 伺服器的桌面密碼位於設定目錄中的 `vnc-password.txt`。
-4. 使用 Windows 登入元件時，在 Viewer 主表單填寫 **Windows 账号**（例如 `.\Administrator`）和該本機帳號的 **Windows 密码**，macOS 可選擇在本機鑰匙圈中記住密碼。未啟用專用帳號時，留空 Windows 帳號即可一般連線。Viewer 完成 SSH 和 VNC 驗證後，才能要求 Windows 登入。
+4. 連線到已鎖定的 Windows 桌面時，請在遠端登入畫面手動輸入 Windows 帳號憑證。
 5. 進入桌面後，按一下「文件管理」瀏覽遠端目錄，從本機檔案管理員拖入檔案上傳，或選取檔案下載到本機。檔案管理需伺服器已啟用 SFTP。
 6. 視需要在「设置」中切換清晰或視訊模式。目前視窗作用中時，文字剪貼簿會自動雙向同步。
 

@@ -27,16 +27,11 @@ func (s *Server) forward(ctx context.Context, incoming ssh.NewChannel, log *slog
 	}
 	target := net.JoinHostPort(req.Host, strconv.FormatUint(uint64(req.Port), 10))
 	log = log.With("target", target)
-	if s.Managed != nil || !s.cfg.SSH.AllowVNC || target != s.cfg.VNC.Listen {
+	if !s.cfg.SSH.AllowVNC || target != s.cfg.VNC.Listen {
 		incoming.Reject(ssh.Prohibited, "forwarding target not permitted")
 		log.Info("ssh.forward", "result", "denied", "reason", "target_policy")
 		return
 	}
-	if !s.desktops.enter() {
-		incoming.Reject(ssh.ResourceShortage, "console in use")
-		return
-	}
-	defer s.desktops.leave(false)
 
 	backend, err := s.dialVNC(ctx)
 	if err != nil {

@@ -73,7 +73,7 @@ func main() {
 }
 
 func run(ctx context.Context, name string, log *slog.Logger, ready func(), connections *sshgateway.Connections) error {
-	return runWithBackend(ctx, name, log, ready, connections, nil, func(ctx context.Context, cfg config.Config, log *slog.Logger) (vnc.Backend, error) {
+	return runWithBackend(ctx, name, log, ready, connections, func(ctx context.Context, cfg config.Config, log *slog.Logger) (vnc.Backend, error) {
 		if !cfg.SSH.AllowVNC {
 			return vnc.Backend{}, nil
 		}
@@ -82,7 +82,7 @@ func run(ctx context.Context, name string, log *slog.Logger, ready func(), conne
 	})
 }
 
-func runWithBackend(ctx context.Context, name string, log *slog.Logger, ready func(), connections *sshgateway.Connections, managed *sshgateway.ManagedLogin, startBackend func(context.Context, config.Config, *slog.Logger) (vnc.Backend, error)) error {
+func runWithBackend(ctx context.Context, name string, log *slog.Logger, ready func(), connections *sshgateway.Connections, startBackend func(context.Context, config.Config, *slog.Logger) (vnc.Backend, error)) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -120,7 +120,6 @@ func runWithBackend(ctx context.Context, name string, log *slog.Logger, ready fu
 	if connections != nil {
 		gateway.Connections = connections
 	}
-	gateway.Managed = managed
 
 	listener, err := listenTCP(cfg.SSH.Listen)
 	if err != nil {

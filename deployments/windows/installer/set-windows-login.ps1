@@ -1,5 +1,5 @@
 #Requires -RunAsAdministrator
-param([Parameter(Mandatory=$true)][ValidateSet('Enable','Disable')][string]$Action)
+param([Parameter(Mandatory=$true)][ValidateSet('Disable')][string]$Action)
 $ErrorActionPreference = 'Stop'
 if (-not [Environment]::Is64BitProcess) { throw 'Use 64-bit Windows PowerShell.' }
 $root = Join-Path ([Environment]::GetFolderPath('ProgramFiles')) 'JumpVNC'
@@ -19,25 +19,5 @@ foreach ($name in @($classes,$providers)) {
     if ($key -and $key.GetValue('') -ne $label) { throw 'Existing credential provider registration is not owned by JumpVNC.' }
   } finally { if ($key) { $key.Dispose() } }
 }
-if ($Action -eq 'Disable') {
-  $hive.DeleteSubKeyTree($providers,$false)
-  $hive.DeleteSubKeyTree($classes,$false)
-  return
-}
-if (-not (Test-Path -LiteralPath $dll -PathType Leaf)) { throw "The login provider is missing: $dll" }
-try {
-  $key = $hive.CreateSubKey($classes)
-  try { $key.SetValue('',$label) } finally { $key.Dispose() }
-  $key = $hive.CreateSubKey("$classes\InprocServer32")
-  try {
-    $key.SetValue('',$dll)
-    $key.SetValue('ThreadingModel','Apartment')
-  } finally { $key.Dispose() }
-  # Make the tile discoverable only after its in-process COM server is registered.
-  $key = $hive.CreateSubKey($providers)
-  try { $key.SetValue('',$label) } finally { $key.Dispose() }
-} catch {
-  $hive.DeleteSubKeyTree($providers,$false)
-  $hive.DeleteSubKeyTree($classes,$false)
-  throw
-}
+$hive.DeleteSubKeyTree($providers,$false)
+$hive.DeleteSubKeyTree($classes,$false)

@@ -7,11 +7,10 @@ function field(value = '') {
 }
 function fixture() {
   const elements = Object.fromEntries(['protocol', 'transport', 'host', 'port', 'user', 'sshTunnel', 'sshHost', 'sshPort', 'sshUser',
-    'jump', 'identity', 'knownHosts', 'hostKeyAlias', 'storedPassword', 'vncUsername', 'vncPassword', 'sshPassword', 'storedSSHPassword',
-    'windowsAccount', 'windowsPassword', 'storedWindowsPassword'].map(name => [name, field()]));
-  elements.sshTunnel.type = elements.storedPassword.type = elements.storedSSHPassword.type = elements.storedWindowsPassword.type = 'checkbox';
+    'jump', 'identity', 'knownHosts', 'hostKeyAlias', 'storedPassword', 'vncUsername', 'vncPassword', 'sshPassword', 'storedSSHPassword'].map(name => [name, field()]));
+  elements.sshTunnel.type = elements.storedPassword.type = elements.storedSSHPassword.type = 'checkbox';
   const advanced = { open: false };
-  const rows = Object.fromEntries(['data-vnc', 'data-access-password', 'data-ssh-tunnel', 'data-user', 'data-ssh', 'data-windows', 'data-windows-keychain'].map(name => [name, { hidden: false }]));
+  const rows = Object.fromEntries(['data-vnc', 'data-access-password', 'data-ssh-tunnel', 'data-user', 'data-ssh'].map(name => [name, { hidden: false }]));
   return { elements, rows, dataset: {}, querySelector: selector => selector === '.connection-advanced' ? advanced : rows[selector.slice(1, -1)],
     querySelectorAll: selector => [rows[selector.slice(1, -1)]] };
 }
@@ -27,17 +26,12 @@ assert.equal(form.elements.sshHost.disabled, true);
 assert.equal(form.rows['data-user'].hidden, false);
 assert.equal(form.rows['data-ssh'].hidden, true);
 assert.equal(form.rows['data-access-password'].hidden, false);
-assert.deepEqual(profileFromForm(form), { ...p, storedPassword: false, vncHost: '', vncPassword: '', vncUsername: '', sshPassword: '', storedSSHPassword: false,
-  windowsAccount: '', windowsPassword: '', storedWindowsPassword: false });
+assert.deepEqual(profileFromForm(form), { ...p, storedPassword: false, vncHost: '', vncPassword: '', vncUsername: '', sshPassword: '', storedSSHPassword: false });
 
-// Windows and SSH identities can differ. Never carry a Windows password to a VNC tunnel.
-setProfile(form, { ...p, windowsAccount: '.\\alice', windowsPassword: 'one-use' });
-assert.equal(profileFromForm(form).user, 'vncuser');
-assert.equal(profileFromForm(form).windowsPassword, 'one-use');
-assert.equal(profileFromForm(form).vncPassword, '');
-assert.equal(profileFromForm(form).sshPassword, '');
-assert.equal(profileFromForm(form).storedWindowsPassword, false);
-assert.equal(desktopEndpoint(profileFromForm(form)), '.\\alice@desktop · SVNC 5922');
+// Older profiles still use the saved SSH user to connect.
+setProfile(form, { ...p, windowsAccount: 'old-user', windowsPassword: 'old-secret' });
+assert.equal(profileFromForm(form).windowsPassword, undefined);
+assert.equal(desktopEndpoint(profileFromForm(form)), 'vncuser@desktop · SVNC 5922');
 
 // Selecting VNC resets the protocol port and needs no SSH credentials.
 form.elements.protocol.value = 'vnc';
@@ -53,9 +47,6 @@ assert.equal(plain.port, 5900);
 assert.equal(plain.identity, '');
 assert.equal(plain.user, '');
 assert.equal(plain.storedPassword, true);
-assert.equal(plain.windowsAccount, '');
-assert.equal(plain.windowsPassword, '');
-assert.equal(form.elements.windowsPassword.disabled, true);
 
 form.elements.sshTunnel.checked = true;
 syncTransport(form);
@@ -70,7 +61,6 @@ form.elements.port.value = '5905';
 form.elements.sshHost.value = 'bastion';
 form.elements.sshPort.value = '2222';
 let tunnel = profileFromForm(form);
-assert.equal(tunnel.windowsPassword, '');
 assert.equal(tunnel.transport, 'forward');
 assert.equal(tunnel.host, 'bastion');
 assert.equal(tunnel.port, 2222);
@@ -108,12 +98,9 @@ setProfile(reopened, { ...p, windowsAccount: 'Administrator', windowsPassword: '
   sshPassword: 'old-ssh', storedSSHPassword: true });
 setProfile(reopened, { ...p, windowsAccount: 'wrd', storedPassword: false });
 const refreshed = profileFromForm(reopened);
-assert.equal(refreshed.windowsAccount, 'wrd');
-assert.equal(refreshed.windowsPassword, '');
 assert.equal(refreshed.vncUsername, '');
 assert.equal(refreshed.vncPassword, '');
 assert.equal(reopened.elements.sshPassword.value, '');
-assert.equal(refreshed.storedWindowsPassword, false);
 assert.equal(reopened.elements.storedSSHPassword.checked, false);
 assert.equal(refreshed.storedPassword, false);
 
@@ -122,7 +109,6 @@ for (const revision of ['', 'old-keychain-item']) {
   const saved = { ...p, passwordRef: revision, windowsAccount: 'wrd', storedWindowsPassword: true };
   setProfile(reopened, saved, revision);
   assert.equal(profileFromForm(reopened).storedPassword, false);
-  assert.equal(reopened.elements.storedWindowsPassword.checked, true);
   setProfile(reopened, { ...saved, passwordRef: 'replacement' }, revision);
   assert.equal(profileFromForm(reopened).storedPassword, false);
 }
@@ -134,7 +120,7 @@ keyForm.elements.chooseIdentity = { addEventListener() {} };
 bindConnectionForm(keyForm, assert.fail);
 setProfile(keyForm, { ...p, storedPassword: true, storedSSHPassword: true, storedWindowsPassword: true });
 const checkRemembered = expected => {
-  for (const name of ['storedPassword', 'storedSSHPassword', 'storedWindowsPassword']) {
+  for (const name of ['storedPassword', 'storedSSHPassword']) {
     assert.equal(keyForm.elements[name].checked, expected);
   }
 };
@@ -146,11 +132,6 @@ checkRemembered(false);
 
 // A new connection has no previous identity. Choosing its key preserves each checkbox.
 delete keyForm.dataset.identity;
-keyForm.elements.storedWindowsPassword.checked = true;
 keyForm.elements.storedPassword.checked = true;
 onInput({ target: keyForm.elements.identity });
-assert.equal(keyForm.elements.storedWindowsPassword.checked, true);
 assert.equal(keyForm.elements.storedPassword.checked, true);
-keyForm.elements.storedWindowsPassword.checked = false;
-onInput({ target: keyForm.elements.identity });
-assert.equal(keyForm.elements.storedWindowsPassword.checked, false);

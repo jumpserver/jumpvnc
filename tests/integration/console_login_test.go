@@ -202,7 +202,7 @@ func TestConsoleWorkerRestartKeepsSSHAndSFTP(t *testing.T) {
 	workers <- vnc.Backend{Dial: dialFixture(address, &consoleLoginRecorder{}), Exited: firstExit, Stop: func() {}}
 	first := openDesktopChannel(t, client)
 	authenticateFixture(t, first, "exclusive")
-	expectLoginRequest(t, first, "-supported", nil, true)
+	expectLoginRequest(t, first, "-supported", nil, false)
 	firstExit <- nil
 	closed := make(chan error, 1)
 	go func() {
@@ -225,67 +225,20 @@ func TestConsoleWorkerRestartKeepsSSHAndSFTP(t *testing.T) {
 	checkFiles()
 }
 
-func TestConsoleLoginChannelPolicies(t *testing.T) {
-	payload := ssh.Marshal(struct{ Account, Password string }{loginAccount, samplePassword})
-	for _, mode := range []string{"exclusive", "shared", "view-only", "no-provider", "bad-password", "none", "rfb33", "unprepared", "invalid-account", "changed-account"} {
-		t.Run(mode, func(t *testing.T) {
-			address := rfbLoginFixture(t, mode)
-			recorder := &consoleLoginRecorder{}
-			client, _, _ := startGatewayWithSetup(t, "disabled", func(s *sshgateway.Server) {
-				if mode != "no-provider" {
-					s.SetVNCDialer(dialFixture(address, recorder))
-				}
-			}, func(c *config.Config) {
-				c.VNC.Listen, c.VNC.Engine = address, "libvncserver"
-				c.VNC.ViewOnly = mode == "view-only"
-			})
-			ch := openDesktopChannel(t, client)
-			expectLoginRequest(t, ch, "-supported", nil, false)
-			authenticateFixture(t, ch, mode)
-			switch mode {
-			case "view-only", "no-provider", "bad-password", "none", "rfb33":
-				expectLoginRequest(t, ch, "-supported", nil, false)
-				expectLoginRequest(t, ch, "-ready", nil, false)
-				expectLoginRequest(t, ch, "", payload, false)
-			case "unprepared":
-				expectLoginRequest(t, ch, "", payload, false)
-			case "invalid-account":
-				expectLoginRequest(t, ch, "-ready", nil, true)
-				invalid := ssh.Marshal(struct{ Account, Password string }{`OTHER\Operator`, samplePassword})
-				expectLoginRequest(t, ch, "", invalid, false)
-			case "changed-account":
-				expectLoginRequest(t, ch, "-active", ssh.Marshal(struct{ Account string }{loginAccount}), false)
-				expectLoginRequest(t, ch, "-ready", nil, true)
-				expectLoginRequest(t, ch, "", ssh.Marshal(struct{ Account, Password string }{"OtherUser", samplePassword}), false)
-			case "shared":
-				other, err := client.Dial("tcp", address)
-				if err != nil {
-					t.Fatal(err)
-				}
-				defer other.Close()
-				expectLoginRequest(t, ch, "-ready", nil, true)
-				expectLoginRequest(t, ch, "", payload, false)
-			case "exclusive":
-				expectLoginRequest(t, ch, "-supported", nil, true)
-				expectLoginRequest(t, ch, "-active", ssh.Marshal(struct{ Account string }{"ActiveUser"}), true)
-				expectLoginRequest(t, ch, "-ready", nil, false)
-				expectLoginRequest(t, ch, "-active", ssh.Marshal(struct{ Account string }{loginAccount}), false)
-				expectLoginRequest(t, ch, "-ready", nil, true)
-				expectLoginRequest(t, ch, "", payload, true)
-				expectLoginRequest(t, ch, "", payload, false)
-				if other, err := client.Dial("tcp", address); err == nil {
-					other.Close()
-					t.Fatal("another desktop was admitted during an exclusive login session")
-				}
-			}
-			want := int32(0)
-			if mode == "exclusive" {
-				want = 1
-			}
-			if calls := recorder.calls.Load(); calls != want {
-				t.Fatalf("Windows credential submissions = %d, want %d", calls, want)
-			}
-		})
+func TestExistingViewerCannotSubmitWindowsLogin(t *testing.T) {
+	address := rfbLoginFixture(t, "exclusive")
+	recorder := &consoleLoginRecorder{}
+	client, _, _ := startGatewayWithSetup(t, "disabled", func(s *sshgateway.Server) {
+		s.SetVNCDialer(dialFixture(address, recorder))
+	}, func(c *config.Config) { c.VNC.Listen, c.VNC.Engine = address, "libvncserver" })
+	ch := openDesktopChannel(t, client)
+	authenticateFixture(t, ch, "exclusive")
+	expectLoginRequest(t, ch, "-supported", nil, false)
+	expectLoginRequest(t, ch, "-active", ssh.Marshal(struct{ Account string }{loginAccount}), false)
+	expectLoginRequest(t, ch, "-ready", nil, false)
+	expectLoginRequest(t, ch, "", ssh.Marshal(struct{ Account, Password string }{loginAccount, samplePassword}), false)
+	if recorder.calls.Load() != 0 {
+		t.Fatal("submitted a Windows credential")
 	}
 }
 
@@ -338,6 +291,9 @@ func TestManagedAccountAndLocalDisconnect(t *testing.T) {
 			t.Fatalf("managed reply %v: %v", ok, err)
 		}
 	}
+	if ok, _, err := client.SendRequest("windows-managed-account@jumpvnc", true, nil); err != nil || ok {
+		t.Fatalf("offered a managed Windows account: %t, %v", ok, err)
+	}
 	managed(false, nil)
 	authenticateFixture(t, ch, "exclusive")
 	other := openDesktopChannel(t, client)
@@ -369,11 +325,10 @@ func TestManagedAccountAndLocalDisconnect(t *testing.T) {
 	expectLoginRequest(t, ch, "-active", ssh.Marshal(struct{ Account string }{"Administrator"}), false)
 	expectLoginRequest(t, ch, "-ready", nil, false)
 	expectLoginRequest(t, ch, "-active", ssh.Marshal(struct{ Account string }{sshgateway.ManagedAccount}), false)
-	expectLoginRequest(t, ch, "-ready", nil, true)
+	expectLoginRequest(t, ch, "-ready", nil, false)
 	managed(false, []byte("client-provided"))
-	managed(true, nil)
 	managed(false, nil)
-	if login.calls.Load() != 1 {
+	if login.calls.Load() != 0 {
 		t.Fatal("unexpected Windows submit count")
 	}
 	gateway.Connections.Disconnect([]string{items[0].ID, items[1].ID})

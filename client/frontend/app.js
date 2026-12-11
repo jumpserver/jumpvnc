@@ -14,7 +14,7 @@ import { videoRFB } from './video-rfb.js';
 import { fileLocationPath, fileLocationNote } from './file-location.js';
 import { automaticClipboard, cursorPreference, displayPreference, writePreference } from './preferences.js';
 import { clipboardSync } from './clipboard.js';
-import { desktopDisconnectMessage, displayProfile, windowsLoginTransition, waitForSignal, recoverWindowsDisplay, authorizeRecoveredDesktop } from './windows-recovery.js';
+import { desktopDisconnectMessage } from './windows-recovery.js';
 import { initializeI18n, t } from './i18n.js';
 import { errorText as errorMessage } from './backend-messages.js';
 
@@ -37,7 +37,6 @@ let connected = false;
 let filesAvailable = false;
 let connecting = false;
 let disconnecting = false;
-let recovery;
 let savedProfile;
 let fromJumpServer = false;
 let rejectedVNCRevision;
@@ -277,11 +276,9 @@ function showConnectionError(message, detail = '') {
 }
 
 function syncControls() {
-  $('connect').disabled = !profileReady || savingConnection || connecting || connected || disconnecting || !!recovery;
+  $('connect').disabled = !profileReady || savingConnection || connecting || connected || disconnecting;
   $('connect').textContent = connecting ? t('common.connecting') : t('common.connect');
-  $('state-actions').hidden = !profileReady || savingConnection || connecting || connected || disconnecting || !!recovery;
-  $('cancel-recovery').hidden = !recovery;
-  $('cancel-recovery').disabled = !!recovery?.signal.aborted;
+  $('state-actions').hidden = !profileReady || savingConnection || connecting || connected || disconnecting;
   $('disconnect').hidden = !connected && !connecting;
   $('disconnect').disabled = disconnecting;
   $('refresh').disabled = !connected || !filesAvailable;
@@ -291,7 +288,7 @@ function syncControls() {
   $('files-toggle').disabled = !connected || !filesAvailable;
   $('clipboard-toggle').disabled = !connected;
   $('send-secure-attention').disabled = !connected;
-  $('settings-offline').hidden = connected || connecting || !!recovery;
+  $('settings-offline').hidden = connected || connecting;
   $('transfer-dot').hidden = !transferring;
   $('drop-label').textContent = connected && !filesAvailable ? t('viewer.files.unavailable')
     : transferring ? t('viewer.files.transferring') : t('viewer.files.dropHere');
@@ -356,11 +353,9 @@ function updateCredentialFields(profile) {
   user.value = profile.user;
   form.elements.vncPassword.value = profile.vncPassword || '';
   form.elements.sshPassword.value = profile.sshPassword || '';
-  form.elements.windowsPassword.value = profile.windowsPassword || '';
   form.elements.vncUsername.value = profile.vncUsername || '';
   form.elements.storedPassword.checked = profile.storedPassword;
   form.elements.storedSSHPassword.checked = profile.storedSSHPassword;
-  form.elements.storedWindowsPassword.checked = profile.storedWindowsPassword;
 }
 
 function promptDesktopCredentials(profile, fields) {
@@ -370,7 +365,7 @@ function promptDesktopCredentials(profile, fields) {
 }
 
 async function connect({ reloadSaved = false } = {}) {
-  if ((!profileReady && !reloadSaved) || savingConnection || connecting || connected || disconnecting || recovery) return;
+  if ((!profileReady && !reloadSaved) || savingConnection || connecting || connected || disconnecting) return;
   const revision = connectionRevision;
   connecting = true;
   syncControls();
@@ -436,32 +431,23 @@ async function connect({ reloadSaved = false } = {}) {
     attachDesktop(profile, connection);
   } catch (err) {
     if (revision === connectionRevision && !disconnecting && connecting) await disconnect(errorMessage(err));
-  } finally {
-    if (profile) {
-      profile.windowsPassword = '';
-      if (revision === connectionRevision) form.elements.windowsPassword.value = '';
-    }
   }
 }
 
-function attachDesktop(profile, connection, resume) {
+function attachDesktop(profile, connection) {
   const screen = $('vnc-screen');
-  const signal = resume?.signal;
-  const account = resume?.account || connection.managedAccount || (profile.transport === 'subsystem' && profile.windowsAccount);
-  screen.hidden = !!account;
-  status(resume ? t('viewer.status.restoringWindows') : t('viewer.status.connectingDesktop'));
+  screen.hidden = false;
+  status(t('viewer.status.connectingDesktop'));
   const rfb = new MeasuredRFB(screen, connection.url, {
     shared: true,
     credentials: connection.password ? { username: profile.vncUsername, password: connection.password } : {},
   });
-  if (account) rfb.viewOnly = true;
   client = rfb;
-  let transition;
-  const current = () => client === rfb && !signal?.aborted;
+  const current = () => client === rfb;
   let desktopName = '';
   const updateEndpoint = () => {
     if (client !== rfb) return;
-    const endpoint = desktopEndpoint({ ...profile, windowsAccount: account });
+    const endpoint = desktopEndpoint(profile);
     const host = profile.transport === 'forward' ? profile.vncHost || '127.0.0.1' : profile.host;
     const port = profile.transport === 'forward' ? profile.vncPort : profile.port;
     $('diag-endpoint').textContent = `${host.includes(':') && !host.startsWith('[') ? '[' + host + ']' : host}:${port}`;
@@ -470,7 +456,7 @@ function attachDesktop(profile, connection, resume) {
   };
   rfb.addEventListener('desktopname', ({ detail }) => {
     desktopName = detail.name;
-    if (!account || connected) updateEndpoint();
+    updateEndpoint();
   });
   rfb.cursorMode = $('cursor-mode').value;
   adaptiveQuality = new AdaptiveQuality();
@@ -505,7 +491,7 @@ function attachDesktop(profile, connection, resume) {
     if (profile.identity && profile.identity !== previous.identity) {
       const { host, port, user, transport, jump, identity, knownHosts, hostKeyAlias, vncHost, vncPort, vncUsername } = profile;
       call('RememberIdentity', { host, port, user, transport, jump, identity, knownHosts, hostKeyAlias, vncHost, vncPort, vncUsername,
-        windowsAccount: connection.managedAccount ? '' : account || '', passwordRef: previous.passwordRef }, previous.identity || '')
+        passwordRef: previous.passwordRef }, previous.identity || '')
         .then(updated => {
           if (updated && savedProfile === previous && current()) applySavedServer({ name: serverName, profile: updated });
         })
@@ -515,16 +501,15 @@ function attachDesktop(profile, connection, resume) {
     startClipboard(rfb, connection.id);
     setSoundDesktop(rfb);
   };
-  const restore = () => restoreAfterWindowsLogin(transition, account, displayProfile(profile, profile.vncPassword || connection.password));
   rfb.addEventListener('securityfailure', () => {
     if (!current()) return;
     if (savedProfile.storedPassword) rejectedVNCRevision = savedProfile.passwordRef || '';
     form.elements.vncPassword.value = '';
     form.elements.storedPassword.checked = false;
-    if (!resume || connected) disconnect(t('viewer.status.vncAuthFailed'));
+    disconnect(t('viewer.status.vncAuthFailed'));
   });
   rfb.addEventListener('credentialsrequired', async ({ detail }) => {
-    if (!current() || (resume && !connected)) return;
+    if (!current()) return;
     if (profile.transport === 'subsystem' && connection.password && detail.types.every(type => type === 'password')) {
       rfb.sendCredentials({ password: connection.password });
       return;
@@ -541,36 +526,10 @@ function attachDesktop(profile, connection, resume) {
     rfb.sendCredentials(credentials);
   });
   rfb.addEventListener('disconnect', (event) => {
-    if (!current() || (resume && !connected)) return;
-    if (transition?.mayRecover(rfb.failureReason)) {
-      restore();
-      return;
-    }
+    if (!current()) return;
     disconnect(desktopDisconnectMessage(connected, event.detail.clean, rfb.failureReason), rfb.failureReason);
   });
-  if (resume) {
-    return authorizeRecoveredDesktop(rfb, signal, () => {
-      status(t('viewer.status.confirmingAccount', { account }));
-      return call('WindowsDesktopActive', connection.id, resume.account);
-    }, resume.remaining).then(showDesktop);
-  }
-  rfb.addEventListener('connect', async () => {
-    if (!current()) return;
-    if (!account) return showDesktop();
-    status(t('viewer.status.confirmingAccount', { account }));
-    try {
-      transition = windowsLoginTransition(call('WindowsLogin', connection.id));
-      const outcome = await transition.result;
-      if (!current()) return;
-      if (outcome === 'active') return showDesktop();
-      // A submission is only an acknowledgement from LogonUI. Older servers
-      // answer account checks on a fresh display channel after a submission.
-      if (outcome === 'submitted' || outcome === 'unconfirmed') return restore();
-      throw new Error(t('viewer.status.windowsUnconfirmed'));
-    } catch (err) {
-      if (current()) await disconnect(t('viewer.status.windowsOpenFailed', { account, message: errorMessage(err) }));
-    }
-  }, { once: true });
+  rfb.addEventListener('connect', showDesktop, { once: true });
 }
 
 function resetDesktop(message = '', detail = '') {
@@ -588,7 +547,6 @@ function resetDesktop(message = '', detail = '') {
   if ($('drop-dialog').open) $('drop-dialog').close();
   if ($('clipboard-dialog').open) $('clipboard-dialog').close();
   $('clipboard-text').value = '';
-  form.elements.windowsPassword.value = '';
   const rfb = client;
   client = undefined;
   rfb?.disconnect();
@@ -603,12 +561,6 @@ function resetDesktop(message = '', detail = '') {
 }
 
 async function disconnect(message = '', detail = '') {
-  if (recovery) {
-    recovery.abort();
-    status(t('viewer.status.cancellingRecovery'));
-    syncControls();
-    return;
-  }
   if (disconnecting) return;
   disconnecting = true;
   connectionRevision++;
@@ -619,35 +571,6 @@ async function disconnect(message = '', detail = '') {
     showConnectionError(errorMessage(err));
   } finally {
     disconnecting = false;
-    syncControls();
-  }
-}
-
-async function restoreAfterWindowsLogin(transition, account, profile) {
-  const controller = recovery = new AbortController();
-  const signal = controller.signal;
-  connectionRevision++;
-  resetDesktop();
-  status(t('viewer.status.waitingWindowsSwitch'));
-  try {
-    const outcome = await waitForSignal(transition.result, signal);
-    if (outcome !== 'submitted' && outcome !== 'unconfirmed') throw new Error(t('viewer.status.desktopClosed'));
-    await call('Disconnect');
-    await recoverWindowsDisplay({
-      profile, signal,
-      open: p => call('Connect', p),
-      attach: (connection, remaining) => attachDesktop(profile, connection, { account, signal, remaining }),
-      close: async () => {
-        resetDesktop();
-        status(t('viewer.status.waitingWindowsService'));
-        await call('Disconnect');
-      },
-    });
-  } catch (err) {
-    resetDesktop(signal.aborted ? '' : errorMessage(err));
-    try { await call('Disconnect'); } catch (closeError) { showConnectionError(errorMessage(closeError)); }
-  } finally {
-    recovery = undefined;
     syncControls();
   }
 }
@@ -911,7 +834,6 @@ document.addEventListener('keydown', (event) => {
   }
 }, true);
 $('disconnect').addEventListener('click', () => disconnect());
-$('cancel-recovery').addEventListener('click', () => disconnect());
 $('refresh').addEventListener('click', () => readDirectory(directory));
 $('upload').addEventListener('click', () => {
   const target = directory;

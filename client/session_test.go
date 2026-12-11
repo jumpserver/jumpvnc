@@ -25,7 +25,7 @@ import (
 
 // Desktop access works independently of SFTP, over either transport.
 func TestDesktopSessionWithoutSFTP(t *testing.T) {
-	for _, transport := range []string{"subsystem", "forward", "", "subsystem_denied", "windows_login", "windows_wrong_host", "windows_recovery"} {
+	for _, transport := range []string{"subsystem", "forward", "", "subsystem_denied", "windows_login", "windows_wrong_host"} {
 		t.Run(transport, func(t *testing.T) { testDesktopSession(t, transport) })
 	}
 }
@@ -84,7 +84,16 @@ func testDesktopSession(t *testing.T, transport string) {
 			return
 		}
 		defer conn.Close()
-		go ssh.DiscardRequests(requests)
+		go func() {
+			for req := range requests {
+				if req.Type == "windows-managed-account@jumpvnc" {
+					loginRequests.Add(1)
+					req.Reply(true, []byte("JumpVNCUser"))
+				} else if req.WantReply {
+					req.Reply(false, nil)
+				}
+			}
+		}()
 		defer handlers.Wait()
 		for channel := range channels {
 			if channel.ChannelType() != "session" && channel.ChannelType() != "direct-tcpip" {
@@ -113,22 +122,11 @@ func testDesktopSession(t *testing.T, transport string) {
 					}
 					subsystems.Add(1)
 				}
-				if transport == "windows_login" || transport == "windows_recovery" {
+				if transport == "windows_login" {
 					go func() {
 						for req := range requests {
 							loginRequests.Add(1)
-							ok := false
-							switch req.Type {
-							case "windows-login-supported@jumpvnc", "windows-login-ready@jumpvnc":
-								ok = len(req.Payload) == 0
-							case "windows-login-active@jumpvnc":
-								var check struct{ Account string }
-								ok = transport == "windows_recovery" && ssh.Unmarshal(req.Payload, &check) == nil && check.Account == "fixture-user"
-							case "windows-login@jumpvnc":
-								var creds struct{ Account, Password string }
-								ok = ssh.Unmarshal(req.Payload, &creds) == nil && creds.Account == "fixture-user" && creds.Password == "fixture-windows-password"
-							}
-							req.Reply(ok, nil)
+							req.Reply(false, nil)
 						}
 					}()
 				} else {
@@ -142,11 +140,8 @@ func testDesktopSession(t *testing.T, transport string) {
 	_, port, _ := net.SplitHostPort(listener.Addr().String())
 	portNumber, _ := strconv.Atoi(port)
 	profile := Profile{Host: "127.0.0.1", Port: portNumber, User: "desktop", Identity: identity, SSHPassword: "test-access-password-A", KnownHosts: hosts, Transport: transport, VNCPort: 5900}
-	if transport == "subsystem_denied" || transport == "windows_recovery" {
+	if transport == "subsystem_denied" || transport == "windows_login" || transport == "windows_wrong_host" {
 		profile.Transport = "subsystem"
-	}
-	if transport == "windows_login" || transport == "windows_wrong_host" {
-		profile.Transport, profile.WindowsAccount, profile.WindowsPassword = "subsystem", "fixture-user", "fixture-windows-password"
 	}
 	if profile.Transport == "subsystem" {
 		profile.VNCPort = 0
@@ -203,22 +198,8 @@ func testDesktopSession(t *testing.T, transport string) {
 	if _, err := io.ReadFull(stream, got); err != nil || string(got) != string(payload) {
 		t.Fatalf("desktop data: %v, %v", got, err)
 	}
-	if transport == "windows_login" {
-		if loginRequests.Load() != 0 {
-			t.Fatal("sent a Windows login request before the Viewer signaled desktop readiness")
-		}
-		result, err := s.submitWindowsLogin()
-		if err != nil || result != "submitted" || loginRequests.Load() != 4 {
-			t.Fatalf("SSH channel login: %s, %v", result, err)
-		}
-	}
-	if transport == "windows_recovery" {
-		if _, err := s.submitWindowsLogin(); err == nil {
-			t.Fatal("recovery connection unexpectedly has a pending Windows credential")
-		}
-		if active, err := s.windowsDesktopActive("fixture-user"); err != nil || !active || loginRequests.Load() != 1 {
-			t.Fatalf("SSH account-only confirmation: active=%t err=%v requests=%d", active, err, loginRequests.Load())
-		}
+	if loginRequests.Load() != 0 {
+		t.Fatal("Viewer requested Windows sign-in on an existing connection")
 	}
 	if profile.Transport == "subsystem" {
 		if subsystems.Load() != 1 || forwards.Load() != 0 {

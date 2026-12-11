@@ -77,16 +77,12 @@ func StartConsole(ctx context.Context, cfg config.VNC, log *slog.Logger, logPath
 		return Backend{}, err
 	}
 	log.Info("vnc.ready", "engine", cfg.Engine, "listen", cfg.Listen, "console_session", session)
-	var login ConsoleLogin
-	if !cfg.ViewOnly {
-		login = windowsLogin{session: session, log: log}
-	}
 	return Backend{Exited: exited, Stop: stop, Dial: func(ctx context.Context) (Desktop, error) {
 		if windows.WTSGetActiveConsoleSessionId() != session {
 			return Desktop{}, errors.New("Windows console session changed")
 		}
 		conn, err := dial(ctx)
-		return Desktop{TCPConn: conn, Login: login}, err
+		return Desktop{TCPConn: conn}, err
 	}}, nil
 }
 

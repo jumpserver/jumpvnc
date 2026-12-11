@@ -52,12 +52,8 @@ func (s windowsService) Execute(_ []string, commands <-chan svc.ChangeRequest, s
 			return
 		}
 		defer listener.Close()
-		managed, err := loadManagedLogin(s.configPath)
-		if err != nil {
-			done <- err
-			return
-		}
-		done <- runWithBackend(ctx, s.configPath, log, func() { close(ready) }, connections, managed, func(ctx context.Context, cfg config.Config, log *slog.Logger) (vnc.Backend, error) {
+
+		done <- runWithBackend(ctx, s.configPath, log, func() { close(ready) }, connections, func(ctx context.Context, cfg config.Config, log *slog.Logger) (vnc.Backend, error) {
 			if err := validateServiceBackend(cfg); err != nil {
 				return vnc.Backend{}, err
 			}

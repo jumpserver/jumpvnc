@@ -144,12 +144,6 @@
         <label><span data-i18n="manager.dialog.port">端口</span><input name="port" type="number" min="1" max="65535" placeholder="5922"></label>
         <label class="wide" data-access-password><span data-i18n="manager.dialog.sshPassword">SSH 密码</span><input name="sshPassword" type="password" autocomplete="new-password" placeholder="连接时输入" data-i18n-placeholder="manager.dialog.sshPasswordPlaceholder"></label>
         <label class="checkbox-row wide" data-access-password><input name="storedSSHPassword" type="checkbox" checked><span data-i18n="manager.dialog.saveSshPassword">保存 SSH 密码</span></label>
-        <div class="wide windows-fields" data-windows>
-          <label><span data-i18n="manager.dialog.windowsAccount">Windows 账号</span><input name="windowsAccount" placeholder="可选" data-i18n-placeholder="common.optional" aria-describedby="managed-account-hint" autocomplete="off" spellcheck="false"></label>
-          <label><span data-i18n="manager.dialog.windowsPassword">Windows 密码</span><input name="windowsPassword" type="password" autocomplete="off" placeholder="连接时输入" data-i18n-placeholder="manager.dialog.windowsPasswordPlaceholder"></label>
-          <p class="wide field-hint" id="managed-account-hint" data-i18n="connection.managedAccountHint">服务器已启用托管账号时，留空即可使用。</p>
-          <label class="checkbox-row wide" data-windows-keychain hidden><input name="storedWindowsPassword" type="checkbox"><span data-i18n="manager.dialog.rememberWindowsPassword">在本机钥匙串中记住 Windows 密码</span></label>
-        </div>
         <details class="wide connection-advanced">
           <summary data-i18n="manager.dialog.advanced">高级设置</summary>
           <div class="fields">

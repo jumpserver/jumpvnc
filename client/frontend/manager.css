@@ -207,10 +207,9 @@ dialog input:not([type="checkbox"]), dialog select { display: block; width: 100%
 .identity-field > div { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; margin-top: 6px; }
 .wide { grid-column: 1 / -1; }
 
-.windows-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .field-hint { margin: 0; font-size: 12px; line-height: 1.5; color: #586572; }
 .identity-field .field-hint { margin-top: 6px; }
-.windows-fields .checkbox-row, .connection-advanced .checkbox-row { margin-top: 0; }
+.connection-advanced .checkbox-row { margin-top: 0; }
 .connection-advanced { border-top: 1px solid #e5e8e7; padding-top: 12px; }
 .connection-advanced > summary { width: fit-content; color: #536058; font-size: 12px; cursor: pointer; }
 .connection-advanced[open] > summary { margin-bottom: 14px; }
