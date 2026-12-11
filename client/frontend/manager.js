@@ -400,7 +400,12 @@ function showServer(server) {
   errorAt('server-error');
   const profile = server?.profile || defaults;
   setProfile(serverForm, profile);
-  serverForm.elements.storedPassword.checked = true;
+  if (!server) {
+    // The first key selected for a new connection has no saved credentials to invalidate.
+    delete serverForm.dataset.identity;
+    serverForm.elements.storedPassword.checked = true;
+  }
+  if (!server || !profile.windowsAccount) serverForm.elements.storedWindowsPassword.checked = true;
   serverForm.elements.storedSSHPassword.checked = true;
   serverForm.elements.name.value = server?.name || '';
   fillFolders(server ? server.folderId : view === 'folder' ? folderID : '');
