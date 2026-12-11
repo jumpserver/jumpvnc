@@ -142,6 +142,8 @@
         <label><span data-i18n="manager.dialog.folder">所属分类</span><span class="select-field"><select name="folderId"></select></span></label>
         <label><span data-i18n="manager.dialog.host">服务器地址</span><input name="host" required placeholder="IP 地址或主机名" data-i18n-placeholder="manager.dialog.hostPlaceholder" autocomplete="off"></label>
         <label><span data-i18n="manager.dialog.port">端口</span><input name="port" type="number" min="1" max="65535" placeholder="5922"></label>
+        <label class="wide" data-access-password><span data-i18n="manager.dialog.sshPassword">SSH 密码</span><input name="sshPassword" type="password" autocomplete="new-password" placeholder="连接时输入" data-i18n-placeholder="manager.dialog.sshPasswordPlaceholder"></label>
+        <label class="checkbox-row wide" data-access-password><input name="storedSSHPassword" type="checkbox" checked><span data-i18n="manager.dialog.saveSshPassword">保存 SSH 密码</span></label>
         <div class="wide windows-fields" data-windows>
           <label><span data-i18n="manager.dialog.windowsAccount">Windows 账号</span><input name="windowsAccount" placeholder="可选" data-i18n-placeholder="common.optional" aria-describedby="managed-account-hint" autocomplete="off" spellcheck="false"></label>
           <label><span data-i18n="manager.dialog.windowsPassword">Windows 密码</span><input name="windowsPassword" type="password" autocomplete="off" placeholder="连接时输入" data-i18n-placeholder="manager.dialog.windowsPasswordPlaceholder"></label>
@@ -152,14 +154,12 @@
           <summary data-i18n="manager.dialog.advanced">高级设置</summary>
           <div class="fields">
             <label class="wide" data-user><span data-i18n="manager.dialog.sshUser">SSH 用户名</span><input name="user" placeholder="vncuser" autocomplete="off"></label>
-            <label class="wide"><span data-i18n="manager.dialog.vncPassword">VNC 密码</span><input name="vncPassword" type="password" autocomplete="new-password" placeholder="可选，连接时填写" data-i18n-placeholder="manager.dialog.vncPasswordPlaceholder"></label>
-            <label class="checkbox-row wide"><input name="storedPassword" type="checkbox" checked><span data-i18n="manager.dialog.saveVncPassword">保存 VNC 密码</span></label>
+            <label class="wide" data-vnc hidden><span data-i18n="manager.dialog.vncPassword">VNC 密码</span><input name="vncPassword" type="password" autocomplete="new-password" placeholder="可选，连接时填写" data-i18n-placeholder="manager.dialog.vncPasswordPlaceholder"></label>
+            <label class="checkbox-row wide" data-vnc hidden><input name="storedPassword" type="checkbox" checked><span data-i18n="manager.dialog.saveVncPassword">保存 VNC 密码</span></label>
             <label class="checkbox-row wide" data-vnc hidden><input name="sshTunnel" type="checkbox"><span data-i18n="manager.dialog.sshTunnel">使用 SSH 隧道</span></label>
             <label data-ssh-tunnel hidden><span data-i18n="manager.dialog.sshHost">SSH 服务器</span><input name="sshHost" autocomplete="off" disabled></label>
             <label data-ssh-tunnel hidden><span data-i18n="manager.dialog.sshPort">SSH 端口</span><input name="sshPort" type="number" min="1" max="65535" value="22" disabled></label>
             <label class="wide" data-ssh-tunnel hidden><span data-i18n="manager.dialog.sshUser">SSH 用户名</span><input name="sshUser" autocomplete="off" disabled></label>
-            <label class="wide" data-ssh-tunnel hidden><span data-i18n="manager.dialog.sshPassword">SSH 密码</span><input name="sshPassword" type="password" autocomplete="new-password" placeholder="使用 SSH 密钥时可留空" data-i18n-placeholder="manager.dialog.sshPasswordPlaceholder"></label>
-            <label class="checkbox-row wide" data-ssh-tunnel hidden><input name="storedSSHPassword" type="checkbox" checked><span data-i18n="manager.dialog.saveSshPassword">保存 SSH 密码</span></label>
             <label class="wide" data-ssh-tunnel hidden><span data-i18n="manager.dialog.jump">SSH 跳板机</span><input name="jump" placeholder="可选" data-i18n-placeholder="manager.dialog.jumpPlaceholder" autocomplete="off"></label>
             <div class="wide identity-field" data-ssh><label for="identity-path" data-i18n="manager.dialog.identity">SSH 私钥文件</label><div><input id="identity-path" name="identity" placeholder="可选" data-i18n-placeholder="common.optional" aria-describedby="identity-hint" autocomplete="off"><button type="button" name="chooseIdentity" data-i18n="manager.dialog.chooseFile">选择文件</button></div><p class="field-hint" id="identity-hint" data-i18n="connection.identityHint">留空时尝试默认 SSH 私钥或 SSH agent。</p></div>
           </div>

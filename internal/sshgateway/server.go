@@ -2,9 +2,11 @@ package sshgateway
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/jumpserver/jumpvnc/internal/svncpassword"
 	"io"
 	"log/slog"
 	"net"
@@ -20,15 +22,17 @@ import (
 )
 
 type Server struct {
-	cfg            config.Config
-	log            *slog.Logger
-	signer         ssh.Signer
-	keys           map[string]struct{}
-	files          *sftpfs.Filesystem
-	dialVNCBackend func(context.Context) (vnc.Desktop, error)
-	desktops       desktopAccess
-	Connections    *Connections
-	Managed        *ManagedLogin
+	cfg             config.Config
+	log             *slog.Logger
+	signer          ssh.Signer
+	keys            map[string]struct{}
+	passwordHash    [32]byte
+	backendPassword string
+	files           *sftpfs.Filesystem
+	dialVNCBackend  func(context.Context) (vnc.Desktop, error)
+	desktops        desktopAccess
+	Connections     *Connections
+	Managed         *ManagedLogin
 }
 
 // SetVNCDialer configures backend verification before the server begins serving.
@@ -57,6 +61,15 @@ func New(cfg config.Config, log *slog.Logger) (*Server, error) {
 		return nil, err
 	}
 	s := &Server{cfg: cfg, log: log, signer: signer, keys: keys, Connections: &Connections{}}
+	if cfg.SSH.PasswordFile != "" {
+		password, err := svncpassword.Read(cfg.SSH.PasswordFile)
+		if err != nil {
+			return nil, err
+		}
+		s.passwordHash = sha256.Sum256(password)
+		s.backendPassword = svncpassword.Desktop(password)
+		clear(password)
+	}
 	if cfg.SFTP.Mode != "disabled" {
 		s.files, err = sftpfs.Open(cfg.SFTP)
 		if err != nil {
@@ -65,6 +78,8 @@ func New(cfg config.Config, log *slog.Logger) (*Server, error) {
 	}
 	return s, nil
 }
+
+func (s *Server) DesktopPassword() string { return s.backendPassword }
 
 func (s *Server) Close() error {
 	if s.files != nil {

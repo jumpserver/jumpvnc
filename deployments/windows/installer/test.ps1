@@ -26,7 +26,7 @@ $service = Get-CimInstance Win32_Service -Filter "Name='JumpVNC'"
 $expectedCommand = '"{0}" -service -config "{1}"' -f (Join-Path $root 'bin\jumpvnc-server.exe'), (Join-Path $root 'service.yaml')
 if (-not $service -or $service.DisplayName -cne 'JumpVNC' -or $service.PathName -ne $expectedCommand -or $service.StartMode -ne 'Auto' -or $service.State -ne 'Stopped') { throw 'Incorrect service registration.' }
 if (-not (Get-NetFirewallRule -Name 'JumpVNC.Server').Enabled) { throw 'Missing firewall rule.' }
-$files = @('service.yaml', 'ssh_host_ed25519_key', 'client_ed25519_key', 'authorized_keys', 'vnc-password.txt')
+$files = @('service.yaml', 'ssh_host_ed25519_key', 'connection-password.txt')
 $before = @{}
 foreach ($file in $files) {
   $path = Join-Path $root $file

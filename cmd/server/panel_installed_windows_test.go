@@ -16,7 +16,7 @@ import (
 
 	"golang.org/x/sys/windows"
 
-	"github.com/jumpserver/jumpvnc/internal/vnc"
+	"github.com/jumpserver/jumpvnc/internal/svncpassword"
 )
 
 // The installer job runs this on its disposable Windows runner after installing
@@ -41,16 +41,16 @@ func TestInstalledManagementWindow(t *testing.T) {
 	for time.Now().Before(deadline) {
 		hwnd, _, _ = find.Call(uintptr(unsafe.Pointer(class)), 0)
 		if hwnd != 0 {
-			keys := installedControl(hwnd, idAuthorizedKeys)
+			user := installedControl(hwnd, idSSHUserInput)
 			visible, _, _ := isWindowVisible.Call(installedControl(hwnd, idRemoteList))
-			if visible != 0 && keys != 0 && strings.Contains(installedControlText(keys), "ssh-ed25519") {
+			if visible != 0 && installedControlText(user) == "vncuser" {
 				break
 			}
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
-	if hwnd == 0 || !strings.Contains(installedControlText(installedControl(hwnd, idAuthorizedKeys)), "ssh-ed25519") {
-		t.Fatal("the installed management window did not display generated authorization")
+	if hwnd == 0 || installedControlText(installedControl(hwnd, idSSHUserInput)) != "vncuser" {
+		t.Fatal("the installed management window did not display the connection account")
 	}
 	if got := installedControlText(installedControl(hwnd, idSSHListenInput)); got != "0.0.0.0:5922" {
 		t.Fatalf("unexpected default listener %q", got)
@@ -77,10 +77,8 @@ func TestInstalledManagementWindow(t *testing.T) {
 	expectVisible(idPasswordInput, false)
 	click(idRemoteBack)
 	expectVisible(idRemoteList, false)
-	expectVisible(idAccessCopy, true)
 	expectVisible(idAccessPassword, true)
 	expectVisible(idSectionPassword, false)
-	expectVisible(idSectionKeys, false)
 	click(idSectionService)
 	expectVisible(menuStart, true)
 	expectVisible(idServerVersion, true)
@@ -102,38 +100,18 @@ func TestInstalledManagementWindow(t *testing.T) {
 	if installedControlText(installedControl(hwnd, idPasswordShow)) != "显示密码" {
 		t.Fatal("leaving the password page did not mask it")
 	}
-	for _, id := range []uintptr{idConnectionCopy, idKeyCopy, idPublicCopy, idAccessCopy, idAccessPassword} {
-		if id == idKeyCopy {
-			click(idSectionAdvanced)
-			click(idSectionKeys)
-		} else if id == idAccessCopy {
-			click(idSectionAccess)
-		}
-		click(id)
-		copied := readInstalledClipboard(t)
-		switch id {
-		case idAccessPassword:
-			password, err := vnc.ReadDesktopPassword(filepath.Join(root, "vnc-password.txt"))
-			if err != nil || !bytes.Equal([]byte(copied), password) {
-				t.Fatal("copy action did not return the installed VNC password")
-			}
-			clear(password)
-		case idKeyCopy, idAccessCopy:
-			private, err := os.ReadFile(filepath.Join(root, connectionKeyName))
-			if err != nil || !bytes.Equal([]byte(copied), private) {
-				t.Fatal("copy action did not return the generated connection private key")
-			}
-			clear(private)
-		case idConnectionCopy:
-			if !strings.Contains(copied, "SVNC") || !strings.Contains(copied, "5922") || !strings.Contains(copied, "vncuser") || !strings.Contains(copied, "SHA256:") {
-				t.Fatal("copied connection information is incomplete")
-			}
-		case idPublicCopy:
-			if validatePublicKeys([]byte(copied)) != nil {
-				t.Fatal("copied authorization is not a public key")
-			}
-		}
+	click(idConnectionCopy)
+	info := readInstalledClipboard(t)
+	if !strings.Contains(info, "SVNC") || !strings.Contains(info, "vncuser") || !strings.Contains(info, "SHA256:") {
+		t.Fatal("incomplete connection information")
 	}
+	click(idSectionAccess)
+	click(idAccessPassword)
+	password, err := svncpassword.Read(filepath.Join(root, svncpassword.Filename))
+	if err != nil || !bytes.Equal([]byte(readInstalledClipboard(t)), password) || strings.Contains(info, string(password)) {
+		t.Fatal("unexpected copied connection credentials")
+	}
+	clear(password)
 	// Capture only the management window; credentials remain masked in this image.
 	if name := os.Getenv("JUMPVNC_PANEL_SCREENSHOT"); name != "" {
 		writeInstalledPanelScreenshot(t, hwnd, name)

@@ -10,7 +10,6 @@ import (
 const (
 	idSectionService = 1200 + iota
 	idSectionSSH
-	idSectionKeys
 	idSectionPassword
 	idSectionFiles
 	idSectionAccess
@@ -104,20 +103,16 @@ func (t *windowsTray) createPanelControls() error {
 	page = idSectionAccess
 	heading("JumpServer 接入", 0, 268, 77, 460)
 	p.accessInfo = label("", 0, 268, 120, 452, 60)
-	label("1. 添加隧道账号，密文类型选「SSH 密钥」", 0, 268, 188, 452, 24)
+	label("在 JumpServer 资产中添加密码账号。", 0, 268, 188, 452, 24)
 	p.accessUser = label("", 0, 268, 221, 298, 44)
-	p.accessCopy = button("复制 SSH 私钥", idAccessCopy, 578, 214, 142)
-	label("2. 在同一资产添加桌面账号，密文类型选「密码」", 0, 268, 273, 452, 24)
-	label("名称和用户名可填 vnc-desktop", 0, 268, 306, 298, 40)
-	p.accessPassword = button("复制 VNC 密码", idAccessPassword, 578, 299, 142)
-	p.accessGrant = label("", 0, 268, 355, 452, 52)
-	p.accessHint = label("", 0, 268, 409, 452, 25)
+	p.accessPassword = button("复制连接密码", idAccessPassword, 578, 214, 142)
+	p.accessGrant = label("", 0, 268, 284, 452, 52)
+	p.accessHint = label("", 0, 268, 344, 452, 25)
 
 	page = idSectionAdvanced
 	heading("高级设置", 0, 268, 77, 460)
 	button("SSH 连接", idSectionSSH, 268, 140, 160)
-	button("授权公钥", idSectionKeys, 268, 190, 160)
-	button("VNC 密码", idSectionPassword, 268, 240, 160)
+	button("连接密码", idSectionPassword, 268, 190, 160)
 
 	page = idSectionService
 	heading("服务", 0, 268, 77, 440)
@@ -144,16 +139,8 @@ func (t *windowsTray) createPanelControls() error {
 	p.connectionCopy = button("复制连接信息", idConnectionCopy, 268, 372, 136)
 	p.sshSave = button("保存并应用", idSSHSave, 604, 372, 116)
 
-	page = idSectionKeys
-	heading("SSH 授权公钥", 0, 268, 77, 460)
-	p.authorizedKeys = edit(idAuthorizedKeys, esMultiline|esWantReturn|wsVScroll, 268, 137, 452, 132)
-	p.keysHint = label("", 0, 268, 285, 452, 66)
-	p.keyCopy = button("复制连接私钥", idKeyCopy, 268, 372, 135)
-	p.publicCopy = button("复制授权公钥", idPublicCopy, 413, 372, 135)
-	p.keysSave = button("保存并应用", idKeysSave, 604, 372, 116)
-
 	page = idSectionPassword
-	heading("VNC 密码", 0, 268, 77, 460)
+	heading("连接密码", 0, 268, 77, 460)
 	label("当前密码", 0, 268, 137, 180, 22)
 	p.passwordCurrent = edit(idPasswordCurrent, esReadOnly|esPassword, 268, 165, 315, 30)
 	p.passwordShow = button("显示密码", idPasswordShow, 600, 164, 120)

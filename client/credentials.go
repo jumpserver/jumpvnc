@@ -17,9 +17,17 @@ import (
 
 func (p Profile) authMethods() ([]ssh.AuthMethod, func(), error) {
 	cleanup := func() {}
-	if p.launchKey != nil {
+	if p.launchKey != nil || p.Transport == "subsystem" {
+		if p.SSHPassword == "" {
+			return nil, cleanup, &AuthChallenge{Fields: []string{"sshPassword"}, Message: "请填写连接密码"}
+		}
 		return []ssh.AuthMethod{ssh.Password(p.SSHPassword)}, cleanup, nil
 	}
+	return p.sshIdentityMethods()
+}
+
+func (p Profile) sshIdentityMethods() ([]ssh.AuthMethod, func(), error) {
+	cleanup := func() {}
 	var passwordMethods []ssh.AuthMethod
 	if p.SSHPassword != "" {
 		passwordMethods = []ssh.AuthMethod{ssh.Password(p.SSHPassword)}

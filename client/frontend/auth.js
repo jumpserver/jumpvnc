@@ -7,7 +7,9 @@ export function missingCredentials(profile) {
   const missing = [];
   if (!profile.user.trim()) missing.push('user');
   if (profile.transport === 'subsystem' && profile.windowsAccount && !profile.storedWindowsPassword && !profile.windowsPassword) missing.push('windowsPassword');
-  if (!profile.storedPassword && !profile.vncPassword) missing.push('vncPassword');
+  if (profile.transport === 'subsystem') {
+    if (!profile.storedSSHPassword && !profile.sshPassword) missing.push('sshPassword');
+  } else if (!profile.storedPassword && !profile.vncPassword) missing.push('vncPassword');
   return missing;
 }
 

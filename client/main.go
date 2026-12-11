@@ -13,6 +13,7 @@ import (
 	"sync"
 
 	"github.com/egoist/mygo"
+	"github.com/jumpserver/jumpvnc/internal/svncpassword"
 )
 
 var transferProgress = mygo.NewEvent[Progress]("transfer-progress")
@@ -45,9 +46,18 @@ func (d *Desktop) Connect(p Profile) (Connection, error) {
 	if d.current != nil && d.current.ctx.Err() == nil {
 		return Connection{}, errors.New("已有连接，请先断开")
 	}
-	password, err := p.password()
-	if err != nil {
-		return Connection{}, err
+	var password string
+	if p.Transport == "subsystem" && p.launchKey == nil {
+		if err := svncpassword.Validate([]byte(p.SSHPassword)); err != nil {
+			return Connection{Auth: &AuthChallenge{Fields: []string{"sshPassword"}, Message: err.Error()}}, nil
+		}
+		password = svncpassword.Desktop([]byte(p.SSHPassword))
+	} else {
+		var err error
+		password, err = p.password()
+		if err != nil {
+			return Connection{}, err
+		}
 	}
 	s, url, err := openSession(p)
 	if err != nil {
@@ -55,7 +65,7 @@ func (d *Desktop) Connect(p Profile) (Connection, error) {
 		if errors.As(err, &auth) {
 			return Connection{Auth: auth}, nil
 		}
-		if p.Transport == "forward" && strings.Contains(err.Error(), "unable to authenticate") {
+		if p.launchKey == nil && (p.Transport == "forward" || p.Transport == "subsystem") && strings.Contains(err.Error(), "unable to authenticate") {
 			return Connection{Auth: &AuthChallenge{Fields: []string{"user", "sshPassword"}, Message: "SSH 认证失败，请填写账号和密码"}}, nil
 		}
 		var challenge *HostKeyChallenge

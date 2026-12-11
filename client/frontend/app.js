@@ -328,7 +328,7 @@ function applySavedServer(server) {
   serverName = server.name;
   document.title = serverName + ' · JumpVNC';
   setProfile(form, server.profile, rejectedVNCRevision);
-  $('stored-row').hidden = !server.profile.storedPassword;
+  $('stored-row').hidden = server.profile.transport === 'subsystem' || !server.profile.storedPassword;
   $('state-endpoint').textContent = desktopEndpoint(server.profile);
 }
 
@@ -525,6 +525,10 @@ function attachDesktop(profile, connection, resume) {
   });
   rfb.addEventListener('credentialsrequired', async ({ detail }) => {
     if (!current() || (resume && !connected)) return;
+    if (profile.transport === 'subsystem' && connection.password && detail.types.every(type => type === 'password')) {
+      rfb.sendCredentials({ password: connection.password });
+      return;
+    }
     const fields = detail.types.map(type => ({ username: 'vncUsername', password: 'vncPassword' })[type]).filter(Boolean);
     if (!fields.length) { await disconnect(t('viewer.status.unsupportedAuth')); return; }
     const accepted = await promptDesktopCredentials(profile, fields);

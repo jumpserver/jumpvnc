@@ -1,6 +1,6 @@
 package sshgateway
 
-// Only the service's installation key may request the machine-owned credential.
+// The authenticated installation identity must match the managed account enrollment.
 // Password decrypts it locally for one authenticated console submission.
 type ManagedLogin struct {
 	Fingerprint string

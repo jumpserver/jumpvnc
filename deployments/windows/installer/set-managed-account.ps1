@@ -20,12 +20,24 @@ if ($record) {
   }
 } elseif ($user) { throw 'JumpVNCUser already exists and is not owned by this installation.' }
 
-$key = (Get-Content -LiteralPath (Join-Path $root 'client_ed25519_key.pub') -Raw).Trim() -split '\s+'
+$key = (Get-Content -LiteralPath (Join-Path $root 'ssh_host_ed25519_key.pub') -Raw).Trim() -split '\s+'
 if ($key[0] -ne 'ssh-ed25519') { throw 'Expected the installation public key.' }
 $sha = [Security.Cryptography.SHA256]::Create()
 try { $fingerprint = 'SHA256:' + [Convert]::ToBase64String($sha.ComputeHash([Convert]::FromBase64String($key[1]))).TrimEnd('=') } finally { $sha.Dispose() }
 if ($record) {
-  if ($state.fingerprint -cne $fingerprint) { throw 'Installation public key differs from the enrolled key.' }
+  if ($state.fingerprint -cne $fingerprint) {
+    # Upgrade an existing enrollment only when its installed client key matches.
+    $oldKey = (Get-Content -LiteralPath (Join-Path $root 'client_ed25519_key.pub') -Raw).Trim() -split '\s+'
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try { $old = 'SHA256:' + [Convert]::ToBase64String($sha.ComputeHash([Convert]::FromBase64String($oldKey[1]))).TrimEnd('=') } finally { $sha.Dispose() }
+    if ($state.fingerprint -cne $old) { throw 'Managed account enrollment does not match this installation.' }
+    $state.fingerprint = $fingerprint
+    $next = "$record.$([guid]::NewGuid()).tmp"
+    try {
+      [IO.File]::WriteAllText($next,($state | ConvertTo-Json -Compress),(New-Object Text.UTF8Encoding($false)))
+      [IO.File]::Replace($next,$record,$null)
+    } finally { if (Test-Path -LiteralPath $next) { Remove-Item -LiteralPath $next } }
+  }
   $admins = Get-LocalGroupMember -SID 'S-1-5-32-544'
   if ($admins.SID.Value -contains $state.sid) { throw 'The managed desktop account must be a standard user.' }
   if ($record -eq $inactive) { Enable-LocalUser -SID $user.SID; [IO.File]::Move($inactive,$active) }

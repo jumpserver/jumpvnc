@@ -154,7 +154,9 @@
               <label class="wide"><span data-i18n="viewer.connection.protocol">协议</span><span class="select-field"><select name="protocol"><option value="svnc">SVNC</option><option value="vnc">VNC</option></select></span></label>
               <label><span data-i18n="viewer.connection.host">服务器地址</span><input name="host" required autocomplete="off" placeholder="IP 地址或主机名" data-i18n-placeholder="viewer.connection.hostPlaceholder"></label>
               <label><span data-i18n="viewer.connection.port">端口</span><input name="port" type="number" min="1" max="65535" placeholder="5922"></label>
-              <div class="wide windows-fields" data-windows>
+                    <label class="wide" data-access-password><span data-i18n="viewer.connection.sshPassword">SSH 密码</span><input name="sshPassword" type="password" autocomplete="off" placeholder="连接时输入" data-i18n-placeholder="viewer.connection.sshPasswordPlaceholder"></label>
+              <label class="checkbox-row wide" data-access-password><input name="storedSSHPassword" type="checkbox"><span data-i18n="viewer.connection.useSavedSsh">使用已保存的 SSH 密码</span></label>
+        <div class="wide windows-fields" data-windows>
                 <label><span data-i18n="viewer.connection.windowsAccount">Windows 账号</span><input name="windowsAccount" placeholder="可选" data-i18n-placeholder="common.optional" aria-describedby="managed-account-hint" autocomplete="off" spellcheck="false"></label>
                 <label><span data-i18n="viewer.connection.windowsPassword">Windows 密码</span><input name="windowsPassword" type="password" autocomplete="off" placeholder="连接时输入" data-i18n-placeholder="viewer.connection.windowsPasswordPlaceholder"></label>
                 <p class="wide field-hint" id="managed-account-hint" data-i18n="connection.managedAccountHint">服务器已启用托管账号时，留空即可使用。</p>
@@ -164,14 +166,12 @@
                 <summary data-i18n="viewer.connection.advanced">高级设置</summary>
                 <div class="fields">
                   <label class="wide" data-user><span data-i18n="viewer.connection.sshUser">SSH 用户名</span><input name="user" placeholder="vncuser" autocomplete="off"></label>
-                  <label class="wide"><span data-i18n="viewer.connection.vncPassword">VNC 密码</span><input name="vncPassword" type="password" autocomplete="off"></label>
+                  <label class="wide" data-vnc hidden><span data-i18n="viewer.connection.vncPassword">VNC 密码</span><input name="vncPassword" type="password" autocomplete="off"></label>
                   <label id="stored-row" class="checkbox-row wide" hidden><input name="storedPassword" type="checkbox"><span data-i18n="viewer.connection.useSavedVnc">使用本机已保存的 VNC 密码</span></label>
                   <label class="checkbox-row wide" data-vnc hidden><input name="sshTunnel" type="checkbox"><span data-i18n="viewer.connection.sshTunnel">使用 SSH 隧道</span></label>
                   <label data-ssh-tunnel hidden><span data-i18n="viewer.connection.sshHost">SSH 服务器</span><input name="sshHost" autocomplete="off" disabled></label>
                   <label data-ssh-tunnel hidden><span data-i18n="viewer.connection.sshPort">SSH 端口</span><input name="sshPort" type="number" min="1" max="65535" value="22" disabled></label>
                   <label class="wide" data-ssh-tunnel hidden><span data-i18n="viewer.connection.sshUser">SSH 用户名</span><input name="sshUser" autocomplete="off" disabled></label>
-                  <label class="wide" data-ssh-tunnel hidden><span data-i18n="viewer.connection.sshPassword">SSH 密码</span><input name="sshPassword" type="password" autocomplete="off" placeholder="使用 SSH 密钥时可留空" data-i18n-placeholder="viewer.connection.sshPasswordPlaceholder"></label>
-                  <label class="checkbox-row wide" data-ssh-tunnel hidden><input name="storedSSHPassword" type="checkbox"><span data-i18n="viewer.connection.useSavedSsh">使用已保存的 SSH 密码</span></label>
                   <label class="wide" data-ssh-tunnel hidden><span data-i18n="viewer.connection.jump">SSH 跳板机</span><input name="jump" autocomplete="off" placeholder="可选" data-i18n-placeholder="viewer.connection.jumpPlaceholder"></label>
                   <div class="wide identity-field" data-ssh><label for="identity-path" data-i18n="viewer.connection.identity">SSH 私钥文件</label><div><input id="identity-path" name="identity" autocomplete="off" placeholder="可选" data-i18n-placeholder="common.optional" aria-describedby="identity-hint"><button type="button" name="chooseIdentity" data-i18n="viewer.connection.chooseFile">选择文件</button></div><p class="field-hint" id="identity-hint" data-i18n="connection.identityHint">留空时尝试默认 SSH 私钥或 SSH agent。</p></div>
                 </div>

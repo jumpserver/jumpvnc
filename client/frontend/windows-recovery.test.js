@@ -30,7 +30,7 @@ test('display reconnect takes only authenticated SVNC transport fields and the a
   const expected = {
     host: 'example.test', port: 5922, user: 'transport', jump: 'jump', identity: 'key',
     knownHosts: 'hosts', hostKeyAlias: 'alias', vncUsername: 'rfb', transport: 'subsystem',
-    vncPassword: 'accepted-by-rfb',
+    vncPassword: 'accepted-by-rfb', sshPassword: 'other', storedSSHPassword: true,
   };
   assert.deepEqual(displayProfile(original, 'accepted-by-rfb'), expected);
   assert.deepEqual(displayProfile(original, ''), { ...expected, vncPassword: '' });

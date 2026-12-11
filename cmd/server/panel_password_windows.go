@@ -6,22 +6,22 @@ import (
 	"path/filepath"
 
 	"github.com/jumpserver/jumpvnc/internal/config"
-	"github.com/jumpserver/jumpvnc/internal/vnc"
+	"github.com/jumpserver/jumpvnc/internal/svncpassword"
 )
 
 const (
 	emSetPasswordChar = 0x00cc
-	passwordHint      = "新密码须为 1–8 个可打印 ASCII 字符。保存后请同步更新 JumpServer 桌面账号的密码。"
+	passwordHint      = "新密码至少 16 个字符。保存后请更新 JumpServer 中 vncuser 的密码。"
 )
 
-func desktopPasswordFile(name string, cfg config.Config) string {
-	if !cfg.SSH.AllowVNC || cfg.VNC.Engine != "libvncserver" || cfg.VNC.PasswordFile == "" {
+func connectionPasswordFile(name string, cfg config.Config) string {
+	if !cfg.SSH.AllowVNC || cfg.VNC.Engine != "libvncserver" || cfg.SSH.PasswordFile == "" {
 		return ""
 	}
-	if filepath.IsAbs(cfg.VNC.PasswordFile) {
-		return cfg.VNC.PasswordFile
+	if filepath.IsAbs(cfg.SSH.PasswordFile) {
+		return cfg.SSH.PasswordFile
 	}
-	return filepath.Join(filepath.Dir(name), cfg.VNC.PasswordFile)
+	return filepath.Join(filepath.Dir(name), cfg.SSH.PasswordFile)
 }
 
 func (t *windowsTray) setPanelPasswordFile(name string) {
@@ -74,7 +74,7 @@ func (t *windowsTray) currentPanelPasswordFile() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	name := desktopPasswordFile(t.configPath, cfg)
+	name := connectionPasswordFile(t.configPath, cfg)
 	if name == "" || name != t.panel.passwordFile {
 		return "", errors.New("VNC 后端或密码文件已更改，请重新打开管理窗口")
 	}
@@ -92,12 +92,12 @@ func (t *windowsTray) togglePanelPassword() {
 	}
 	name, err := t.currentPanelPasswordFile()
 	if err != nil {
-		showTrayError(p.window, "无法读取 VNC 密码", err)
+		showTrayError(p.window, "无法读取连接密码", err)
 		return
 	}
-	password, err := vnc.ReadDesktopPassword(name)
+	password, err := svncpassword.Read(name)
 	if err != nil {
-		showTrayError(p.window, "无法读取 VNC 密码", err)
+		showTrayError(p.window, "无法读取连接密码", err)
 		return
 	}
 	defer clear(password)
@@ -118,7 +118,7 @@ func (t *windowsTray) savePanelPassword() {
 		err = writeDesktopPassword(name, password)
 	}
 	if err != nil {
-		showTrayError(p.window, "无法保存 VNC 密码", err)
+		showTrayError(p.window, "无法保存连接密码", err)
 		return
 	}
 	p.hidePassword()
@@ -128,7 +128,7 @@ func (t *windowsTray) savePanelPassword() {
 }
 
 func writeDesktopPassword(name, password string) error {
-	if err := vnc.ValidateDesktopPassword(password); err != nil {
+	if err := svncpassword.Validate([]byte(password)); err != nil {
 		return err
 	}
 	return updateProtectedFile(name, func(original []byte) ([]byte, error) {

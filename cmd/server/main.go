@@ -9,6 +9,7 @@ import (
 	"net"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 
 	"github.com/jumpserver/jumpvnc/internal/config"
@@ -98,6 +99,24 @@ func runWithBackend(ctx context.Context, name string, log *slog.Logger, ready fu
 		return err
 	}
 	defer gateway.Close()
+	if cfg.SSH.PasswordFile != "" && cfg.SSH.AllowVNC {
+		// The native backend accepts a short password file. Place its per-run copy
+		// beside the protected SSH credential, outside any exported SFTP root.
+		f, err := os.CreateTemp(filepath.Dir(cfg.SSH.PasswordFile), ".jumpvnc-rfb-*")
+		if err != nil {
+			return err
+		}
+		defer os.Remove(f.Name())
+		_, writeErr := f.WriteString(gateway.DesktopPassword())
+		closeErr := f.Close()
+		if writeErr != nil {
+			return writeErr
+		}
+		if closeErr != nil {
+			return closeErr
+		}
+		cfg.VNC.PasswordFile = f.Name()
+	}
 	if connections != nil {
 		gateway.Connections = connections
 	}

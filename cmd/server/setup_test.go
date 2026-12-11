@@ -10,7 +10,7 @@ import (
 	"golang.org/x/crypto/ssh"
 
 	"github.com/jumpserver/jumpvnc/internal/config"
-	"github.com/jumpserver/jumpvnc/internal/vnc"
+	"github.com/jumpserver/jumpvnc/internal/svncpassword"
 )
 
 func TestInstallationGeneratesWorkingDistinctCredentialsAndPreservesUpgrades(t *testing.T) {
@@ -28,36 +28,24 @@ func TestInstallationGeneratesWorkingDistinctCredentialsAndPreservesUpgrades(t *
 		}
 		return data
 	}
-	host, err := ssh.ParsePrivateKey(read("ssh_host_ed25519_key"))
+	_, err := ssh.ParsePrivateKey(read("ssh_host_ed25519_key"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	client, err := ssh.ParsePrivateKey(read(connectionKeyName))
-	if err != nil {
-		t.Fatal(err)
+	for _, name := range []string{"client_ed25519_key", "authorized_keys", "vnc-password.txt"} {
+		if _, err := os.Stat(filepath.Join(dir, name)); !os.IsNotExist(err) {
+			t.Fatal("unexpected legacy credential", name)
+		}
 	}
-	if bytes.Equal(host.PublicKey().Marshal(), client.PublicKey().Marshal()) {
-		t.Fatal("the server and client must have separate identities")
-	}
-	if !bytes.Equal(read("authorized_keys"), ssh.MarshalAuthorizedKey(client.PublicKey())) {
-		t.Fatal("the generated client is not authorized")
-	}
-	if err := validatePublicKeys(read("authorized_keys")); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := vnc.ReadDesktopPassword(filepath.Join(dir, "vnc-password.txt")); err != nil {
+	if _, err := svncpassword.Read(filepath.Join(dir, svncpassword.Filename)); err != nil {
 		t.Fatal(err)
 	}
 	cfg, err := config.ReadSettings(name)
 	if err != nil || cfg.SSH.User != "vncuser" || cfg.SFTP.Mode != "read_write" || cfg.SFTP.Root != root || cfg.VNC.Compatibility.Enabled {
 		t.Fatalf("unexpected installation configuration: %+v, %v", cfg, err)
 	}
-	// An intentionally revoked key list must never be repopulated on upgrade.
-	if err := os.WriteFile(filepath.Join(dir, "authorized_keys"), []byte("# revoked\n"), 0600); err != nil {
-		t.Fatal(err)
-	}
 	snapshot := map[string][]byte{}
-	for _, file := range []string{"service.yaml", "ssh_host_ed25519_key", connectionKeyName, "authorized_keys", "vnc-password.txt"} {
+	for _, file := range []string{"service.yaml", "ssh_host_ed25519_key", svncpassword.Filename} {
 		snapshot[file] = read(file)
 	}
 	if err := initializeServiceFiles(name, root); err != nil {
@@ -70,14 +58,6 @@ func TestInstallationGeneratesWorkingDistinctCredentialsAndPreservesUpgrades(t *
 	}
 	if err := createInstallationFile(dir, []byte("not a file")); err == nil {
 		t.Fatal("accepted a directory in place of a credential file")
-	}
-}
-
-func TestPublicKeysRejectPrivateKeysAndUnusableAuthorization(t *testing.T) {
-	for _, input := range []string{"", "# none\n", "ssh-ed25519 invalid", "-----BEGIN OPENSSH PRIVATE KEY-----", "command=\"sh\" invalid"} {
-		if validatePublicKeys([]byte(input)) == nil {
-			t.Fatalf("accepted %q", input)
-		}
 	}
 }
 
@@ -100,7 +80,7 @@ func TestLinuxInstallationBackendAndCurrentConnectionInformation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	updated, err := config.WithSSHSettings(original, "127.0.0.1:15922", "custom-user")
+	updated, err := config.WithSSHSettings(original, "127.0.0.1:15922", "vncuser")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -111,16 +91,46 @@ func TestLinuxInstallationBackendAndCurrentConnectionInformation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, expected := range []string{"SVNC", "127.0.0.1", "15922", "custom-user", "vnc-desktop", "授权这两个账号", filepath.Join(dir, connectionKeyName), filepath.Join(dir, "vnc-password.txt")} {
+	for _, expected := range []string{"SVNC", "127.0.0.1", "15922", "vncuser", filepath.Join(dir, svncpassword.Filename)} {
 		if !bytes.Contains([]byte(info), []byte(expected)) {
 			t.Fatalf("connection information omitted %q", expected)
 		}
 	}
-	password, err := vnc.ReadDesktopPassword(filepath.Join(dir, "vnc-password.txt"))
+	password, err := svncpassword.Read(filepath.Join(dir, svncpassword.Filename))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if strings.Contains(info, string(password)) || strings.Contains(info, "PRIVATE KEY") {
 		t.Fatal("connection information included credentials")
+	}
+}
+
+func TestUpgradePackagedConfigToConnectionPassword(t *testing.T) {
+	dir := t.TempDir()
+	name := filepath.Join(dir, "service.yaml")
+	root := t.TempDir()
+	if err := initializeServiceFiles(name, root); err != nil {
+		t.Fatal(err)
+	}
+	original, err := os.ReadFile(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	legacy := strings.Replace(string(original), "password_file: connection-password.txt", "authorized_keys_file: authorized_keys", 1)
+	legacy = strings.Replace(legacy, "  engine: libvncserver", "  engine: libvncserver\n  password_file: vnc-password.txt", 1)
+	legacy = strings.Replace(legacy, ":5922", ":15922", 1)
+	if err := os.WriteFile(name, []byte(legacy), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := initializeServiceFiles(name, root); err != nil {
+		t.Fatal(err)
+	}
+	settings, err := config.ReadSettings(name)
+	if err != nil || settings.SSH.AuthorizedKeysFile != "" || settings.SSH.PasswordFile != svncpassword.Filename || settings.SSH.Listen != "0.0.0.0:15922" || settings.SFTP.Root != root || settings.VNC.PasswordFile != "" {
+		t.Fatal("unexpected upgraded settings", err)
+	}
+	backup, err := os.ReadFile(name + ".before-password")
+	if err != nil || string(backup) != legacy {
+		t.Fatal("missing original configuration", err)
 	}
 }

@@ -6,6 +6,9 @@
 
 本文尚未冻结为 v1.0，也不表示已经成为行业标准或完成 IANA 注册。第 1–9 节定义草案基线，第 10 节列出正式发布前的工作；其中的提案不能被客户端视为服务端已实现的能力。
 
+
+JumpVNC 的密码账号模式使用 `vncuser` 和完整连接密码进行 SSH 认证。账号密码按原始 UTF-8 编码，不裁剪或规范化。内部 RFB 凭据取 `HMAC-SHA256(key=UTF8(password), message=ASCII("JumpVNC/SVNC/RFB/v1"))` 的前 6 个字节，经无填充 Base64URL 编码得到 8 个 ASCII 字符。只在已认证的 SSH 隧道中使用该桌面凭据。测试向量 `test-access-password-A` 对应 `dcEgwzCN`，`test-access-password-B` 对应 `ExJCB0Xb`。
+
 ## 1. 定位与边界
 
 ### 1.1 协议与产品命名

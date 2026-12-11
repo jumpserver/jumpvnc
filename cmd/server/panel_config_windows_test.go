@@ -9,7 +9,7 @@ import (
 	"golang.org/x/sys/windows"
 
 	"github.com/jumpserver/jumpvnc/internal/config"
-	"github.com/jumpserver/jumpvnc/internal/vnc"
+	"github.com/jumpserver/jumpvnc/internal/svncpassword"
 )
 
 func TestWriteSFTPRootPreservesConfigACL(t *testing.T) {
@@ -65,22 +65,22 @@ func TestWriteSFTPRootPreservesConfigACL(t *testing.T) {
 }
 
 func TestWriteDesktopPassword(t *testing.T) {
-	name := filepath.Join(t.TempDir(), "vnc-password.txt")
+	name := filepath.Join(t.TempDir(), svncpassword.Filename)
 	original := []byte("oldpass\r\n")
 	if err := os.WriteFile(name, original, 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := writeDesktopPassword(name, "too-long-password"); err == nil {
+	if err := writeDesktopPassword(name, "too-short"); err == nil {
 		t.Fatal("accepted an invalid password")
 	}
 	if current, err := os.ReadFile(name); err != nil || !bytes.Equal(current, original) {
 		t.Fatalf("invalid edit changed the file, read error: %v", err)
 	}
-	if err := writeDesktopPassword(name, "new pass"); err != nil {
+	if err := writeDesktopPassword(name, "new test-only password"); err != nil {
 		t.Fatal(err)
 	}
-	password, err := vnc.ReadDesktopPassword(name)
-	if err != nil || string(password) != "new pass" {
+	password, err := svncpassword.Read(name)
+	if err != nil || string(password) != "new test-only password" {
 		t.Fatalf("backend cannot read the saved password, read error: %v", err)
 	}
 }

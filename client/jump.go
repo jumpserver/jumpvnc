@@ -165,7 +165,7 @@ func dialJump(ctx context.Context, destination Profile, target string) (_ net.Co
 		if destination.TrustHost == address {
 			p.TrustHost, p.TrustHostKey = destination.TrustHost, destination.TrustHostKey
 		}
-		auth, cleanup, err := p.authMethods()
+		auth, cleanup, err := p.sshIdentityMethods()
 		if err != nil {
 			return nil, fmt.Errorf("跳板机 %s: %w", address, err)
 		}

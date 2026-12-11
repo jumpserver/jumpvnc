@@ -43,14 +43,9 @@ const (
 	idSSHListenInput  = 1016
 	idSSHUserInput    = 1017
 	idSSHSave         = 1018
-	idAuthorizedKeys  = 1019
-	idKeysSave        = 1020
-	idKeyCopy         = 1021
-	idPublicCopy      = 1022
 	idConnectionCopy  = 1023
 	idSFTPMode        = 1024
 	idServerVersion   = 1025
-	idAccessCopy      = 1026
 	idAccessPassword  = 1027
 	esMultiline       = 0x0004
 	esWantReturn      = 0x1000
@@ -82,23 +77,22 @@ var (
 )
 
 type managementWindow struct {
-	window, status, start, stop, restart, lastError                             uintptr
-	admin, configEdit, version                                                  uintptr
-	sshListenInput, sshUserInput, sshSave, fingerprint                          uintptr
-	authorizedKeys, keysSave, keyCopy, publicCopy, keysHint                     uintptr
-	accessInfo, accessUser, accessCopy, accessPassword, accessGrant, accessHint uintptr
-	connectionCopy, sshHint, sftpMode                                           uintptr
-	authorizedFile, savedMode                                                   string
-	rootLabel, rootInput, rootBrowse, rootSave, rootHint                        uintptr
-	passwordCurrent, passwordShow, passwordInput                                uintptr
-	passwordSave, passwordHint                                                  uintptr
-	savedRoot                                                                   string
-	passwordFile                                                                string
-	rootEnabled                                                                 bool
-	passwordRevealed                                                            bool
-	classRegistered                                                             bool
-	layout                                                                      panelLayout
-	remote                                                                      remotePage
+	window, status, start, stop, restart, lastError                 uintptr
+	admin, configEdit, version                                      uintptr
+	sshListenInput, sshUserInput, sshSave, fingerprint              uintptr
+	accessInfo, accessUser, accessPassword, accessGrant, accessHint uintptr
+	connectionCopy, sshHint, sftpMode                               uintptr
+	savedMode                                                       string
+	rootLabel, rootInput, rootBrowse, rootSave, rootHint            uintptr
+	passwordCurrent, passwordShow, passwordInput                    uintptr
+	passwordSave, passwordHint                                      uintptr
+	savedRoot                                                       string
+	passwordFile                                                    string
+	rootEnabled                                                     bool
+	passwordRevealed                                                bool
+	classRegistered                                                 bool
+	layout                                                          panelLayout
+	remote                                                          remotePage
 }
 
 func (t *windowsTray) openPanel() {
@@ -156,7 +150,6 @@ func (t *windowsTray) createPanel() error {
 		text := windows.StringToUTF16Ptr(label)
 		sendMessage.Call(t.panel.sftpMode, cbAddString, 0, uintptr(unsafe.Pointer(text)))
 	}
-	sendMessage.Call(t.panel.authorizedKeys, 0x00c5, 1<<20, 0) // EM_SETLIMITTEXT
 	return nil
 }
 
@@ -172,7 +165,6 @@ func (t *windowsTray) updatePanel() {
 	setControlEnabled(t.panel.configEdit, t.canConfigure())
 	canApply := t.canApplyPanelSettings()
 	setControlEnabled(t.panel.sshSave, canApply && t.panel.rootEnabled)
-	setControlEnabled(t.panel.keysSave, canApply && t.panel.rootEnabled)
 	if canApply {
 		t.panel.updateRootSave()
 		t.panel.updatePasswordSave()
@@ -255,7 +247,7 @@ func (t *windowsTray) panelProc(hwnd uintptr, message uint32, wParam, lParam uin
 			t.showConnections(true)
 		case idRemoteBack:
 			t.showConnections(false)
-		case idSectionService, idSectionSSH, idSectionKeys, idSectionPassword, idSectionFiles, idSectionAccess, idSectionAdvanced:
+		case idSectionService, idSectionSSH, idSectionPassword, idSectionFiles, idSectionAccess, idSectionAdvanced:
 			if !t.panel.remote.visible {
 				t.setPanelPage(command)
 			}
@@ -271,9 +263,7 @@ func (t *windowsTray) panelProc(hwnd uintptr, message uint32, wParam, lParam uin
 			}
 		case idSSHSave:
 			t.savePanelSSH()
-		case idKeysSave:
-			t.savePanelKeys()
-		case idKeyCopy, idPublicCopy, idConnectionCopy, idAccessCopy, idAccessPassword:
+		case idConnectionCopy, idAccessPassword:
 			t.copyPanelSettings(command)
 		case idRootSave:
 			t.savePanelRoot()

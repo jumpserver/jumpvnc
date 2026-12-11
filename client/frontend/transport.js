@@ -16,15 +16,19 @@ export function syncTransport(form) {
   fields.transport.value = vnc ? tunnel ? 'forward' : 'vnc' : 'subsystem';
   for (const row of form.querySelectorAll('[data-vnc]')) row.hidden = !vnc;
   for (const row of form.querySelectorAll('[data-ssh-tunnel]')) row.hidden = !tunnel;
-  for (const row of form.querySelectorAll('[data-ssh]')) row.hidden = vnc && !tunnel;
+  for (const row of form.querySelectorAll('[data-ssh]')) row.hidden = !tunnel;
   for (const row of form.querySelectorAll('[data-user]')) row.hidden = vnc;
   form.querySelector('[data-windows]').hidden = vnc;
   const canRemember = globalThis.window?.mygo?.platform === 'darwin';
   form.querySelector('[data-windows-keychain]').hidden = !canRemember;
+  fields.storedSSHPassword.disabled = !canRemember;
   fields.windowsAccount.disabled = vnc;
   fields.storedWindowsPassword.disabled = vnc || !canRemember || !fields.windowsAccount.value.trim();
   fields.windowsPassword.disabled = vnc || !fields.windowsAccount.value.trim() ||
     (form.id === 'server-form' && (fields.storedWindowsPassword.disabled || !fields.storedWindowsPassword.checked));
+  for (const row of form.querySelectorAll('[data-access-password]')) {
+    row.hidden = vnc && !tunnel;
+  }
   fields.sshHost.disabled = !tunnel;
   fields.sshHost.required = tunnel;
   fields.sshPort.disabled = !tunnel;
@@ -77,11 +81,11 @@ export function profileFromForm(form) {
     identity: plain ? '' : f.identity.value.trim(),
     knownHosts: plain ? '' : f.knownHosts.value.trim(),
     hostKeyAlias: plain ? '' : f.hostKeyAlias.value.trim(),
-    storedPassword: f.storedPassword.checked,
-    vncPassword: f.vncPassword?.value || '',
+    storedPassword: protocol === 'vnc' && f.storedPassword.checked,
+    vncPassword: protocol === 'vnc' ? f.vncPassword?.value || '' : '',
     vncUsername: f.vncUsername?.value || '',
-    sshPassword: tunnel ? f.sshPassword?.value || '' : '',
-    storedSSHPassword: tunnel && !!f.storedSSHPassword?.checked,
+    sshPassword: !plain ? f.sshPassword?.value || '' : '',
+    storedSSHPassword: !plain && !f.storedSSHPassword.disabled && !!f.storedSSHPassword.checked,
     windowsAccount,
     windowsPassword: windowsAccount && !f.windowsPassword.disabled ? f.windowsPassword.value : '',
     storedWindowsPassword: !!windowsAccount && !f.storedWindowsPassword.disabled && f.storedWindowsPassword.checked,

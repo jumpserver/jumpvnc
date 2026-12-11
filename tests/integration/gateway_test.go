@@ -129,6 +129,16 @@ func startGatewayWithSetup(t *testing.T, mode string, setup func(*sshgateway.Ser
 		t.Fatal("accepted a different SSH username")
 	}
 	clientCfg.User = cfg.SSH.User
+	if cfg.SSH.PasswordFile != "" {
+		for _, wrong := range []ssh.AuthMethod{ssh.PublicKeys(signer), ssh.Password("test-access-password-B"), ssh.Password("dcEgwzCN")} {
+			clientCfg.Auth = []ssh.AuthMethod{wrong}
+			if rejected, err := ssh.Dial("tcp4", listener.Addr().String(), clientCfg); err == nil {
+				rejected.Close()
+				t.Fatal("accepted the wrong credential")
+			}
+		}
+		clientCfg.Auth = []ssh.AuthMethod{ssh.Password("test-access-password-A")}
+	}
 	client, err := ssh.Dial("tcp4", listener.Addr().String(), clientCfg)
 	if err != nil {
 		t.Fatal(err)
@@ -436,5 +446,35 @@ func TestVNCSubsystemRejectsUnavailableBackend(t *testing.T) {
 	defer session.Close()
 	if err := session.RequestSubsystem("vnc"); err == nil {
 		t.Fatal("accepted unavailable desktop")
+	}
+}
+
+func TestPasswordAccountOpensDesktop(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "connection-password.txt")
+	if err := os.WriteFile(file, []byte("test-access-password-A"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	client, _, _ := startGatewayWithSetup(t, "disabled", func(s *sshgateway.Server) {
+		if s.DesktopPassword() != "dcEgwzCN" {
+			t.Fatal("RFB credential mismatch")
+		}
+	}, func(c *config.Config) {
+		c.SSH.User = "vncuser"
+		c.SSH.AuthorizedKeysFile = ""
+		c.SSH.PasswordFile = file
+	})
+	channel, requests, err := client.OpenChannel("session", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer channel.Close()
+	go ssh.DiscardRequests(requests)
+	ok, err := channel.SendRequest("subsystem", true, ssh.Marshal(struct{ Name string }{"vnc"}))
+	if !ok || err != nil {
+		t.Fatal("desktop subsystem unavailable", err)
+	}
+	var greeting [12]byte
+	if _, err := io.ReadFull(channel, greeting[:]); err != nil || string(greeting[:]) != "RFB 003.008\n" {
+		t.Fatal("desktop greeting", err)
 	}
 }

@@ -26,3 +26,6 @@ require (
 )
 
 tool github.com/egoist/mygo/cmd/mygo
+
+require github.com/jumpserver/jumpvnc v0.0.0
+replace github.com/jumpserver/jumpvnc => ..

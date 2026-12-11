@@ -1,9 +1,7 @@
 package main
 
 import (
-	"errors"
 	"fmt"
-	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -13,7 +11,7 @@ import (
 	"golang.org/x/sys/windows"
 
 	"github.com/jumpserver/jumpvnc/internal/config"
-	"github.com/jumpserver/jumpvnc/internal/vnc"
+	"github.com/jumpserver/jumpvnc/internal/svncpassword"
 )
 
 func settingPath(name, path string) string {
@@ -23,16 +21,8 @@ func settingPath(name, path string) string {
 	return filepath.Join(filepath.Dir(name), path)
 }
 
-func (t *windowsTray) refreshPanelAuthorization(cfg config.Config) {
+func (t *windowsTray) refreshPanelHostKey(cfg config.Config) {
 	p := &t.panel
-	p.authorizedFile = settingPath(t.configPath, cfg.SSH.AuthorizedKeysFile)
-	keys, err := os.ReadFile(p.authorizedFile)
-	if err == nil && len(keys) <= 1<<20 {
-		setControlText(p.authorizedKeys, strings.ReplaceAll(strings.ReplaceAll(string(keys), "\r\n", "\n"), "\n", "\r\n"))
-		setControlText(p.keysHint, "已自动生成连接密钥。也可粘贴自己的公钥，每行一个。")
-	} else {
-		setControlText(p.keysHint, "无法读取授权公钥，请检查高级配置。")
-	}
 	key, err := os.ReadFile(settingPath(t.configPath, cfg.SSH.HostKeyFile))
 	if err == nil {
 		defer clear(key)
@@ -60,31 +50,6 @@ func (t *windowsTray) savePanelSSH() {
 	t.applyPanelSettings()
 }
 
-func (t *windowsTray) savePanelKeys() {
-	p := &t.panel
-	if !t.canApplyPanelSettings() || p.authorizedFile == "" {
-		return
-	}
-	keys := []byte(strings.TrimSpace(controlText(p.authorizedKeys)) + "\n")
-	if err := validatePublicKeys(keys); err != nil {
-		showTrayError(p.window, "无法保存授权公钥", err)
-		return
-	}
-	cfg, err := config.ReadSettings(t.configPath)
-	if err == nil && settingPath(t.configPath, cfg.SSH.AuthorizedKeysFile) != p.authorizedFile {
-		err = errors.New("授权文件已更改，请重新打开窗口")
-	}
-	if err == nil {
-		err = updateProtectedFile(p.authorizedFile, func([]byte) ([]byte, error) { return keys, nil })
-	}
-	if err != nil {
-		showTrayError(p.window, "无法保存授权公钥", err)
-		return
-	}
-	t.applyPanelSettings()
-	setControlText(p.keysHint, "公钥已保存，正在应用；已移除的公钥将无法重新连接。")
-}
-
 func (t *windowsTray) applyPanelSettings() {
 	// Do not save another change halfway through a restart: all save controls
 	// are disabled while the controller is busy (see updatePanel).
@@ -109,52 +74,16 @@ func (t *windowsTray) copyPanelSettings(command uintptr) {
 	var text string
 	if err == nil {
 		switch command {
-		case idKeyCopy, idAccessCopy:
-			var private []byte
-			private, err = os.ReadFile(filepath.Join(filepath.Dir(t.configPath), connectionKeyName))
-			if err == nil {
-				defer clear(private)
-				var signer ssh.Signer
-				signer, err = ssh.ParsePrivateKey(private)
-				if err == nil {
-					var authorized []byte
-					authorized, err = os.ReadFile(settingPath(t.configPath, cfg.SSH.AuthorizedKeysFile))
-					if err == nil && !authorizedContains(authorized, signer.PublicKey()) {
-						err = errors.New("自动生成的连接密钥已不在授权列表中，请使用你配置的客户端私钥")
-					}
-				}
-				text = string(private)
-			}
-		case idPublicCopy:
-			text = controlText(t.panel.authorizedKeys)
 		case idAccessPassword:
 			var password []byte
-			password, err = vnc.ReadDesktopPassword(desktopPasswordFile(t.configPath, cfg))
+			password, err = svncpassword.Read(connectionPasswordFile(t.configPath, cfg))
 			if err == nil {
 				text = string(password)
 				clear(password)
 			}
 		case idConnectionCopy:
-			var password []byte
-			password, err = vnc.ReadDesktopPassword(desktopPasswordFile(t.configPath, cfg))
-			if err == nil {
-				defer clear(password)
-				_, port, _ := net.SplitHostPort(cfg.SSH.Listen)
-				var addresses []string
-				if interfaces, addressErr := net.InterfaceAddrs(); addressErr == nil {
-					for _, address := range interfaces {
-						ip, _, parseErr := net.ParseCIDR(address.String())
-						if parseErr == nil && ip.To4() != nil && !ip.IsLoopback() {
-							addresses = append(addresses, ip.String())
-						}
-					}
-				}
-				if len(addresses) == 0 {
-					host, _ := os.Hostname()
-					addresses = []string{host}
-				}
-				text = fmt.Sprintf("协议: SVNC\r\n服务器: %s\r\n端口: %s\r\n用户名: %s\r\nVNC 密码: %s\r\n主机指纹: %s\r\n", strings.Join(addresses, ", "), port, cfg.SSH.User, password, controlText(t.panel.fingerprint))
-			}
+			text = fmt.Sprintf("%s\r\n用户名: %s\r\n主机指纹: %s", strings.ReplaceAll(accessAccountInfo(cfg), "\n", "\r\n"), cfg.SSH.User, controlText(t.panel.fingerprint))
+
 		}
 	}
 	if err == nil {
@@ -164,12 +93,9 @@ func (t *windowsTray) copyPanelSettings(command uintptr) {
 		showTrayError(t.panel.window, "无法复制", err)
 		return
 	}
-	hint := t.panel.keysHint
-	if command == idAccessCopy || command == idAccessPassword {
+	hint := t.panel.sshHint
+	if command == idAccessPassword {
 		hint = t.panel.accessHint
-	}
-	if command == idConnectionCopy {
-		hint = t.panel.sshHint
 	}
 	setControlText(hint, "已复制到剪贴板。")
 }

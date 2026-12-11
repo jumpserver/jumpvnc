@@ -150,7 +150,7 @@ func testAutomaticIdentity(t *testing.T, source string) {
 	}()
 	t.Cleanup(func() { listener.Close(); <-done })
 	addr := listener.Addr().(*net.TCPAddr)
-	profile := Profile{Host: "127.0.0.1", Port: addr.Port, Transport: "subsystem"}
+	profile := Profile{Host: "127.0.0.1", Port: addr.Port, VNCPort: 5900, Transport: "forward"}
 	desktop := &Desktop{}
 	connection, err := desktop.Connect(profile)
 	if err != nil || connection.HostKey == nil || connection.URL != "" {

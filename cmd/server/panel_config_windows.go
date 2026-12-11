@@ -44,7 +44,6 @@ func (t *windowsTray) refreshPanelSettings(keepDraft bool) {
 		setControlText(p.fingerprint, "无法读取配置文件")
 		setControlText(p.sshListenInput, "")
 		setControlText(p.sshUserInput, "")
-		setControlText(p.authorizedKeys, "")
 		setControlText(p.rootLabel, "根目录")
 		hint := "请打开 YAML 配置检查文件内容。"
 		if !t.canConfigure() {
@@ -52,22 +51,21 @@ func (t *windowsTray) refreshPanelSettings(keepDraft bool) {
 		}
 		setControlText(p.rootHint, hint)
 		setControlText(p.passwordHint, hint)
-		setControlText(p.keysHint, hint)
 		setControlText(p.accessInfo, hint)
 		setControlText(p.accessUser, "")
 		setControlText(p.accessGrant, "")
 		setControlText(p.accessHint, "")
 	} else {
-		t.setPanelPasswordFile(desktopPasswordFile(t.configPath, cfg))
+		t.setPanelPasswordFile(connectionPasswordFile(t.configPath, cfg))
 		setControlText(p.sshListenInput, cfg.SSH.Listen)
 		setControlText(p.sshUserInput, cfg.SSH.User)
 		setControlText(p.accessInfo, strings.ReplaceAll(accessAccountInfo(cfg), "\n", "\r\n"))
 		setControlText(p.accessUser, "用户名: "+cfg.SSH.User)
-		setControlText(p.accessGrant, accessGrantInfo(cfg))
-		if cfg.SSH.AllowVNC && desktopPasswordFile(t.configPath, cfg) == "" {
+		setControlText(p.accessGrant, accessGrantInfo())
+		if cfg.SSH.AllowVNC && connectionPasswordFile(t.configPath, cfg) == "" {
 			setControlText(p.accessHint, "请从外部 VNC 服务获取桌面密码。")
 		}
-		t.refreshPanelAuthorization(cfg)
+		t.refreshPanelHostKey(cfg)
 		p.rootEnabled = true
 		p.savedMode = cfg.SFTP.Mode
 		sendMessage.Call(p.sftpMode, cbSetCurSel, uintptr(sftpModeIndex(cfg.SFTP.Mode)), 0)
@@ -80,13 +78,13 @@ func (t *windowsTray) refreshPanelSettings(keepDraft bool) {
 		}
 		setControlText(p.rootHint, "")
 	}
-	setControlEnabled(p.accessCopy, err == nil && cfg.SSH.AllowVNC)
-	setControlEnabled(p.accessPassword, err == nil && desktopPasswordFile(t.configPath, cfg) != "")
+	setControlEnabled(p.accessPassword, err == nil && connectionPasswordFile(t.configPath, cfg) != "")
 	setControlEnabled(p.rootInput, p.rootEnabled)
 	setControlEnabled(p.rootBrowse, p.rootEnabled)
-	for _, control := range []uintptr{p.sshListenInput, p.sshUserInput, p.sshSave, p.authorizedKeys, p.keysSave, p.keyCopy, p.publicCopy, p.connectionCopy, p.sftpMode} {
+	for _, control := range []uintptr{p.sshListenInput, p.sshSave, p.connectionCopy, p.sftpMode} {
 		setControlEnabled(control, err == nil)
 	}
+	setControlEnabled(p.sshUserInput, err == nil && cfg.SSH.PasswordFile == "")
 	p.updateRootSave()
 }
 

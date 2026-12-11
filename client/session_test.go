@@ -5,6 +5,7 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/pem"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -59,6 +60,12 @@ func testDesktopSession(t *testing.T, transport string) {
 		t.Fatal(err)
 	}
 	serverConfig := &ssh.ServerConfig{PublicKeyCallback: func(_ ssh.ConnMetadata, _ ssh.PublicKey) (*ssh.Permissions, error) { return nil, nil }}
+	serverConfig.PasswordCallback = func(conn ssh.ConnMetadata, password []byte) (*ssh.Permissions, error) {
+		if conn.User() != "desktop" || string(password) != "test-access-password-A" {
+			return nil, fmt.Errorf("invalid password")
+		}
+		return nil, nil
+	}
 	serverConfig.AddHostKey(host)
 	var forwards, subsystems atomic.Int32
 	var loginRequests atomic.Int32
@@ -134,7 +141,7 @@ func testDesktopSession(t *testing.T, transport string) {
 	}()
 	_, port, _ := net.SplitHostPort(listener.Addr().String())
 	portNumber, _ := strconv.Atoi(port)
-	profile := Profile{Host: "127.0.0.1", Port: portNumber, User: "desktop", Identity: identity, KnownHosts: hosts, Transport: transport, VNCPort: 5900}
+	profile := Profile{Host: "127.0.0.1", Port: portNumber, User: "desktop", Identity: identity, SSHPassword: "test-access-password-A", KnownHosts: hosts, Transport: transport, VNCPort: 5900}
 	if transport == "subsystem_denied" || transport == "windows_recovery" {
 		profile.Transport = "subsystem"
 	}
