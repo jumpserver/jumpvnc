@@ -40,9 +40,7 @@ const (
 	nifShowTip        = 0x80
 	notifyVersion4    = 4
 	idiApplication    = 32512
-	siidDesktopPC     = 94
-	shgsiIcon         = 0x100
-	shgsiSmallIcon    = 0x001
+	jumpVNCIconID     = 1
 	mfGrayed          = 0x0001
 	mfSeparator       = 0x0800
 	tpmRightButton    = 0x0002
@@ -83,7 +81,6 @@ var (
 	setTimer                  = user32.NewProc("SetTimer")
 	killTimer                 = user32.NewProc("KillTimer")
 	loadIcon                  = user32.NewProc("LoadIconW")
-	destroyIcon               = user32.NewProc("DestroyIcon")
 	getCursorPos              = user32.NewProc("GetCursorPos")
 	createPopupMenu           = user32.NewProc("CreatePopupMenu")
 	appendMenu                = user32.NewProc("AppendMenuW")
@@ -92,7 +89,6 @@ var (
 	setForegroundWindow       = user32.NewProc("SetForegroundWindow")
 	trackPopupMenu            = user32.NewProc("TrackPopupMenu")
 	notifyIcon                = shell32.NewProc("Shell_NotifyIconW")
-	getStockIcon              = shell32.NewProc("SHGetStockIconInfo")
 )
 
 // These structures mirror the Win32 ABI, including unused fields.
@@ -127,13 +123,6 @@ type notificationIcon struct {
 	infoFlags          uint32
 	guid               windows.GUID
 	balloonIcon        uintptr
-}
-
-type stockIconInfo struct {
-	size              uint32
-	icon              uintptr
-	imageIndex, index int32
-	path              [windows.MAX_PATH]uint16
 }
 
 type windowsTray struct {
@@ -211,12 +200,8 @@ func runWindowsTray(ctx context.Context, name string, registration *serviceRegis
 		return run(ctx, name, log, nil, nil)
 	}
 	defer destroyWindow.Call(tray.window)
-	var stock stockIconInfo
-	stock.size = uint32(unsafe.Sizeof(stock))
-	if hr, _, _ := getStockIcon.Call(siidDesktopPC, shgsiIcon|shgsiSmallIcon, uintptr(unsafe.Pointer(&stock))); hr == 0 && stock.icon != 0 {
-		tray.icon = stock.icon
-		defer destroyIcon.Call(stock.icon)
-	} else {
+	tray.icon, _, _ = loadIcon.Call(tray.instance, jumpVNCIconID)
+	if tray.icon == 0 {
 		tray.icon, _, _ = loadIcon.Call(0, idiApplication)
 	}
 	defer tray.notify(nimDelete, tray.iconData())
