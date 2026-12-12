@@ -26,20 +26,19 @@ button.danger:hover:enabled { background: #fff4f4; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
 
 #control-center {
-  position: fixed; inset: 6px 8px auto auto; margin: 0; width: min(252px, calc(100vw - 16px));
+  position: fixed; inset: 6px 8px auto auto; margin: 0; width: min(160px, calc(100vw - 16px));
   padding: 8px; border: 1px solid #cbd2d7; border-radius: 10px; box-shadow: 0 8px 28px #18252c28;
 }
 #control-center[open] { display: flex; flex-direction: column; }
 #control-center::backdrop { background: transparent; }
 #control-title { margin: 3px 8px 7px; color: #35434d; font-size: 13px; }
-.toolbar { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; }
+.toolbar { display: grid; gap: 2px; }
 .tool-button {
   position: relative; display: flex; align-items: center; gap: 8px; height: 35px; padding: 0 8px;
   background: transparent; border: 0; color: #43525c; text-align: start;
 }
 .tool-button svg { width: 17px; height: 17px; }
 .tool-button:hover:enabled, .tool-button[aria-expanded="true"] { background: #e8edec; color: #303b49; }
-#transfer-dot { position: absolute; width: 5px; height: 5px; border-radius: 50%; background: var(--accent); right: 5px; top: 7px; }
 
 .workspace { display: flex; position: relative; min-height: 0; min-width: 0; overflow: hidden; }
 .desktop { position: relative; flex: 1; min-width: 0; min-height: 0; background: #101217; }

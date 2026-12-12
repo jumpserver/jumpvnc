@@ -118,7 +118,7 @@ Server packages are built on Debian 13 for amd64 and arm64. Other distributions 
 2. Add an SVNC connection using the server address, port (default 5922), and username `vncuser`.
 3. Verify the SSH host fingerprint and enter the full **connection password**. The Windows Server exposes it under **设置 → JumpServer 接入 → 复制连接密码**. On Linux the protected credential file is `connection-password.txt`.
 4. On a locked Windows desktop, enter your Windows credentials on the remote sign-in screen.
-5. After the desktop opens, click **Files** to browse remote directories. Drag files from your computer into the panel to upload, or select a file and download it. File management requires SFTP to be enabled on the server.
+5. After the desktop opens, click **File transfer** in the title bar to browse remote directories. Drag files from your computer into the panel to upload, or select a file and download it. File management requires SFTP to be enabled on the server.
 6. Use **Settings** to switch between **Sharp** and **Video** modes. While the window is active, the text clipboard syncs in both directions automatically.
 
 On a Windows physical desktop, right-click the JumpVNC tray icon and choose **远程连接** (Remote connections) to see source addresses and connection durations and to disconnect selected or all desktop sessions. The management window opens on **当前连接** (Current connections). Select **设置** (Settings) for service controls, credentials and file transfer.

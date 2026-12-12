@@ -23,6 +23,7 @@ type Manager struct {
 	libraryLabel   string
 	closeLabel     string
 	controlLabel   string
+	filesLabel     string
 	networkLabel   string
 	importsMu      sync.Mutex
 	pendingImports []string
