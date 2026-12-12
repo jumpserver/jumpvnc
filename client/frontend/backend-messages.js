@@ -94,6 +94,7 @@ const english = new Map(Object.entries({
 }));
 
 const patterns = [
+  [/^连接密码至少需要 (\d+) 个字符，最多 (\d+) 字节，且不能包含控制字符$/, 'The connection password must contain at least $1 characters, at most $2 bytes, and no control characters.'],
   [/^连接 VNC: ([\s\S]+)$/, 'Connect VNC: $1'],
   [/^打开本机 VNC 桥接: ([\s\S]+)$/, 'Open local VNC bridge: $1'],
   [/^打开桌面通道: ([\s\S]+)$/, 'Open desktop channel: $1'],

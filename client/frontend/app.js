@@ -106,7 +106,7 @@ function showPanel(name) {
   activePanel = name;
   filesPanel.hidden = name !== 'files';
   $('settings-panel').hidden = name !== 'settings';
-  $('files-toggle').setAttribute('aria-expanded', String(name === 'files'));
+  syncTabFiles();
   $('settings-toggle').setAttribute('aria-expanded', String(name === 'settings'));
   if (name === 'files' && connected && filesAvailable) readDirectory(directory);
 }
@@ -275,6 +275,10 @@ function showConnectionError(message, detail = '') {
   $('state-error').hidden = !message;
 }
 
+function syncTabFiles() {
+  window.mygo.call('Manager.SetTabFiles', connected && filesAvailable, activePanel === 'files', transferring).catch(console.error);
+}
+
 function syncControls() {
   $('connect').disabled = !profileReady || savingConnection || connecting || connected || disconnecting;
   $('connect').textContent = connecting ? t('common.connecting') : t('common.connect');
@@ -285,11 +289,10 @@ function syncControls() {
   $('upload').disabled = !connected || !filesAvailable || transferring;
   $('download').disabled = !connected || !filesAvailable || transferring || !selection?.regular;
   $('mkdir').disabled = !connected || !filesAvailable || transferring;
-  $('files-toggle').disabled = !connected || !filesAvailable;
+  syncTabFiles();
   $('clipboard-toggle').disabled = !connected;
   $('send-secure-attention').disabled = !connected;
   $('settings-offline').hidden = connected || connecting;
-  $('transfer-dot').hidden = !transferring;
   $('drop-label').textContent = connected && !filesAvailable ? t('viewer.files.unavailable')
     : transferring ? t('viewer.files.transferring') : t('viewer.files.dropHere');
 }
@@ -791,7 +794,13 @@ window.addEventListener('storage', event => {
     if (client) client.cursorMode = $('cursor-mode').value;
   }
 });
-$('files-toggle').addEventListener('click', () => showPanel(activePanel === 'files' ? null : 'files'));
+window.mygo.on('toggle-file-transfer', () => {
+  if (!connected || !filesAvailable) return;
+  if ($('sound-dialog').open) $('sound-dialog').close();
+  if (diagnostics.open) diagnostics.close();
+  if (controls.open) controls.close();
+  if (!document.querySelector('dialog[open]')) showPanel(activePanel === 'files' ? null : 'files');
+});
 $('settings-toggle').addEventListener('click', () => showPanel(activePanel === 'settings' ? null : 'settings'));
 $('send-secure-attention').addEventListener('click', () => {
   if (!connected || !client) return;
@@ -804,7 +813,10 @@ $('settings-close').addEventListener('click', () => showPanel(null));
 window.mygo.on('toggle-desktop-controls', () => {
   if (diagnostics.open) diagnostics.close();
   if (controls.open) controls.close();
-  else if (!document.querySelector('dialog[open]')) controls.showModal();
+  else if (!document.querySelector('dialog[open]')) {
+    if (activePanel) showPanel(null);
+    controls.showModal();
+  }
 });
 window.mygo.on('tab-network-status', x => {
   if (diagnostics.open) { diagnostics.close(); return; }

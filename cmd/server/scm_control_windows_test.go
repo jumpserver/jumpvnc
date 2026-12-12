@@ -33,7 +33,10 @@ func TestInstalledServiceTrayUI(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer destroyWindow.Call(tray.window)
-	tray.icon, _, _ = loadIcon.Call(0, idiApplication)
+	tray.icon, _, _ = loadIcon.Call(tray.instance, jumpVNCIconID)
+	if tray.icon == 0 {
+		t.Fatal("missing JumpVNC application icon")
+	}
 	tray.refreshIcon()
 	defer tray.notify(nimDelete, tray.iconData())
 	if !tray.notify(nimModify, tray.iconData()) {

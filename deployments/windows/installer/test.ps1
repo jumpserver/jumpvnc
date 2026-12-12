@@ -10,6 +10,11 @@ function Install-JumpVNC([switch]$LegacyLoginTasks) {
 $root = Join-Path $env:ProgramFiles 'JumpVNC'
 if ((Test-Path $root) -or (Get-LocalUser JumpVNCUser -ErrorAction SilentlyContinue)) { throw 'Run this test on a clean disposable Windows machine.' }
 Install-JumpVNC -LegacyLoginTasks
+$link = Join-Path ([Environment]::GetFolderPath('CommonPrograms')) 'JumpVNC\JumpVNC Server.lnk'
+if (-not (Test-Path -LiteralPath $link)) { throw 'Missing Start menu shortcut.' }
+$icon = (New-Object -ComObject WScript.Shell).CreateShortcut($link).IconLocation
+$agent = Join-Path $root 'bin\jumpvnc-server.exe'
+if ($icon -notmatch ('^"?' + [regex]::Escape($agent) + '"?,\s*0$')) { throw "Unexpected Start menu icon: $icon" }
 $dll = Join-Path $root 'backends\windows\jumpvnc-credential-provider.dll'
 if (Test-Path $dll) { throw 'A new installation included the old sign-in DLL.' }
 $payload = @(

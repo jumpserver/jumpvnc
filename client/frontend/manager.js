@@ -629,7 +629,7 @@ syncLayoutButton();
 $('language').value = getLocale();
 $('language').addEventListener('change', event => setLocale(event.target.value));
 function syncTabLabels() {
-  call('SetTabLabels', t('manager.tabs.library'), t('common.close'), t('viewer.toolbar.controls'), t('viewer.diagnostics.title')).catch(console.error);
+  call('SetTabLabels', t('manager.tabs.library'), t('common.close'), t('viewer.toolbar.controls'), t('viewer.diagnostics.title'), t('viewer.files.title')).catch(console.error);
 }
 window.mygo.on('library-titlebar', ({ Left, Right, Height }) => {
   const style = document.documentElement.style;

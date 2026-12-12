@@ -3,16 +3,16 @@ package main
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"path/filepath"
 
 	"github.com/jumpserver/jumpvnc/internal/config"
 	"github.com/jumpserver/jumpvnc/internal/svncpassword"
 )
 
-const (
-	emSetPasswordChar = 0x00cc
-	passwordHint      = "新密码至少 16 个字符。保存后请更新 JumpServer 中 vncuser 的密码。"
-)
+const emSetPasswordChar = 0x00cc
+
+var passwordHint = fmt.Sprintf("新密码至少 %d 个字符。保存后请更新 JumpServer 中 vncuser 的密码。", svncpassword.MinCharacters)
 
 func connectionPasswordFile(name string, cfg config.Config) string {
 	if !cfg.SSH.AllowVNC || cfg.VNC.Engine != "libvncserver" || cfg.SSH.PasswordFile == "" {

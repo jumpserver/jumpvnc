@@ -17,6 +17,7 @@ const (
 
 var networkStatus = mygo.NewEvent[float32]("tab-network-status")
 var toggleControls = mygo.NewEvent[bool]("toggle-desktop-controls")
+var toggleFiles = mygo.NewEvent[bool]("toggle-file-transfer")
 var libraryTitleBar = mygo.NewEvent[ui.TitleBar]("library-titlebar")
 var libraryShown = mygo.NewEvent[bool]("library-shown")
 
@@ -25,6 +26,7 @@ var (
 	libraryIcon  = tabIcon("M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z")
 	desktopIcon  = tabIcon("M5 4h14q2 0 2 2v9q0 2-2 2H5q-2 0-2-2V6q0-2 2-2z M12 17v4 M8 21h8")
 	controlsIcon = tabIcon("M4 7h7m4 0h5M4 17h2m4 0h10 M11 4v6 M7 14v6")
+	filesIcon    = tabIcon("M7 20V4m-4 4 4-4 4 4 M17 4v16m-4-4 4 4 4-4")
 	closeIcon    = tabIcon("M6 6l12 12 M18 6L6 18")
 )
 
@@ -33,11 +35,14 @@ func tabIcon(path string) *ui.SVG {
 }
 
 type workspaceTab struct {
-	serverID string
-	title    string
-	view     *mygo.WebView
-	online   bool
-	signal   int
+	serverID       string
+	title          string
+	view           *mygo.WebView
+	online         bool
+	signal         int
+	filesAvailable bool
+	filesOpen      bool
+	transferring   bool
 }
 
 func (m *Manager) showWindow() {
@@ -45,6 +50,7 @@ func (m *Manager) showWindow() {
 		return
 	}
 	m.libraryLabel, m.closeLabel, m.controlLabel, m.networkLabel = "连接管理", "关闭", "工具", "网络状态"
+	m.filesLabel = "文件传输"
 	win := mygo.NewWindow(mygo.WindowOptions{
 		Title: managerWindowTitle, Width: 1180, Height: 780, MinWidth: 880, MinHeight: 580,
 		TitleBarStyle: mygo.TitleBarHidden, TitleBarHeight: tabBarHeight,
@@ -124,10 +130,11 @@ func (m *Manager) confirmWindowClose(e *mygo.CloseEvent) {
 	}
 }
 
-func (m *Manager) SetTabLabels(ctx context.Context, library, close, controls, network string) {
+func (m *Manager) SetTabLabels(ctx context.Context, library, close, controls, network, files string) {
 	mygo.RunOnMain(func() {
 		if len(m.tabs) > 0 && m.tabs[0].view.Page() == mygo.CallerPage(ctx) {
 			m.libraryLabel, m.closeLabel, m.controlLabel, m.networkLabel = library, close, controls, network
+			m.filesLabel = files
 			libraryTitleBar.EmitPage(m.tabs[0].view.Page(), m.libraryBar)
 			m.window.Invalidate()
 		}
@@ -149,6 +156,21 @@ func (m *Manager) SetTabSignal(ctx context.Context, online bool, signal int) {
 				m.window.Invalidate()
 			}
 			return
+		}
+	})
+}
+
+func (m *Manager) SetTabFiles(ctx context.Context, available, open, transferring bool) {
+	page := mygo.CallerPage(ctx)
+	mygo.RunOnMain(func() {
+		for _, tab := range m.tabs {
+			if tab.view.Page() == page {
+				if tab.filesAvailable != available || tab.filesOpen != open || tab.transferring != transferring {
+					tab.filesAvailable, tab.filesOpen, tab.transferring = available, open, transferring
+					m.window.Invalidate()
+				}
+				return
+			}
 		}
 	})
 }
@@ -283,23 +305,41 @@ func (m *Manager) drawTabBar(c *ui.Context, bar ui.TitleBar) {
 			})
 		})
 		if m.selected > 0 {
-			button := ui.ButtonBase(c).Height(24).Margin(0, 0, 0, 8).Padding(0, 7).Radius(6).
-				AlignItems(ui.Center).Gap(6).Label(m.controlLabel)
-			if button.Hovered() || button.FocusVisible() {
-				button.Background(ui.Hex("#cbd3d9"))
+			tab := m.tabs[m.selected]
+			if tab.filesAvailable && drawTabAction(c, "files", m.filesLabel, filesIcon, tab.filesOpen, tab.transferring) {
+				toggleFiles.EmitPage(tab.view.Page(), true)
 			}
-			button.Children(func() {
-				ui.Icon(c, controlsIcon).Width(15).Height(15).TextColor(ui.Hex("#41505a"))
-				ui.Text(c, m.controlLabel).FontSize(12).TextColor(ui.Hex("#37454f")).SingleLine()
-			})
-			if button.Clicked() {
-				toggleControls.EmitPage(m.tabs[m.selected].view.Page(), true)
+			if drawTabAction(c, "tools", m.controlLabel, controlsIcon, false, false) {
+				toggleControls.EmitPage(tab.view.Page(), true)
 			}
 		}
 	})
 	if toClose != -1 {
 		m.closeTab(toClose)
 	}
+}
+
+func drawTabAction(c *ui.Context, key, label string, icon *ui.SVG, active, busy bool) bool {
+	button := ui.ButtonBase(c.Key(key)).Height(24).Margin(0, 0, 0, 4).Padding(0, 8).Radius(6).
+		AlignItems(ui.Center).Gap(6).Label(label)
+	ink := ui.Hex("#37454f")
+	if active {
+		button.Background(ui.Hex("#c9ddd6"))
+		ink = ui.Hex("#205c49")
+	} else if button.Hovered() || button.FocusVisible() {
+		button.Background(ui.Hex("#cbd3d9"))
+	}
+	if key == "files" {
+		button.Expanded(active)
+	}
+	button.Children(func() {
+		ui.Icon(c, icon).Width(15).Height(15).TextColor(ink)
+		ui.Text(c, label).FontSize(12).TextColor(ink).SingleLine()
+		if busy {
+			ui.Box(c).Width(5).Height(5).Radius(3).Background(ui.Hex("#158567"))
+		}
+	})
+	return button.Clicked()
 }
 
 func (m *Manager) drawWorkspace(c *ui.Context) {
