@@ -796,6 +796,7 @@ window.addEventListener('storage', event => {
 });
 window.mygo.on('toggle-file-transfer', () => {
   if (!connected || !filesAvailable) return;
+  if ($('sound-dialog').open) $('sound-dialog').close();
   if (diagnostics.open) diagnostics.close();
   if (controls.open) controls.close();
   if (!document.querySelector('dialog[open]')) showPanel(activePanel === 'files' ? null : 'files');
@@ -812,7 +813,10 @@ $('settings-close').addEventListener('click', () => showPanel(null));
 window.mygo.on('toggle-desktop-controls', () => {
   if (diagnostics.open) diagnostics.close();
   if (controls.open) controls.close();
-  else if (!document.querySelector('dialog[open]')) controls.showModal();
+  else if (!document.querySelector('dialog[open]')) {
+    if (activePanel) showPanel(null);
+    controls.showModal();
+  }
 });
 window.mygo.on('tab-network-status', x => {
   if (diagnostics.open) { diagnostics.close(); return; }
