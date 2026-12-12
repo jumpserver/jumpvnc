@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"runtime"
@@ -14,10 +15,11 @@ import (
 )
 
 const Filename = "connection-password.txt"
+const MinCharacters = 8
 
 func Validate(password []byte) error {
-	if !utf8.Valid(password) || utf8.RuneCount(password) < 16 || len(password) > 1024 || bytes.IndexFunc(password, unicode.IsControl) >= 0 {
-		return errors.New("连接密码至少需要 16 个字符，最多 1024 字节，且不能包含控制字符")
+	if !utf8.Valid(password) || utf8.RuneCount(password) < MinCharacters || len(password) > 1024 || bytes.IndexFunc(password, unicode.IsControl) >= 0 {
+		return fmt.Errorf("连接密码至少需要 %d 个字符，最多 1024 字节，且不能包含控制字符", MinCharacters)
 	}
 	return nil
 }

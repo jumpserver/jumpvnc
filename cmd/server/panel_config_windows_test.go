@@ -70,17 +70,17 @@ func TestWriteDesktopPassword(t *testing.T) {
 	if err := os.WriteFile(name, original, 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := writeDesktopPassword(name, "too-short"); err == nil {
+	if err := writeDesktopPassword(name, "1234567"); err == nil {
 		t.Fatal("accepted an invalid password")
 	}
 	if current, err := os.ReadFile(name); err != nil || !bytes.Equal(current, original) {
 		t.Fatalf("invalid edit changed the file, read error: %v", err)
 	}
-	if err := writeDesktopPassword(name, "new test-only password"); err != nil {
+	if err := writeDesktopPassword(name, "12345678"); err != nil {
 		t.Fatal(err)
 	}
 	password, err := svncpassword.Read(name)
-	if err != nil || string(password) != "new test-only password" {
+	if err != nil || string(password) != "12345678" {
 		t.Fatalf("backend cannot read the saved password, read error: %v", err)
 	}
 }

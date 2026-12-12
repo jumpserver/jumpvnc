@@ -23,6 +23,9 @@ import (
 	"github.com/jumpserver/jumpvnc/internal/sshgateway"
 )
 
+// Exercise the shortest supported SSH password through an actual SVNC session.
+const testConnectionPassword = "testSVNC"
+
 func startGateway(t *testing.T, mode string, options ...func(*config.Config)) (*ssh.Client, string, string) {
 	t.Helper()
 	return startGatewayWithSetup(t, mode, nil, options...)
@@ -130,14 +133,14 @@ func startGatewayWithSetup(t *testing.T, mode string, setup func(*sshgateway.Ser
 	}
 	clientCfg.User = cfg.SSH.User
 	if cfg.SSH.PasswordFile != "" {
-		for _, wrong := range []ssh.AuthMethod{ssh.PublicKeys(signer), ssh.Password("test-access-password-B"), ssh.Password("dcEgwzCN")} {
+		for _, wrong := range []ssh.AuthMethod{ssh.PublicKeys(signer), ssh.Password("test-access-password-B"), ssh.Password("MhooiqfA")} {
 			clientCfg.Auth = []ssh.AuthMethod{wrong}
 			if rejected, err := ssh.Dial("tcp4", listener.Addr().String(), clientCfg); err == nil {
 				rejected.Close()
 				t.Fatal("accepted the wrong credential")
 			}
 		}
-		clientCfg.Auth = []ssh.AuthMethod{ssh.Password("test-access-password-A")}
+		clientCfg.Auth = []ssh.AuthMethod{ssh.Password(testConnectionPassword)}
 	}
 	client, err := ssh.Dial("tcp4", listener.Addr().String(), clientCfg)
 	if err != nil {
@@ -451,11 +454,11 @@ func TestVNCSubsystemRejectsUnavailableBackend(t *testing.T) {
 
 func TestPasswordAccountOpensDesktop(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "connection-password.txt")
-	if err := os.WriteFile(file, []byte("test-access-password-A"), 0600); err != nil {
+	if err := os.WriteFile(file, []byte(testConnectionPassword), 0600); err != nil {
 		t.Fatal(err)
 	}
 	client, _, _ := startGatewayWithSetup(t, "disabled", func(s *sshgateway.Server) {
-		if s.DesktopPassword() != "dcEgwzCN" {
+		if s.DesktopPassword() != "MhooiqfA" {
 			t.Fatal("RFB credential mismatch")
 		}
 	}, func(c *config.Config) {
