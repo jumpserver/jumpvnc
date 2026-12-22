@@ -1,8 +1,10 @@
 import { getLocale, t } from './i18n.js';
 import { errorText } from './backend-messages.js';
+import { formatUploadLimit } from './file-location.js';
 
 export function fileTransfers($, call, formatSize, onChange, refresh) {
   const area = $('transfer-area');
+  const warning = $('upload-warning');
   const status = $('transfer-message');
   const bar = $('progress');
   const cancel = $('cancel-transfer');
@@ -20,16 +22,26 @@ export function fileTransfers($, call, formatSize, onChange, refresh) {
   }
 
   function render(item) {
-    area.hidden = !item;
+    const limit = item?.upload && item.result?.error && formatUploadLimit(item.result.maxUploadBytes);
+    warning.hidden = !limit;
+    area.hidden = !item || !!limit;
     if (!item) return;
     const { upload, result = {} } = item;
     const { count, skipped, fileCount, name, total, done, error } = result;
+    const completed = fileCount ? t('viewer.files.completed', { count, fileCount })
+      + (skipped ? t('viewer.files.skipped', { skipped }) : '') : '';
+    if (limit) {
+      $('upload-warning-title').textContent = t('viewer.files.limitExceeded', { size: limit });
+      $('upload-warning-name').textContent = name;
+      $('upload-warning-count').textContent = count || skipped ? completed
+        : fileCount > 1 ? t('viewer.files.noneUploaded', { fileCount }) : t('viewer.files.notUploaded');
+      return;
+    }
     const running = item === active;
     const message = transferStatus(upload, running, result);
     if (status.textContent !== message) status.textContent = message;
     status.classList.toggle('error', !!error);
-    $('transfer-count').textContent = fileCount ? t('viewer.files.completed', { count, fileCount })
-      + (skipped ? t('viewer.files.skipped', { skipped }) : '') : '';
+    $('transfer-count').textContent = completed;
     $('transfer-file').hidden = !name;
     $('transfer-name').textContent = $('transfer-name').title = name || '';
     $('transfer-size').textContent = running && total >= 0 ? formatSize(done) + ' / ' + formatSize(total) : '';
@@ -58,6 +70,7 @@ export function fileTransfers($, call, formatSize, onChange, refresh) {
       if (active !== task) return;
       // Dismissing the native picker leaves the previous batch available.
       if (result.fileCount) last = { target, upload, result };
+      if (upload && result.count > 0) refresh(target);
     } catch (error) {
       if (active !== task) return;
       last = { upload, result: { error } };
@@ -66,7 +79,6 @@ export function fileTransfers($, call, formatSize, onChange, refresh) {
         active = undefined;
         render(last);
         onChange();
-        if (upload) refresh(target);
       }
     }
   }

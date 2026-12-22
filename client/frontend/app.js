@@ -12,7 +12,7 @@ import { audioRFB } from './system-audio.js';
 import { soundControls } from './sound-controls.js';
 import { displayControls } from './display-controls.js';
 import { videoRFB } from './video-rfb.js';
-import { backgroundFiles, fileLocationPath, fileLocationNote, fileActions, bindFileDrop } from './file-location.js';
+import { backgroundFiles, fileLocationPath, fileLocationInfo, fileActions, bindFileDrop } from './file-location.js';
 import { automaticClipboard, cursorPreference, displayPreference, writePreference } from './preferences.js';
 import { clipboardSync } from './clipboard.js';
 import { desktopDisconnectMessage, desktopDisconnectState } from './windows-recovery.js';
@@ -316,13 +316,13 @@ function syncControls() {
   selectAllFiles.hidden = fileLocation?.permissions?.download === false;
   $('upload').disabled = !actions.upload;
   $('download').disabled = !actions.download;
-  $('download').textContent = count > 1 ? t('viewer.files.downloadCount', { count }) : t('viewer.files.download');
+  $('download-label').textContent = count > 1 ? t('viewer.files.downloadCount', { count }) : t('viewer.files.download');
   $('mkdir').disabled = !actions.upload;
   syncTabFiles();
   $('clipboard-toggle').disabled = !connected;
   $('send-secure-attention').disabled = !connected;
   $('settings-offline').hidden = connected || connecting;
-  filesPanel.querySelector('.drop-target').hidden = !actions.upload;
+  $('drop-target').hidden = !actions.upload;
 }
 
 function listMessage(message) {
@@ -334,18 +334,24 @@ function listMessage(message) {
 
 function showFileService(state, location) {
   const service = $('file-service');
-  service.hidden = fileService.ready;
+  const noList = location?.permissions?.list === false;
+  const blocked = noList && !location.permissions.upload;
+  service.hidden = fileService.ready && !blocked;
   service.classList.toggle('loading', state === 'loading');
-  $('refresh').hidden = !fileService.ready;
+  $('refresh').hidden = !fileService.ready || noList;
+  $('download').hidden = noList;
+  $('mkdir').hidden = noList;
+  filesPanel.querySelector('.list-head').hidden = noList;
+  list.hidden = noList;
   $('retry-files').hidden = state !== 'failed' && state !== 'timeout';
-  if (!fileService.ready) {
+  if (!fileService.ready || blocked) {
     const messages = {
       loading: t('viewer.files.loadingService'),
       denied: t('viewer.files.serviceDenied'),
       timeout: t('viewer.files.serviceTimeout'),
       failed: t('viewer.files.serviceFailed'),
     };
-    $('file-service-message').textContent = messages[state];
+    $('file-service-message').textContent = blocked ? messages.denied : messages[state];
   }
   fileLocation = location;
   updateFileLocation();
@@ -660,10 +666,19 @@ function join(directory, name) {
 }
 
 function updateFileLocation() {
-  const showUpload = fileService.ready && fileLocation?.permissions?.upload !== false;
-  $('file-location').hidden = !showUpload;
+  $('file-location').hidden = !fileService.ready;
+  const noList = fileLocation?.permissions?.list === false;
+  $('breadcrumbs').hidden = directory === '/' || noList;
+  const { access, label, note, limit } = fileLocationInfo(fileLocation);
+  $('file-location').dataset.access = access;
+  $('file-access').hidden = !label;
+  $('file-access-label').textContent = label;
+  $('file-location').title = noList ? '' : note;
   $('file-location-path').textContent = fileLocationPath(fileLocation, directory) || t('viewer.files.serverPath');
-  $('file-location-note').textContent = fileLocationNote(fileLocation);
+  $('file-upload-limit').hidden = !limit;
+  $('file-upload-size').textContent = limit;
+  $('file-location-note').hidden = !noList;
+  $('file-location-note').textContent = noList ? note : '';
 }
 
 function renderBreadcrumbs() {
@@ -738,7 +753,7 @@ function renderFiles() {
 }
 
 async function readDirectory(target) {
-  if (!connected || !fileService.ready) return;
+  if (!connected || !fileService.ready || fileLocation?.permissions?.list === false) return;
   const request = ++listRequest;
   listMessage(t('viewer.files.reading'));
   syncControls();
@@ -882,6 +897,8 @@ $('disconnect').addEventListener('click', () => disconnect());
 $('cancel-reconnect').addEventListener('click', () => disconnect());
 $('refresh').addEventListener('click', () => readDirectory(directory));
 $('upload').addEventListener('click', () => transfers.start('UploadDialog', [directory], directory));
+$('drop-target').addEventListener('click', () => $('upload').click());
+$('reselect-upload').addEventListener('click', () => $('upload').click());
 $('download').addEventListener('click', () => {
   download(Array.from(list.querySelectorAll('input:checked'), box => box.value));
 });

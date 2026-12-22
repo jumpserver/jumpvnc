@@ -20,14 +20,16 @@ import (
 const uploadPrefix = ".jumpvnc-upload-"
 
 type FileLocation struct {
-	Root        string           `json:"root"`
-	Home        bool             `json:"home"`
-	Permissions *FilePermissions `json:"permissions,omitempty"`
+	Root           string           `json:"root"`
+	Home           bool             `json:"home"`
+	Permissions    *FilePermissions `json:"permissions,omitempty"`
+	MaxUploadBytes int64            `json:"maxUploadBytes,omitempty"`
 }
 
 type FilePermissions struct {
-	Upload   bool `json:"upload"`
-	Download bool `json:"download"`
+	Upload   bool  `json:"upload"`
+	Download bool  `json:"download"`
+	List     *bool `json:"list,omitempty"` // Older proxies only advertise upload and download.
 }
 
 func readFileLocation(client *ssh.Client) *FileLocation {
@@ -43,18 +45,44 @@ func readFileLocation(client *ssh.Client) *FileLocation {
 }
 
 func parseFileLocation(data []byte) *FileLocation {
-	var location FileLocation
-	if json.Unmarshal(data, &location) != nil {
+	// An invalid optional field must not erase the proxy's upload/download flags.
+	var payload struct {
+		Root        string
+		Home        bool
+		Permissions *struct {
+			Upload, Download bool
+			List             any
+		}
+		MaxUploadBytes json.RawMessage
+	}
+	if json.Unmarshal(data, &payload) != nil {
 		return nil
 	}
-	// A JumpServer session can publish permissions without exposing the asset path.
-	if location.Root == "" || len(location.Root) > 4096 || strings.ContainsAny(location.Root, "\x00\r\n") {
-		if location.Permissions != nil {
-			return &FileLocation{Permissions: location.Permissions}
+	location := FileLocation{Root: payload.Root, Home: payload.Home}
+	if p := payload.Permissions; p != nil {
+		location.Permissions = &FilePermissions{Upload: p.Upload, Download: p.Download}
+		if list, ok := p.List.(bool); ok {
+			location.Permissions.List = &list
 		}
-		return nil
+	}
+	if len(payload.MaxUploadBytes) > 0 && (json.Unmarshal(payload.MaxUploadBytes, &location.MaxUploadBytes) != nil || location.MaxUploadBytes < 0) {
+		location.MaxUploadBytes = 0
+	}
+	// A proxy can publish permissions and limits without exposing the asset path.
+	if location.Root == "" || len(location.Root) > 4096 || strings.ContainsAny(location.Root, "\x00\r\n") {
+		if location.Permissions == nil && location.MaxUploadBytes == 0 {
+			return nil
+		}
+		location.Root, location.Home = "", false
 	}
 	return &location
+}
+
+func (s *session) fileLocation() FileLocation {
+	if location := s.fileService.Location; location != nil {
+		return *location
+	}
+	return FileLocation{}
 }
 
 type FileEntry struct {
@@ -81,6 +109,9 @@ func fileName(name string) error {
 }
 
 func (s *session) list(directory string) ([]FileEntry, error) {
+	if p := s.fileLocation().Permissions; p != nil && p.List != nil && !*p.List {
+		return nil, errors.New("无权访问此目录")
+	}
 	directory, err := remotePath(directory)
 	if err != nil {
 		return nil, err
@@ -112,13 +143,14 @@ func (s *session) list(directory string) ([]FileEntry, error) {
 }
 
 type TransferResult struct {
-	Count     int    `json:"count"`
-	Skipped   int    `json:"skipped"`
-	FileCount int    `json:"fileCount"`
-	Canceled  bool   `json:"canceled"`
-	Name      string `json:"name,omitempty"`
-	Error     string `json:"error,omitempty"`
-	RetryID   string `json:"retryID,omitempty"`
+	Count          int    `json:"count"`
+	Skipped        int    `json:"skipped"`
+	FileCount      int    `json:"fileCount"`
+	Canceled       bool   `json:"canceled"`
+	Name           string `json:"name,omitempty"`
+	Error          string `json:"error,omitempty"`
+	RetryID        string `json:"retryID,omitempty"`
+	MaxUploadBytes int64  `json:"maxUploadBytes,omitempty"`
 }
 
 // Keep native picker paths in the session, never in the WebView. A retry
@@ -162,6 +194,18 @@ func numberedName(name string, index int) string {
 
 var errUploadSkipped = errors.New("upload skipped")
 
+type uploadLimitError int64
+
+func (limit uploadLimitError) Error() string {
+	units := [...]string{"B", "KB", "MB", "GB", "TB"}
+	i := 0
+	for i < len(units)-1 && limit%1024 == 0 {
+		limit /= 1024
+		i++
+	}
+	return fmt.Sprintf("单个文件不能超过 %d %s，请重新选择文件", limit, units[i])
+}
+
 func (s *session) runTransfer(ctx context.Context, batch *transferBatch, retryID string, resolve func(string) (uploadChoice, error), report func(Progress)) (TransferResult, error) {
 	var result TransferResult
 	ctx, cancel := context.WithCancel(ctx)
@@ -187,11 +231,38 @@ func (s *session) runTransfer(ctx context.Context, batch *transferBatch, retryID
 	}
 	s.retry = nil
 	result = TransferResult{Count: batch.count, Skipped: batch.skipped, FileCount: len(batch.paths)}
+	if p := s.fileLocation().Permissions; p != nil {
+		if batch.upload && !p.Upload {
+			return result, errors.New("无权上传文件")
+		}
+		if !batch.upload && !p.Download {
+			return result, errors.New("无权下载文件")
+		}
+	}
+	pending := batch.paths[result.Count+result.Skipped:]
+	// Check the entire pending batch before the first remote operation. Other
+	// local errors still go through upload so normal retries remain available.
+	if limit := s.fileLocation().MaxUploadBytes; batch.upload && limit > 0 {
+		for _, file := range pending {
+			if err := ctx.Err(); err != nil {
+				return result, err
+			}
+			if !filepath.IsAbs(file) {
+				continue
+			}
+			if info, err := os.Lstat(file); err == nil && info.Mode().IsRegular() && info.Size() > limit {
+				result.Name = filepath.Base(file)
+				result.MaxUploadBytes = limit
+				result.Error = uploadLimitError(limit).Error()
+				return result, nil
+			}
+		}
+	}
 	emit := func(p Progress) {
 		p.TransferID, p.Count, p.Skipped, p.FileCount = active.id, result.Count, result.Skipped, result.FileCount
 		report(p)
 	}
-	for _, file := range batch.paths[result.Count+result.Skipped:] {
+	for _, file := range pending {
 		emit(Progress{Name: filepath.Base(file), Total: -1})
 		var err error
 		if batch.upload {
@@ -215,6 +286,10 @@ func (s *session) runTransfer(ctx context.Context, batch *transferBatch, retryID
 			result.Canceled = errors.Is(err, context.Canceled)
 			if !result.Canceled {
 				result.Error = err.Error()
+			}
+			if limit, tooLarge := err.(uploadLimitError); tooLarge {
+				result.MaxUploadBytes = int64(limit)
+				return result, nil
 			}
 			result.RetryID = active.id
 			batch.count, batch.skipped, batch.retryID = result.Count, result.Skipped, result.RetryID
@@ -257,6 +332,10 @@ func (s *session) upload(ctx context.Context, local, directory string, resolve f
 	}
 	if !info.Mode().IsRegular() {
 		return errors.New("请选择普通文件，目录上传暂不支持")
+	}
+	// The file may have changed since the batch was checked.
+	if limit := s.fileLocation().MaxUploadBytes; limit > 0 && info.Size() > limit {
+		return uploadLimitError(limit)
 	}
 	target := path.Join(directory, name)
 	var choice uploadChoice
