@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"io"
 	"sync"
 	"time"
 
@@ -151,6 +152,24 @@ func (v *Viewer) SaveProfile(ctx context.Context, p Profile) (Server, error) {
 	return state.store.saveConnectionProfile(state.server.ID, p)
 }
 
+// Reconnect never replays a JumpServer grant or a one-time trust decision.
+// Classify dial failures here, before IPC turns them into localized strings.
+func (v *Viewer) Reconnect(ctx context.Context, p Profile) (Connection, error) {
+	state, err := v.caller(ctx)
+	if err != nil {
+		return Connection{}, err
+	}
+	if state.launch != nil {
+		return Connection{}, errors.New("请从 JumpServer 重新连接")
+	}
+	p.TrustHost, p.TrustHostKey = "", ""
+	c, err := v.Connect(ctx, p)
+	if isNetworkError(err) || errors.Is(err, io.EOF) {
+		return Connection{Retryable: true}, nil
+	}
+	return c, err
+}
+
 func (v *Viewer) Connect(ctx context.Context, p Profile) (Connection, error) {
 	state, err := v.caller(ctx)
 	if err != nil {
@@ -200,13 +219,13 @@ func (v *Viewer) RememberIdentity(ctx context.Context, target Profile, previous 
 	return state.store.rememberIdentity(state.server.ID, target, previous)
 }
 
-func (v *Viewer) Disconnect(ctx context.Context) error {
+func (v *Viewer) Disconnect(ctx context.Context) (bool, error) {
 	state, err := v.caller(ctx)
 	if err != nil {
-		return err
+		return false, err
 	}
-	state.desktop.Disconnect()
-	return nil
+	networkLost := state.desktop.disconnect()
+	return networkLost && state.launch == nil, nil
 }
 
 func (d *Desktop) sessionByID(id string) (*session, error) {

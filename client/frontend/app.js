@@ -17,6 +17,7 @@ import { clipboardSync } from './clipboard.js';
 import { desktopDisconnectMessage, desktopDisconnectState } from './windows-recovery.js';
 import { getLocale, initializeI18n, t } from './i18n.js';
 import { errorText as errorMessage } from './backend-messages.js';
+import { autoReconnect, reconnectProfile } from './auto-reconnect.js';
 
 initializeI18n();
 installH264AccessUnits(H264Parser);
@@ -61,6 +62,19 @@ let activePanel = null;
 let serverName = '';
 let clipboard;
 let clipboardTimer;
+
+const reconnect = autoReconnect({
+  progress: info => status(info.seconds ? t('viewer.status.reconnectIn', info) : t('viewer.status.reconnecting', info)),
+  open: profile => call('Reconnect', profile),
+  attach: attachDesktop,
+  timeout: profile => disconnect('', '', { profile, timedOut: true }),
+  failed(reason, detail) {
+    if (reason === 'exhausted') return disconnect(t('viewer.status.reconnectFailed', detail));
+    if (reason === 'hostKey') return disconnect(t('viewer.status.hostChanged'));
+    if (reason === 'auth') return disconnect(t('viewer.status.reauth'));
+    return disconnect(errorMessage(detail));
+  },
+});
 
 function clipboardStatus(message, failed = false) {
   $('clipboard-status').textContent = message;
@@ -287,6 +301,8 @@ function syncControls() {
   $('connect').disabled = !profileReady || savingConnection || connecting || connected || disconnecting;
   $('connect').textContent = connecting ? t('common.connecting') : t('common.connect');
   $('state-actions').hidden = !profileReady || savingConnection || connecting || connected || disconnecting;
+  $('cancel-reconnect').hidden = !reconnect.active;
+  $('cancel-reconnect').disabled = disconnecting;
   $('disconnect').hidden = !connected && !connecting;
   $('disconnect').disabled = disconnecting;
   $('refresh').disabled = !connected || !filesAvailable;
@@ -452,7 +468,7 @@ async function connect({ reloadSaved = false } = {}) {
 function attachDesktop(profile, connection) {
   const screen = $('vnc-screen');
   screen.hidden = false;
-  status(t('viewer.status.connectingDesktop'));
+  if (!reconnect.active) status(t('viewer.status.connectingDesktop'));
   const rfb = new MeasuredRFB(screen, connection.url, {
     shared: true,
     credentials: connection.password ? { username: profile.vncUsername, password: connection.password } : {},
@@ -487,6 +503,7 @@ function attachDesktop(profile, connection) {
   });
   const showDesktop = () => {
     if (!current()) return;
+    reconnect.stop();
     rfb.viewOnly = false;
     filesAvailable = connection.files;
     fileLocation = connection.fileLocation;
@@ -529,6 +546,7 @@ function attachDesktop(profile, connection) {
       rfb.sendCredentials({ password: connection.password });
       return;
     }
+    if (reconnect.active) return disconnect(t('viewer.status.reauth'));
     const fields = detail.types.map(type => ({ username: 'vncUsername', password: 'vncPassword' })[type]).filter(Boolean);
     if (!fields.length) { await disconnect(t('viewer.status.unsupportedAuth')); return; }
     const accepted = await promptDesktopCredentials(profile, fields);
@@ -542,7 +560,8 @@ function attachDesktop(profile, connection) {
   });
   rfb.addEventListener('disconnect', (event) => {
     if (!current()) return;
-    disconnect(desktopDisconnectMessage(connected, event.detail.clean, rfb.failureReason), rfb.failureReason);
+    const target = reconnect.active ? profile : reconnectProfile(profile, { connected, fromJumpServer, fromJumpServerFile });
+    disconnect(desktopDisconnectMessage(connected, event.detail.clean, rfb.failureReason), rfb.failureReason, { profile: target });
   });
   rfb.addEventListener('connect', showDesktop, { once: true });
 }
@@ -581,17 +600,30 @@ function resetDesktop(message = '', detail = '') {
   showConnectionError(state.error, detail);
 }
 
-async function disconnect(message = '', detail = '') {
+async function disconnect(message = '', detail = '', { profile, timedOut } = {}) {
   if (disconnecting) return;
   disconnecting = true;
   connectionRevision++;
+  const pending = profile ? undefined : reconnect.stop();
   resetDesktop(message, detail);
+  let retry = false;
   try {
-    await call('Disconnect');
+    // A cancelled dial can still finish in Go. Close its bridge before
+    // enabling manual connections, even if it has not attached to noVNC.
+    if (pending) await pending.catch(() => {});
+    const networkLost = await call('Disconnect');
+    retry = profile && (networkLost || timedOut);
   } catch (err) {
     showConnectionError(errorMessage(err));
   } finally {
     disconnecting = false;
+    if (retry) {
+      connecting = true;
+      showConnectionError('');
+      reconnect.schedule(profile);
+    } else {
+      reconnect.stop();
+    }
     syncControls();
   }
 }
@@ -893,6 +925,7 @@ document.addEventListener('keydown', (event) => {
   }
 }, true);
 $('disconnect').addEventListener('click', () => disconnect());
+$('cancel-reconnect').addEventListener('click', () => disconnect());
 $('refresh').addEventListener('click', () => readDirectory(directory));
 $('upload').addEventListener('click', () => {
   const target = directory;

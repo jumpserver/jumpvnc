@@ -27,6 +27,7 @@ type Desktop struct {
 }
 
 type Connection struct {
+	Retryable    bool              `json:"retryable,omitempty"`
 	Auth         *AuthChallenge    `json:"auth,omitempty"`
 	HostKey      *HostKeyChallenge `json:"hostKey,omitempty"`
 	ID           string            `json:"id"`
@@ -77,13 +78,18 @@ func (d *Desktop) Connect(p Profile) (Connection, error) {
 	return Connection{ID: s.id, URL: url, Password: password, Files: s.files != nil, FileLocation: s.fileLocation}, nil
 }
 
-func (d *Desktop) Disconnect() {
+func (d *Desktop) Disconnect() { d.disconnect() }
+
+func (d *Desktop) disconnect() bool {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if d.current != nil {
-		d.current.close()
-		d.current = nil
+	if d.current == nil {
+		return false
 	}
+	s := d.current
+	s.close()
+	d.current = nil
+	return s.networkLost
 }
 
 func (d *Desktop) active() (*session, error) {

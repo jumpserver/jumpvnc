@@ -35,6 +35,7 @@ type session struct {
 	ctx          context.Context
 	cancel       context.CancelFunc
 	closing      sync.Once
+	networkLost  bool // Set once during close and read after closing.Do returns.
 	busy         atomic.Bool
 	uploading    atomic.Pointer[uploadBatch]
 }
@@ -53,7 +54,7 @@ func openSession(p Profile) (*session, string, error) {
 			return nil, "", fmt.Errorf("连接 VNC: %w", err)
 		}
 		s := &session{id: rand.Text(), started: time.Now(), ctx: ctx, cancel: cancel}
-		url, err := s.startBridge(raw)
+		url, err := s.startBridge(&directVNCConn{Conn: raw, session: s})
 		if err != nil {
 			raw.Close()
 			s.close()
@@ -94,11 +95,45 @@ func openSession(p Profile) (*session, string, error) {
 	return s, url, nil
 }
 
-func (s *session) close() {
+// Only monitor the remote TCP stream. A WebView closing its local WebSocket
+// can also cause a network error in either direction of the bridge.
+type directVNCConn struct {
+	net.Conn
+	session *session
+}
+
+func (c *directVNCConn) Read(p []byte) (int, error) {
+	n, err := c.Conn.Read(p)
+	if err != nil && !errors.Is(err, io.EOF) {
+		c.session.closeWithError(err)
+	}
+	return n, err
+}
+
+func (c *directVNCConn) Write(p []byte) (int, error) {
+	n, err := c.Conn.Write(p)
+	if err != nil {
+		c.session.closeWithError(err)
+	}
+	return n, err
+}
+
+func isNetworkError(err error) bool {
+	var networkErr net.Error
+	return !errors.Is(err, net.ErrClosed) && (errors.As(err, &networkErr) || errors.Is(err, io.ErrUnexpectedEOF))
+}
+
+func (s *session) close() { s.closeWithError(nil) }
+
+func (s *session) closeWithError(err error) {
 	s.closing.Do(func() {
+		s.networkLost = isNetworkError(err)
 		s.cancel()
 		if s.ssh != nil {
 			s.ssh.Close()
+			// SSH channels can report EOF before the transport publishes its
+			// error. Close first so Wait also completes for a channel-only EOF.
+			s.networkLost = s.networkLost || isNetworkError(s.ssh.Wait())
 		}
 		if s.files != nil {
 			s.files.Close()
@@ -114,11 +149,11 @@ func (s *session) keepAlive() {
 	defer ticker.Stop()
 	for {
 		start := time.Now()
-		timer := time.AfterFunc(sshTimeout, func() { s.close() })
+		timer := time.AfterFunc(sshTimeout, func() { s.closeWithError(context.DeadlineExceeded) })
 		ok, _, err := s.ssh.SendRequest("keepalive@openssh.com", true, nil)
 		timer.Stop()
 		if err != nil {
-			s.close()
+			s.closeWithError(err)
 			return
 		}
 		if ok {
