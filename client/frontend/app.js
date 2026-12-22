@@ -10,6 +10,7 @@ import { measureRFB } from './rfb-performance.js';
 import { nativeRFB } from './native-rfb.js';
 import { audioRFB } from './system-audio.js';
 import { soundControls } from './sound-controls.js';
+import { displayControls } from './display-controls.js';
 import { videoRFB } from './video-rfb.js';
 import { fileLocationPath, fileLocationNote, fileActions, bindFileDrop } from './file-location.js';
 import { automaticClipboard, cursorPreference, displayPreference, writePreference } from './preferences.js';
@@ -31,6 +32,7 @@ const list = $('file-list');
 const selectAllFiles = $('select-all-files');
 const diagnostics = $('session-diagnostics');
 const controls = $('control-center');
+const display = displayControls($);
 const soundDialog = $('sound-dialog');
 const setSoundDesktop = soundControls($('sound-toggle'), soundDialog);
 
@@ -496,10 +498,11 @@ function attachDesktop(profile, connection) {
     connected = true;
     updateEndpoint();
     $('connection-view').hidden = true;
+    display.attach(rfb);
     form.elements.vncPassword.value = '';
     form.elements.sshPassword.value = '';
     status(t('viewer.status.connected'));
-    rfb.focus();
+    display.focus();
     syncControls();
     listMessage(filesAvailable ? t('viewer.files.offlineAfterConnect') : t('viewer.files.unavailableDesktop'));
     const previous = savedProfile;
@@ -548,6 +551,7 @@ function attachDesktop(profile, connection) {
 }
 
 function resetDesktop(message = '', detail = '') {
+  display.attach(null);
   const state = desktopDisconnectState({ connected, fromJumpServer, fromJumpServerFile, message });
   setSoundDesktop(undefined);
   connecting = false;
@@ -820,7 +824,7 @@ $('clipboard-copy').addEventListener('click', () => {
   if (connected) clipboard?.receive($('clipboard-text').value, true).catch(clipboardError);
 });
 window.addEventListener('focus', () => clipboard?.sync().catch(clipboardError));
-$('clipboard-dialog').addEventListener('close', () => { if (connected) client?.focus(); });
+$('clipboard-dialog').addEventListener('close', display.focus);
 $('overlay-enabled').addEventListener('change', event => {
   const enabled = event.target.checked;
   $('connection-overlay').hidden = !connected || !enabled;
@@ -851,7 +855,7 @@ $('send-secure-attention').addEventListener('click', () => {
   if (!connected || !client) return;
   client.sendCtrlAltDel();
   showPanel(null);
-  client.focus();
+  display.focus();
 });
 $('files-close').addEventListener('click', () => showPanel(null));
 $('settings-close').addEventListener('click', () => showPanel(null));
@@ -860,7 +864,6 @@ window.mygo.on('toggle-desktop-controls', () => {
   if (diagnostics.open) diagnostics.close();
   if (controls.open) controls.close();
   else if (!document.querySelector('dialog[open]')) {
-    if (activePanel) showPanel(null);
     controls.showModal();
   }
 });
@@ -876,20 +879,21 @@ window.mygo.on('tab-network-status', x => {
 $('diagnostics-close').addEventListener('click', () => diagnostics.close());
 for (const dialog of [controls, diagnostics, soundDialog]) {
   dialog.addEventListener('click', event => {
-    if (dialog === controls && event.target.closest('button')) { controls.close(); return; }
+    if (dialog === controls && event.target.closest('.toolbar button')) { controls.close(); return; }
     if (event.target !== dialog) return;
     const rect = dialog.getBoundingClientRect();
     if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) dialog.close();
   }, true);
   dialog.addEventListener('close', () => {
-    if (!activePanel && !document.querySelector('dialog[open]')) client?.focus();
+    if (!activePanel) display.focus();
   });
 }
 document.addEventListener('keydown', (event) => {
-  if (event.key === 'Escape' && activePanel && !document.querySelector('dialog[open]')) {
+  if (event.key === 'Escape' && (display.panning || activePanel) && !document.querySelector('dialog[open]')) {
     event.preventDefault();
     event.stopPropagation();
-    showPanel(null);
+    if (display.panning) display.stopPan();
+    else showPanel(null);
   }
 }, true);
 $('disconnect').addEventListener('click', () => disconnect());

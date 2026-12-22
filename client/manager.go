@@ -53,7 +53,7 @@ func (m *Manager) ShowSelectionMenu(ctx context.Context, x, y int, deleteLabel s
 		{Label: deleteLabel, Click: func(*mygo.MenuItem, *mygo.Window) { chosen = true }},
 	})
 	mygo.RunOnMain(func() {
-		if len(m.tabs) > 1 {
+		if m.tabBarVisible(win.IsFullScreen()) {
 			y += tabBarHeight
 		}
 		menu.PopupAt(win, x, y)
