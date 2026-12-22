@@ -9,8 +9,33 @@
 </head>
 <body>
   <span id="connection-status" class="sr-only" aria-live="polite" data-i18n="viewer.status.notConnected">未连接</span>
-  <dialog id="control-center" aria-labelledby="control-title">
-    <h2 id="control-title" data-i18n="viewer.toolbar.controls">工具</h2>
+  <dialog id="control-center" aria-label="工具" data-i18n-aria-label="viewer.toolbar.controls" autofocus>
+    <div id="display-controls" hidden>
+      <div class="zoom-row">
+        <button type="button" id="zoom-out" aria-label="缩小" data-i18n-aria-label="viewer.display.out"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg></button>
+        <input id="zoom-slider" type="range" aria-label="缩放" data-i18n-aria-label="viewer.display.zoom">
+        <button type="button" id="zoom-in" aria-label="放大" data-i18n-aria-label="viewer.display.in"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg></button>
+        <label class="zoom-value">
+          <input id="zoom-percent" type="number" min="10" max="400" step="1" inputmode="numeric" aria-label="缩放" data-i18n-aria-label="viewer.display.zoom">
+          <span aria-hidden="true">%</span>
+        </label>
+      </div>
+      <div class="display-modes">
+        <button type="button" id="fit-window" aria-pressed="true">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H4a1 1 0 0 0-1 1v4m13-5h4a1 1 0 0 1 1 1v4M3 16v4a1 1 0 0 0 1 1h4m8 0h4a1 1 0 0 0 1-1v-4"/><rect x="7" y="8.5" width="10" height="7" rx="1"/></svg>
+          <span data-i18n="viewer.display.fit">适应窗口</span>
+        </button>
+        <button type="button" id="actual-size" aria-pressed="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M7 9.5 8.5 8v8m6.5-6.5 1.5-1.5v8M12 10.2v.1m0 3.4v.1"/></svg>
+          <span data-i18n="viewer.display.actual">原始尺寸</span>
+        </button>
+        <button type="button" id="pan-desktop" aria-pressed="false" disabled>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 13V5.8a1.7 1.7 0 0 1 3.4 0V10m0-4V3.8a1.7 1.7 0 0 1 3.4 0V10m0-4.5a1.7 1.7 0 0 1 3.4 0v5.6m0-3.5a1.7 1.7 0 0 1 3.4 0V14a7.6 7.6 0 0 1-7.7 7.8c-3.4 0-5.8-1.6-7.5-4.4l-3-5a1.7 1.7 0 0 1 2.7-2L7 13Z"/></svg>
+          <span data-i18n="viewer.display.pan">拖动平移</span>
+          <span data-i18n="viewer.display.done">结束平移</span>
+        </button>
+      </div>
+    </div>
     <nav class="toolbar" aria-label="桌面工具" data-i18n-aria-label="viewer.toolbar.desktopTools">
       <button id="sound-toggle" class="tool-button" type="button" title="声音" aria-label="声音" data-i18n-title="viewer.toolbar.sound" data-i18n-aria-label="viewer.toolbar.sound" aria-haspopup="dialog" aria-controls="sound-dialog" aria-expanded="false" hidden><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9h4l5-4v14l-5-4H3zM16 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/></svg><span data-i18n="viewer.toolbar.sound">声音</span></button>
       <button id="clipboard-toggle" class="tool-button" type="button" title="剪贴板" aria-label="剪贴板" data-i18n-title="viewer.toolbar.clipboard" data-i18n-aria-label="viewer.toolbar.clipboard" disabled><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="4" width="14" height="17" rx="2"/><path d="M16 4V2H3v16h4"/></svg><span data-i18n="viewer.toolbar.clipboard">剪贴板</span></button>
@@ -25,6 +50,7 @@
   <main class="workspace">
     <section class="desktop" aria-label="远程桌面" data-i18n-aria-label="viewer.desktop.label">
       <div id="vnc-screen" hidden></div>
+      <button id="end-pan" type="button" hidden><span data-i18n="viewer.display.done">结束平移</span><kbd>Esc</kbd></button>
       <div id="connection-overlay" aria-label="连接统计" data-i18n-aria-label="viewer.overlay.connectionStats" role="group" hidden>
         <div><span id="overlay-duration" data-metric>—</span></div>
         <div><span id="overlay-updates" data-metric>—</span> <small data-i18n="viewer.overlay.updateRateUnit">次/秒</small></div>

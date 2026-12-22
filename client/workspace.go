@@ -24,11 +24,13 @@ var libraryShown = mygo.NewEvent[bool]("library-shown")
 
 // Match the connection library's grid and monitor symbols.
 var (
-	libraryIcon  = tabIcon("M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z")
-	desktopIcon  = tabIcon("M5 4h14q2 0 2 2v9q0 2-2 2H5q-2 0-2-2V6q0-2 2-2z M12 17v4 M8 21h8")
-	controlsIcon = tabIcon("M4 7h7m4 0h5M4 17h2m4 0h10 M11 4v6 M7 14v6")
-	filesIcon    = tabIcon("M7 20V4m-4 4 4-4 4 4 M17 4v16m-4-4 4 4 4-4")
-	closeIcon    = tabIcon("M6 6l12 12 M18 6L6 18")
+	libraryIcon        = tabIcon("M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z")
+	desktopIcon        = tabIcon("M5 4h14q2 0 2 2v9q0 2-2 2H5q-2 0-2-2V6q0-2 2-2z M12 17v4 M8 21h8")
+	controlsIcon       = tabIcon("M4 7h7m4 0h5M4 17h2m4 0h10 M11 4v6 M7 14v6")
+	fullScreenIcon     = tabIcon("M9 3H3v6 M15 3h6v6 M21 15v6h-6 M9 21H3v-6")
+	exitFullScreenIcon = tabIcon("M3 9h6V3 M15 3v6h6 M21 15h-6v6 M9 21v-6H3")
+	filesIcon          = tabIcon("M7 20V4m-4 4 4-4 4 4 M17 4v16m-4-4 4 4 4-4")
+	closeIcon          = tabIcon("M6 6l12 12 M18 6L6 18")
 )
 
 func tabIcon(path string) *ui.SVG {
@@ -60,6 +62,8 @@ func (m *Manager) showWindow() {
 	})
 	m.window = win
 	win.OnClose(m.confirmWindowClose)
+	win.OnEnterFullScreen(win.Invalidate)
+	win.OnLeaveFullScreen(win.Invalidate)
 	win.OnFileDrop(func(event *mygo.FileDropEvent) {
 		if m.selected <= 0 || m.selected >= len(m.tabs) || event.Y < tabBarHeight {
 			return
@@ -98,6 +102,7 @@ func (m *Manager) SetExitPreference(ctx context.Context, confirm bool, locale st
 	mygo.RunOnMain(func() {
 		if len(m.tabs) > 0 && mygo.CallerPage(ctx) == m.tabs[0].view.Page() {
 			m.confirmExit, m.locale = confirm, locale
+			m.window.Invalidate()
 		}
 	})
 }
@@ -334,7 +339,21 @@ func (m *Manager) drawTab(c *ui.Context, tabs ui.TabsParts, i int, item *workspa
 	return closed
 }
 
-func (m *Manager) drawTabBar(c *ui.Context, bar ui.TitleBar) {
+func (m *Manager) drawFullScreenAction(c *ui.Context, fullScreen bool) {
+	enter, exit := "全屏", "退出全屏"
+	if m.locale == "en" {
+		enter, exit = "Full screen", "Exit full screen"
+	}
+	label, icon := enter, fullScreenIcon
+	if fullScreen {
+		label, icon = exit, exitFullScreenIcon
+	}
+	if drawTabAction(c, "full-screen", label, icon, fullScreen, false) {
+		m.window.SetFullScreen(!fullScreen)
+	}
+}
+
+func (m *Manager) drawTabBar(c *ui.Context, bar ui.TitleBar, fullScreen bool) {
 	toClose := -1
 	ui.Row(c).Height(tabBarHeight).Shrink(0).Padding(0, bar.Right+6, 0, bar.Left+6).
 		AlignItems(ui.Center).Background(ui.Hex("#dce1e5")).DragWindow().Children(func() {
@@ -353,9 +372,12 @@ func (m *Manager) drawTabBar(c *ui.Context, bar ui.TitleBar) {
 			if tab.filesAvailable && drawTabAction(c, "files", m.filesLabel, filesIcon, tab.filesOpen, tab.transferring) {
 				toggleFiles.EmitPage(tab.view.Page(), true)
 			}
-			if drawTabAction(c, "tools", m.controlLabel, controlsIcon, false, false) {
-				toggleControls.EmitPage(tab.view.Page(), true)
-			}
+		}
+		if m.selected > 0 || fullScreen {
+			m.drawFullScreenAction(c, fullScreen)
+		}
+		if m.selected > 0 && drawTabAction(c, "tools", m.controlLabel, controlsIcon, false, false) {
+			toggleControls.EmitPage(m.tabs[m.selected].view.Page(), true)
 		}
 	})
 	if toClose != -1 {
@@ -386,17 +408,22 @@ func drawTabAction(c *ui.Context, key, label string, icon *ui.SVG, active, busy 
 	return button.Clicked()
 }
 
+func (m *Manager) tabBarVisible(fullScreen bool) bool {
+	// Keep the exit action available after the last desktop closes.
+	return len(m.tabs) > 1 || fullScreen
+}
+
 func (m *Manager) drawWorkspace(c *ui.Context) {
 	if len(m.tabs) == 0 {
 		return
 	}
 	ui.Column(c).Fill().AlignItems(ui.Stretch).Children(func() {
 		bar := c.TitleBar()
-		if len(m.tabs) > 1 {
-			m.drawTabBar(c, bar)
+		fullScreen := m.window.IsFullScreen()
+		if m.tabBarVisible(fullScreen) {
+			m.drawTabBar(c, bar, fullScreen)
 			bar = ui.TitleBar{}
 		}
-		// The library shares the window controls' row until a desktop opens.
 		if m.libraryBar != bar {
 			m.libraryBar = bar
 			libraryTitleBar.EmitPage(m.tabs[0].view.Page(), bar)

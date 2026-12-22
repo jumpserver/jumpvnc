@@ -37,6 +37,17 @@ func TestViewerContextMenuKeepsOnlyTextEditing(t *testing.T) {
 	}
 }
 
+func TestTabBarAfterLastDesktopCloses(t *testing.T) {
+	m := Manager{tabs: []*workspaceTab{{}, {serverID: "desktop"}}}
+	if !m.tabBarVisible(false) {
+		t.Fatal("desktop window must show its tabs")
+	}
+	m.tabs = m.tabs[:1]
+	if !m.tabBarVisible(true) || m.tabBarVisible(false) {
+		t.Fatal("the library alone needs the tab bar only to exit full screen")
+	}
+}
+
 func TestClosingTabPreservesOtherDesktop(t *testing.T) {
 	newSession := func() *session {
 		ctx, cancel := context.WithCancel(t.Context())

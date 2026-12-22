@@ -70,9 +70,40 @@ export function nativeRFB(BaseRFB) {
       finally { this._cursorImage = original; }
     }
 
+    get desktopScale() { return this._display.scale; }
+
+    get canPan() {
+      const screen = this._screen;
+      return screen.scrollWidth > screen.clientWidth || screen.scrollHeight > screen.clientHeight;
+    }
+
+    panBy(dx, dy) {
+      this._screen.scrollBy(dx, dy);
+    }
+
+    // noVNC's scale controls both canvas rendering and pointer coordinates.
+    // Keep the same remote point under the centre when switching zoom levels.
+    setDesktopScale(scale) {
+      const screen = this._screen;
+      const old = this.desktopScale || 1;
+      const cx = screen.scrollWidth <= screen.clientWidth ? this._display.width / 2
+        : (screen.scrollLeft + screen.clientWidth / 2) / old;
+      const cy = screen.scrollHeight <= screen.clientHeight ? this._display.height / 2
+        : (screen.scrollTop + screen.clientHeight / 2) / old;
+      this._fixedScale = scale;
+      this.scaleViewport = scale == null;
+      if (scale) screen.scrollTo(cx * scale - screen.clientWidth / 2, cy * scale - screen.clientHeight / 2);
+    }
+
     _updateScale() {
-      super._updateScale();
+      if (this._fixedScale) {
+        this._display.scale = this._fixedScale;
+        this._fixScrollbars();
+      } else {
+        super._updateScale();
+      }
       this._refreshCursor();
+      this.onViewportChange?.();
     }
 
     _handleVMwareCursor() {
