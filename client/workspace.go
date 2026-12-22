@@ -118,35 +118,56 @@ func (m *Manager) connectedDesktops() int {
 }
 
 func (m *Manager) confirmWindowClose(e *mygo.CloseEvent) {
-	if !m.confirmExit {
-		return
-	}
-	if m.confirmingExit {
+	if !m.confirmClose(nil, mygo.Dialog.Message) {
 		e.PreventDefault()
-		return
 	}
-	count := m.connectedDesktops()
-	if count == 0 {
-		return
+}
+
+// A nil tab means the whole window. A native dialog can dispatch more close
+// events while it waits, so both paths share the same guard.
+func (m *Manager) confirmClose(tab *workspaceTab, ask func(mygo.MessageOptions) (mygo.MessageResult, error)) bool {
+	if m.confirmingExit {
+		return false
 	}
-	message := fmt.Sprintf("断开 %d 个远程桌面连接？", count)
-	buttons := []string{"取消", "断开并关闭"}
-	if m.locale == "en" {
-		message = fmt.Sprintf("Disconnect %d remote desktops?", count)
-		if count == 1 {
-			message = "Disconnect 1 remote desktop?"
+	opts := mygo.MessageOptions{
+		Parent: m.window, Type: mygo.MessageQuestion,
+		DefaultButton: 0, CancelButton: 0, DestructiveButtons: []int{1},
+	}
+	if tab != nil {
+		if !tab.transferring {
+			return true
 		}
-		buttons = []string{"Cancel", "Disconnect and close"}
+		opts.Message = fmt.Sprintf("关闭标签页“%s”？", tab.title)
+		opts.Buttons = []string{"取消", "中断并关闭"}
+		if m.locale == "en" {
+			opts.Message = fmt.Sprintf("Close the “%s” tab?", tab.title)
+			opts.Buttons = []string{"Cancel", "Stop transfer and close"}
+		}
+	} else {
+		count := m.connectedDesktops()
+		if !m.confirmExit || count == 0 {
+			return true
+		}
+		opts.Message = fmt.Sprintf("断开 %d 个远程桌面连接？", count)
+		opts.Buttons = []string{"取消", "断开并关闭"}
+		if m.locale == "en" {
+			opts.Message = fmt.Sprintf("Disconnect %d remote desktops?", count)
+			if count == 1 {
+				opts.Message = "Disconnect 1 remote desktop?"
+			}
+			opts.Buttons = []string{"Cancel", "Disconnect and close"}
+		}
+	}
+	if tab != nil || slices.ContainsFunc(m.tabs, func(t *workspaceTab) bool { return t.transferring }) {
+		opts.Detail = "关闭将中断正在进行的文件传输。"
+		if m.locale == "en" {
+			opts.Detail = "Closing will interrupt file transfers in progress."
+		}
 	}
 	m.confirmingExit = true
-	result, err := mygo.Dialog.Message(mygo.MessageOptions{
-		Parent: e.Window, Type: mygo.MessageQuestion, Message: message, Buttons: buttons,
-		DefaultButton: 0, CancelButton: 0, DestructiveButtons: []int{1},
-	})
+	result, err := ask(opts)
 	m.confirmingExit = false
-	if err != nil || result.Button != 1 {
-		e.PreventDefault()
-	}
+	return err == nil && result.Button == 1
 }
 
 func (m *Manager) SetTabLabels(ctx context.Context, library, close, controls, network, files string) {
@@ -255,7 +276,7 @@ func (m *Manager) CloseCurrentTab(ctx context.Context) {
 }
 
 func (m *Manager) closeTab(i int) {
-	if i <= 0 || i >= len(m.tabs) {
+	if i <= 0 || i >= len(m.tabs) || !m.confirmClose(m.tabs[i], mygo.Dialog.Message) {
 		return
 	}
 	view := m.tabs[i].view

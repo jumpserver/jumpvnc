@@ -122,10 +122,10 @@ func (d *Desktop) Mkdir(directory, name string) error {
 	return s.files.Mkdir(path.Join(directory, name))
 }
 
-func (d *Desktop) UploadDialog(ctx context.Context, directory, locale string) (UploadResult, error) {
+func (d *Desktop) UploadDialog(ctx context.Context, directory, locale string) (TransferResult, error) {
 	s, err := d.fileSession()
 	if err != nil {
-		return UploadResult{}, err
+		return TransferResult{}, err
 	}
 	title := "选择上传文件"
 	if locale == "en" {
@@ -135,20 +135,20 @@ func (d *Desktop) UploadDialog(ctx context.Context, directory, locale string) (U
 		Parent: mygo.CallerWindow(ctx), Title: title, Multiple: true,
 	})
 	if err != nil || len(files) == 0 {
-		return UploadResult{}, err
+		return TransferResult{}, err
 	}
-	return uploadFiles(ctx, s, files, directory, locale)
+	return transferFiles(ctx, s, &transferBatch{paths: files, destination: directory, upload: true}, "", locale)
 }
 
-func (d *Desktop) UploadDrop(ctx context.Context, files []string, directory, locale string) (UploadResult, error) {
+func (d *Desktop) UploadDrop(ctx context.Context, files []string, directory, locale string) (TransferResult, error) {
 	s, err := d.fileSession()
 	if err != nil {
-		return UploadResult{}, err
+		return TransferResult{}, err
 	}
-	return uploadFiles(ctx, s, files, directory, locale)
+	return transferFiles(ctx, s, &transferBatch{paths: files, destination: directory, upload: true}, "", locale)
 }
 
-func uploadFiles(ctx context.Context, s *session, files []string, directory, locale string) (UploadResult, error) {
+func transferFiles(ctx context.Context, s *session, batch *transferBatch, retryID, locale string) (TransferResult, error) {
 	page := mygo.CallerPage(ctx)
 	resolve := func(name string) (uploadChoice, error) {
 		message := fmt.Sprintf("远程文件夹中已存在“%s”", name)
@@ -163,30 +163,29 @@ func uploadFiles(ctx context.Context, s *session, files []string, directory, loc
 		})
 		return uploadChoice(answer.Button), err
 	}
-	return s.uploadFiles(ctx, files, directory, resolve, func(p Progress) { transferProgress.EmitPage(page, p) })
+	return s.runTransfer(ctx, batch, retryID, resolve, func(p Progress) { transferProgress.EmitPage(page, p) })
 }
 
-func (d *Desktop) Download(ctx context.Context, remotes []string, locale string) (int, error) {
+func (d *Desktop) Download(ctx context.Context, remotes []string, locale string) (TransferResult, error) {
 	s, err := d.fileSession()
 	if err != nil {
-		return 0, err
+		return TransferResult{}, err
 	}
 	if len(remotes) == 0 {
-		return 0, errors.New("请选择要下载的文件")
+		return TransferResult{}, errors.New("请选择要下载的文件")
 	}
 	batch := len(remotes) > 1
 	for _, remote := range remotes {
 		if _, err := remotePath(remote); err != nil || remote == "/" {
-			return 0, errors.New("请选择要下载的文件")
+			return TransferResult{}, errors.New("请选择要下载的文件")
 		}
 		if name := path.Base(remote); batch && (!filepath.IsLocal(name) || fileName(name) != nil) {
-			return 0, errors.New("文件名无效")
+			return TransferResult{}, errors.New("文件名无效")
 		}
 	}
-	if !s.busy.CompareAndSwap(false, true) {
-		return 0, errors.New("另一个传输正在进行")
+	if s.transfer.Load() != nil {
+		return TransferResult{}, errors.New("另一个传输正在进行")
 	}
-	defer s.busy.Store(false)
 	win := mygo.CallerWindow(ctx)
 	var destination string
 	if batch {
@@ -198,7 +197,7 @@ func (d *Desktop) Download(ctx context.Context, remotes []string, locale string)
 			Parent: win, Title: title, Directory: true, CreateDirectories: true,
 		})
 		if err != nil || len(folders) == 0 {
-			return 0, err
+			return TransferResult{}, err
 		}
 		destination = folders[0]
 	} else {
@@ -211,22 +210,9 @@ func (d *Desktop) Download(ctx context.Context, remotes []string, locale string)
 		})
 	}
 	if err != nil || destination == "" {
-		return 0, err
+		return TransferResult{}, err
 	}
-	page := mygo.CallerPage(ctx)
-	for i, remote := range remotes {
-		local := destination
-		if batch {
-			local = filepath.Join(destination, path.Base(remote))
-		}
-		if err := s.download(remote, local, batch, func(p Progress) { transferProgress.EmitPage(page, p) }); err != nil {
-			if batch {
-				return i, fmt.Errorf("已下载 %d 项，%s: %w", i, path.Base(remote), err)
-			}
-			return i, err
-		}
-	}
-	return len(remotes), nil
+	return transferFiles(ctx, s, &transferBatch{paths: remotes, destination: destination}, "", locale)
 }
 
 func (d *Desktop) fileSession() (*session, error) {

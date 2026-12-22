@@ -111,20 +111,35 @@ func (s *session) list(directory string) ([]FileEntry, error) {
 	return result, nil
 }
 
-type UploadResult struct {
-	Skipped  int  `json:"skipped"`
-	Count    int  `json:"count"`
-	Canceled bool `json:"canceled"`
+type TransferResult struct {
+	Count     int    `json:"count"`
+	Skipped   int    `json:"skipped"`
+	FileCount int    `json:"fileCount"`
+	Canceled  bool   `json:"canceled"`
+	Name      string `json:"name,omitempty"`
+	Error     string `json:"error,omitempty"`
+	RetryID   string `json:"retryID,omitempty"`
 }
 
-type uploadBatch struct {
+// Keep native picker paths in the session, never in the WebView. A retry
+// continues at the first uncommitted file, including in a numbered download.
+type transferBatch struct {
+	paths       []string
+	destination string
+	upload      bool
+	count       int
+	skipped     int
+	retryID     string
+}
+
+type activeTransfer struct {
 	id     string
 	cancel context.CancelFunc
 }
 
-func (s *session) cancelUpload(id string) {
-	if batch := s.uploading.Load(); batch != nil && batch.id == id {
-		batch.cancel()
+func (s *session) cancelTransfer(id string) {
+	if active := s.transfer.Load(); active != nil && active.id == id {
+		active.cancel()
 	}
 }
 
@@ -147,40 +162,68 @@ func numberedName(name string, index int) string {
 
 var errUploadSkipped = errors.New("upload skipped")
 
-func (s *session) uploadFiles(ctx context.Context, files []string, directory string, resolve func(string) (uploadChoice, error), report func(Progress)) (UploadResult, error) {
-	var result UploadResult
-	if _, err := remotePath(directory); err != nil {
-		return result, err
-	}
-	if !s.busy.CompareAndSwap(false, true) {
-		return result, errors.New("另一个传输正在进行")
-	}
-	defer s.busy.Store(false)
-
-	// Keep the request alive until the temporary file has been closed and removed.
+func (s *session) runTransfer(ctx context.Context, batch *transferBatch, retryID string, resolve func(string) (uploadChoice, error), report func(Progress)) (TransferResult, error) {
+	var result TransferResult
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	batch := &uploadBatch{id: rand.Text(), cancel: cancel}
-	s.uploading.Store(batch)
-	defer s.uploading.Store(nil)
+	active := &activeTransfer{id: rand.Text(), cancel: cancel}
+	if !s.transfer.CompareAndSwap(nil, active) {
+		return result, errors.New("另一个传输正在进行")
+	}
+	defer s.transfer.Store(nil)
+	stop := context.AfterFunc(s.ctx, cancel)
+	defer stop()
 
-	for _, file := range files {
-		err := s.upload(ctx, file, directory, resolve, func(p Progress) {
-			p.UploadID = batch.id
-			report(p)
-		})
-		if errors.Is(err, errUploadSkipped) {
-			result.Skipped++
-			continue
+	if batch == nil {
+		batch = s.retry
+		if batch == nil || batch.retryID != retryID {
+			return result, errors.New("该传输已失效，请重新选择文件")
 		}
-		if errors.Is(err, context.Canceled) {
-			result.Canceled = true
+	}
+	if batch.upload {
+		if _, err := remotePath(batch.destination); err != nil {
+			return result, err
+		}
+	}
+	s.retry = nil
+	result = TransferResult{Count: batch.count, Skipped: batch.skipped, FileCount: len(batch.paths)}
+	emit := func(p Progress) {
+		p.TransferID, p.Count, p.Skipped, p.FileCount = active.id, result.Count, result.Skipped, result.FileCount
+		report(p)
+	}
+	for _, file := range batch.paths[result.Count+result.Skipped:] {
+		emit(Progress{Name: filepath.Base(file), Total: -1})
+		var err error
+		if batch.upload {
+			err = s.upload(ctx, file, batch.destination, resolve, emit)
+		} else {
+			local := batch.destination
+			multiple := result.FileCount > 1
+			if multiple {
+				local = filepath.Join(local, path.Base(file))
+			}
+			// A retry has no fresh overwrite confirmation from the save dialog.
+			err = s.download(ctx, file, local, multiple || retryID != "", emit)
+		}
+		switch {
+		case err == nil:
+			result.Count++
+		case errors.Is(err, errUploadSkipped):
+			result.Skipped++
+		default:
+			result.Name = filepath.Base(file)
+			result.Canceled = errors.Is(err, context.Canceled)
+			if !result.Canceled {
+				result.Error = err.Error()
+			}
+			result.RetryID = active.id
+			batch.count, batch.skipped, batch.retryID = result.Count, result.Skipped, result.RetryID
+			s.retry = batch
 			return result, nil
 		}
-		if err != nil {
-			return result, fmt.Errorf("已上传 %d 项，%s: %w", result.Count, filepath.Base(file), err)
-		}
-		result.Count++
+	}
+	if result.FileCount == 1 {
+		result.Name = filepath.Base(batch.paths[0])
 	}
 	return result, nil
 }
@@ -298,7 +341,10 @@ func (s *session) commitUploadCopy(ctx context.Context, temp, directory, name st
 	return os.ErrExist
 }
 
-func (s *session) download(remote, local string, batch bool, report func(Progress)) error {
+func (s *session) download(ctx context.Context, remote, local string, exclusive bool, report func(Progress)) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	input, err := s.files.Open(remote)
 	if err != nil {
 		return err
@@ -312,11 +358,14 @@ func (s *session) download(remote, local string, batch bool, report func(Progres
 		return errors.New("请选择普通文件")
 	}
 	var output *os.File
-	if batch {
+	if exclusive {
 		// The folder picker doesn't confirm individual replacements. Reserve a
 		// new file exclusively, including on case-insensitive file systems.
 		name := filepath.Base(local)
 		for i := 0; i <= 10000; i++ {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
 			if i > 0 {
 				local = filepath.Join(filepath.Dir(local), numberedName(name, i))
 			}
@@ -331,12 +380,14 @@ func (s *session) download(remote, local string, batch bool, report func(Progres
 	if err != nil {
 		return err
 	}
-	err = copyFile(s.ctx, output, input, Progress{Name: path.Base(remote), Total: info.Size()}, report)
-	if err := errors.Join(err, output.Close()); err != nil {
-		os.Remove(output.Name())
+	err = copyFile(ctx, output, input, Progress{Name: path.Base(remote), Total: info.Size()}, report)
+	if err := errors.Join(err, output.Close(), ctx.Err()); err != nil {
+		if cleanupErr := os.Remove(output.Name()); cleanupErr != nil && !os.IsNotExist(cleanupErr) {
+			return fmt.Errorf("清理未完成的下载文件失败: %w", cleanupErr)
+		}
 		return err
 	}
-	if batch {
+	if exclusive {
 		return nil
 	}
 	defer os.Remove(output.Name())
@@ -344,10 +395,13 @@ func (s *session) download(remote, local string, batch bool, report func(Progres
 }
 
 type Progress struct {
-	UploadID string `json:"uploadID,omitempty"`
-	Name     string `json:"name"`
-	Done     int64  `json:"done"`
-	Total    int64  `json:"total"`
+	TransferID string `json:"transferID"`
+	Count      int    `json:"count"`
+	Skipped    int    `json:"skipped"`
+	FileCount  int    `json:"fileCount"`
+	Name       string `json:"name"`
+	Done       int64  `json:"done"`
+	Total      int64  `json:"total"`
 }
 
 type progressWriter struct {
@@ -373,6 +427,9 @@ func (w *progressWriter) Write(p []byte) (int, error) {
 
 func copyFile(ctx context.Context, dst io.Writer, src io.Reader, progress Progress, report func(Progress)) error {
 	report(progress)
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	w := &progressWriter{ctx: ctx, Writer: dst, Progress: progress, report: report, last: time.Now()}
 	_, err := io.Copy(w, src)
 	if err == nil && w.Done != progress.Total {

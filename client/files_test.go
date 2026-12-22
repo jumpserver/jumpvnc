@@ -76,15 +76,15 @@ func TestCancelUploadBatch(t *testing.T) {
 	}
 	for _, atEnd := range []bool{false, true} {
 		var id string
-		result, err := s.uploadFiles(t.Context(), paths, "/", nil, func(p Progress) {
+		result, err := s.runTransfer(t.Context(), &transferBatch{paths: paths, destination: "/", upload: true}, "", nil, func(p Progress) {
 			if id == "" {
-				id = p.UploadID
+				id = p.TransferID
 			}
-			if id == "" || id != p.UploadID {
+			if id == "" || id != p.TransferID {
 				t.Fatal("expected a stable batch ID")
 			}
 			if p.Name == "second.bin" && (p.Done == p.Total) == atEnd {
-				s.cancelUpload(id)
+				s.cancelTransfer(id)
 			}
 		})
 		if err != nil || !result.Canceled || result.Count != 1 {
@@ -95,7 +95,7 @@ func TestCancelUploadBatch(t *testing.T) {
 			t.Fatalf("expected only the completed file, got %v, %v", entries, err)
 		}
 		// A delayed cancel must not stop the next upload in the same tab.
-		result, err = s.uploadFiles(t.Context(), paths[1:2], "/", nil, func(Progress) { s.cancelUpload(id) })
+		result, err = s.runTransfer(t.Context(), &transferBatch{paths: paths[1:2], destination: "/", upload: true}, "", nil, func(Progress) { s.cancelTransfer(id) })
 		if err != nil || result.Canceled || result.Count != 1 {
 			t.Fatalf("retry: %+v, %v", result, err)
 		}
@@ -124,8 +124,12 @@ func TestUploadCancelReportsCleanupFailure(t *testing.T) {
 	if err := os.WriteFile(p, []byte("cancel"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	result, err := s.uploadFiles(t.Context(), []string{p}, "/", nil, func(p Progress) { s.cancelUpload(p.UploadID) })
-	if err == nil || result.Canceled || result.Count != 0 {
+	result, err := s.runTransfer(t.Context(), &transferBatch{paths: []string{p}, destination: "/", upload: true}, "", nil, func(p Progress) {
+		if p.Done > 0 {
+			s.cancelTransfer(p.TransferID)
+		}
+	})
+	if err != nil || result.Error == "" || result.Canceled || result.Count != 0 {
 		t.Fatalf("cleanup failure was not reported: %+v, %v", result, err)
 	}
 }
@@ -170,11 +174,11 @@ func TestUploadConflict(t *testing.T) {
 		}
 	}
 	check("/report.txt", "original")
-	result, err := s.uploadFiles(t.Context(), []string{name}, "/", func(string) (uploadChoice, error) {
+	result, err := s.runTransfer(t.Context(), &transferBatch{paths: []string{name}, destination: "/", upload: true}, "", func(string) (uploadChoice, error) {
 		return replaceFile, nil
 	}, func(p Progress) {
 		if p.Done == p.Total {
-			s.cancelUpload(p.UploadID)
+			s.cancelTransfer(p.TransferID)
 		}
 	})
 	if err != nil || !result.Canceled || result.Count != 0 {
@@ -209,7 +213,7 @@ func TestBatchDownloadKeepsExistingFiles(t *testing.T) {
 		if err := f.Close(); err != nil {
 			t.Fatal(err)
 		}
-		if err := s.download("/"+name, filepath.Join(dir, name), true, func(Progress) {}); err != nil {
+		if err := s.download(t.Context(), "/"+name, filepath.Join(dir, name), true, func(Progress) {}); err != nil {
 			t.Fatal(err)
 		}
 	}

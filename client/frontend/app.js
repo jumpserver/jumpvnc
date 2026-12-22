@@ -16,7 +16,8 @@ import { backgroundFiles, fileLocationPath, fileLocationNote, fileActions, bindF
 import { automaticClipboard, cursorPreference, displayPreference, writePreference } from './preferences.js';
 import { clipboardSync } from './clipboard.js';
 import { desktopDisconnectMessage, desktopDisconnectState } from './windows-recovery.js';
-import { getLocale, initializeI18n, t } from './i18n.js';
+import { fileTransfers } from './file-transfer.js';
+import { initializeI18n, t } from './i18n.js';
 import { errorText as errorMessage } from './backend-messages.js';
 import { autoReconnect, reconnectProfile } from './auto-reconnect.js';
 
@@ -56,8 +57,6 @@ let fileLocation;
 let entries = [];
 let listRequest = 0;
 let connectionRevision = 0;
-let transferring = false;
-let uploadID;
 let pendingDrop;
 let stopPerformance;
 let activePanel = null;
@@ -296,7 +295,7 @@ function showConnectionError(message, detail = '') {
 }
 
 function syncTabFiles() {
-  window.mygo.call('Manager.SetTabFiles', connected && fileService.available, activePanel === 'files', transferring).catch(console.error);
+  window.mygo.call('Manager.SetTabFiles', connected && fileService.available, activePanel === 'files', transfers.busy).catch(console.error);
 }
 
 function syncControls() {
@@ -310,7 +309,7 @@ function syncControls() {
   $('refresh').disabled = !connected || !fileService.ready;
   const count = list.querySelectorAll('input:checked').length;
   const total = list.querySelectorAll('input').length;
-  const actions = fileActions(fileLocation, connected && fileService.ready && !transferring, count);
+  const actions = fileActions(fileLocation, connected && fileService.ready && !transfers.busy, count);
   selectAllFiles.checked = count > 0 && count === total;
   selectAllFiles.indeterminate = count > 0 && count < total;
   selectAllFiles.disabled = total === 0;
@@ -323,8 +322,7 @@ function syncControls() {
   $('clipboard-toggle').disabled = !connected;
   $('send-secure-attention').disabled = !connected;
   $('settings-offline').hidden = connected || connecting;
-  $('drop-label').textContent = connected && !fileService.ready ? t('viewer.files.unavailable')
-    : transferring ? t('viewer.files.transferring') : t('viewer.files.dropHere');
+  filesPanel.querySelector('.drop-target').hidden = !actions.upload;
 }
 
 function listMessage(message) {
@@ -365,7 +363,6 @@ function showFilesOffline() {
   fileLocation = undefined;
   $('file-location').hidden = true;
   listMessage(t('viewer.files.offline'));
-  $('transfer-area').hidden = true;
   syncControls();
 }
 
@@ -596,8 +593,7 @@ function resetDesktop(message = '', detail = '') {
   connecting = false;
   connected = false;
   fileService.reset();
-  transferring = false;
-  uploadID = undefined;
+  transfers.reset();
   showPanel(null);
   resetPerformance();
   stopClipboard();
@@ -666,7 +662,6 @@ function join(directory, name) {
 function updateFileLocation() {
   const showUpload = fileService.ready && fileLocation?.permissions?.upload !== false;
   $('file-location').hidden = !showUpload;
-  filesPanel.querySelector('.drop-target').hidden = !showUpload;
   $('file-location-path').textContent = fileLocationPath(fileLocation, directory) || t('viewer.files.serverPath');
   $('file-location-note').textContent = fileLocationNote(fileLocation);
 }
@@ -763,80 +758,15 @@ async function readDirectory(target) {
   }
 }
 
-function transferMessage(text, error = false) {
-  uploadID = undefined;
-  $('cancel-upload').hidden = true;
-  $('cancel-upload').disabled = false;
-  $('cancel-upload').textContent = t('viewer.files.cancelUpload');
-  $('transfer-area').hidden = !text;
-  $('transfer-area').classList.toggle('error', error);
-  $('progress').hidden = true;
-  $('transfer-message').textContent = text;
-}
-
-async function transfer(operation, target, refreshAfter) {
-  if (!connected || !fileService.ready || transferring) return;
-  const revision = connectionRevision;
-  transferring = true;
-  syncControls();
-  transferMessage(t('viewer.files.preparing'));
-  try {
-    const message = await operation();
-    if (connectionRevision === revision) transferMessage(message);
-  } catch (err) {
-    if (connectionRevision === revision) transferMessage(errorMessage(err), true);
-  } finally {
-    if (connectionRevision === revision) {
-      transferring = false;
-      syncControls();
-      if (refreshAfter && connected && directory === target) readDirectory(target);
-    }
-  }
-}
+const transfers = fileTransfers($, call, formatSize, syncControls, target => {
+  if (connected && directory === target) readDirectory(target);
+});
+window.mygo.on('transfer-progress', transfers.progress);
 
 function download(names) {
-  if (!names.length || fileLocation?.permissions?.download === false) return;
-  const target = directory;
-  transfer(async () => {
-    const count = await call('Download', names.map(name => join(target, name)), getLocale());
-    if (!count) return '';
-    return count === 1 ? t('viewer.files.downloaded', { name: names[0] }) : t('viewer.files.downloadedCount', { count });
-  }, target, false);
+  if (!connected || !fileService.ready || !names.length || fileLocation?.permissions?.download === false) return;
+  transfers.start('Download', [names.map(name => join(directory, name))], directory);
 }
-
-async function upload(method, ...args) {
-  const { count, canceled, skipped } = await call(method, ...args, getLocale());
-  if (canceled) return count ? t('viewer.files.uploadStopped', { count }) : t('viewer.files.uploadCanceled');
-  if (skipped) return t('viewer.files.uploadSummary', { uploaded: count, skipped });
-  return count ? t('viewer.files.uploaded', { count }) : '';
-}
-
-$('cancel-upload').addEventListener('click', async () => {
-  if (!uploadID) return;
-  const id = uploadID;
-  const button = $('cancel-upload');
-  button.disabled = true;
-  button.textContent = t('viewer.files.canceling');
-  try {
-    await call('CancelUpload', id);
-  } catch (err) {
-    if (uploadID !== id) return;
-    button.disabled = false;
-    button.textContent = t('viewer.files.cancelUpload');
-    window.alert(errorMessage(err));
-  }
-});
-
-window.mygo.on('transfer-progress', ({ name, done, total, uploadID: id }) => {
-  if (!transferring || !connected) return;
-  uploadID = id;
-  $('cancel-upload').hidden = !id;
-  const progress = $('progress');
-  progress.hidden = false;
-  progress.max = Math.max(1, total);
-  progress.value = done;
-  $('transfer-message').textContent = name + ' · ' + formatSize(done) + ' / ' + formatSize(total);
-});
 
 bindFileDrop(filesPanel, () => {
   if (!filesPanel.hidden && !$('upload').disabled && !$('drop-dialog').open) return directory;
@@ -858,7 +788,7 @@ $('drop-dialog').addEventListener('close', () => {
   const drop = pendingDrop;
   pendingDrop = undefined;
   if (!drop || $('upload').disabled || $('drop-dialog').returnValue !== 'upload') return;
-  transfer(() => upload('UploadDrop', drop.paths, drop.target), drop.target, true);
+  transfers.start('UploadDrop', [drop.paths, drop.target], drop.target);
 });
 
 form.addEventListener('submit', event => {
@@ -951,10 +881,7 @@ document.addEventListener('keydown', (event) => {
 $('disconnect').addEventListener('click', () => disconnect());
 $('cancel-reconnect').addEventListener('click', () => disconnect());
 $('refresh').addEventListener('click', () => readDirectory(directory));
-$('upload').addEventListener('click', () => {
-  const target = directory;
-  transfer(() => upload('UploadDialog', target), target, true);
-});
+$('upload').addEventListener('click', () => transfers.start('UploadDialog', [directory], directory));
 $('download').addEventListener('click', () => {
   download(Array.from(list.querySelectorAll('input:checked'), box => box.value));
 });
@@ -971,7 +898,7 @@ $('folder-dialog').addEventListener('close', async () => {
     await call('Mkdir', target, $('folder-name').value);
     if (directory === target) readDirectory(target);
   } catch (err) {
-    transferMessage(errorMessage(err), true);
+    window.alert(errorMessage(err));
   }
 });
 
