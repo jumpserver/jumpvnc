@@ -20,24 +20,28 @@ import (
 )
 
 type session struct {
-	id           string
-	started      time.Time
-	received     atomic.Int64
-	sent         atomic.Int64
-	rttMu        sync.RWMutex
-	rtt          time.Duration
-	rttAt        time.Time
-	rttHistory   []rttSample
-	ssh          *ssh.Client
-	files        *sftp.Client
-	fileLocation *FileLocation
-	bridge       *http.Server
-	ctx          context.Context
-	cancel       context.CancelFunc
-	closing      sync.Once
-	networkLost  bool // Set once during close and read after closing.Do returns.
-	busy         atomic.Bool
-	uploading    atomic.Pointer[uploadBatch]
+	id          string
+	started     time.Time
+	received    atomic.Int64
+	sent        atomic.Int64
+	rttMu       sync.RWMutex
+	rtt         time.Duration
+	rttAt       time.Time
+	rttHistory  []rttSample
+	ssh         *ssh.Client
+	pingChannel ssh.Channel
+	globalMu    sync.Mutex // SSH global requests requiring replies share a single response queue.
+	filesMu     sync.Mutex
+	openingSFTP atomic.Bool
+	files       *sftp.Client
+	fileService FileService
+	bridge      *http.Server
+	ctx         context.Context
+	cancel      context.CancelFunc
+	closing     sync.Once
+	networkLost bool // Set once during close and read after closing.Do returns.
+	busy        atomic.Bool
+	uploading   atomic.Pointer[uploadBatch]
 }
 
 func openSession(p Profile) (*session, string, error) {
@@ -70,18 +74,12 @@ func openSession(p Profile) (*session, string, error) {
 		return nil, "", err
 	}
 	s := &session{id: rand.Text(), started: time.Now(), ctx: ctx, cancel: cancel, ssh: client}
-	timer := time.AfterFunc(sshTimeout, func() { client.Close() })
-	s.files, err = sftp.NewClient(client)
-	if err == nil {
-		s.fileLocation = readFileLocation(client)
-	}
-	timer.Stop()
-	// File access is optional. A denied SFTP subsystem must not deny desktop access.
 	rawVNC, err := s.openDesktop(ctx, p)
 	if err != nil {
 		s.close()
 		return nil, "", err
 	}
+	s.pingChannel, _ = rawVNC.(ssh.Channel)
 	url, err := s.startBridge(rawVNC)
 	if err != nil {
 		s.close()
@@ -135,13 +133,32 @@ func (s *session) closeWithError(err error) {
 			// error. Close first so Wait also completes for a channel-only EOF.
 			s.networkLost = s.networkLost || isNetworkError(s.ssh.Wait())
 		}
-		if s.files != nil {
-			s.files.Close()
+		s.filesMu.Lock()
+		files := s.files
+		s.filesMu.Unlock()
+		if files != nil {
+			files.Close()
 		}
 		if s.bridge != nil {
 			s.bridge.Close()
 		}
 	})
+}
+
+func (s *session) ping() (bool, error) {
+	// A stalled location request holds SSH's global reply queue. The
+	// desktop channel has its own queue. Even a rejection proves liveness.
+	if !s.globalMu.TryLock() {
+		if s.pingChannel != nil {
+			_, err := s.pingChannel.SendRequest("keepalive@openssh.com", true, nil)
+			return err == nil, err
+		}
+		_, _, err := s.ssh.SendRequest("keepalive@openssh.com", false, nil)
+		return false, err
+	}
+	defer s.globalMu.Unlock()
+	ok, _, err := s.ssh.SendRequest("keepalive@openssh.com", true, nil)
+	return ok, err
 }
 
 func (s *session) keepAlive() {
@@ -150,7 +167,7 @@ func (s *session) keepAlive() {
 	for {
 		start := time.Now()
 		timer := time.AfterFunc(sshTimeout, func() { s.closeWithError(context.DeadlineExceeded) })
-		ok, _, err := s.ssh.SendRequest("keepalive@openssh.com", true, nil)
+		ok, err := s.ping()
 		timer.Stop()
 		if err != nil {
 			s.closeWithError(err)

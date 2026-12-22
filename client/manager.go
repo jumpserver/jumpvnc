@@ -251,6 +251,15 @@ func (v *Viewer) Performance(ctx context.Context, id string) (Performance, error
 	}
 	return state.desktop.Performance(id)
 }
+
+func (v *Viewer) OpenFiles(ctx context.Context, id string) (FileService, error) {
+	s, err := v.callerSession(ctx, id)
+	if err != nil {
+		return FileService{}, err
+	}
+	return s.openFiles(ctx), nil
+}
+
 func (v *Viewer) List(ctx context.Context, dir string) ([]FileEntry, error) {
 	state, err := v.caller(ctx)
 	if err != nil {

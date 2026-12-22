@@ -27,14 +27,13 @@ type Desktop struct {
 }
 
 type Connection struct {
-	Retryable    bool              `json:"retryable,omitempty"`
-	Auth         *AuthChallenge    `json:"auth,omitempty"`
-	HostKey      *HostKeyChallenge `json:"hostKey,omitempty"`
-	ID           string            `json:"id"`
-	URL          string            `json:"url"`
-	Password     string            `json:"password,omitempty"`
-	Files        bool              `json:"files"`
-	FileLocation *FileLocation     `json:"fileLocation,omitempty"`
+	Retryable bool              `json:"retryable,omitempty"`
+	Auth      *AuthChallenge    `json:"auth,omitempty"`
+	HostKey   *HostKeyChallenge `json:"hostKey,omitempty"`
+	ID        string            `json:"id"`
+	URL       string            `json:"url"`
+	Password  string            `json:"password,omitempty"`
+	Files     bool              `json:"files"` // SSH supports a separate SFTP attempt after RFB connects.
 }
 
 func (*Desktop) Defaults() Profile { return defaultProfile() }
@@ -75,7 +74,7 @@ func (d *Desktop) Connect(p Profile) (Connection, error) {
 		return Connection{}, err
 	}
 	d.current = s
-	return Connection{ID: s.id, URL: url, Password: password, Files: s.files != nil, FileLocation: s.fileLocation}, nil
+	return Connection{ID: s.id, URL: url, Password: password, Files: s.ssh != nil}, nil
 }
 
 func (d *Desktop) Disconnect() { d.disconnect() }
@@ -235,7 +234,10 @@ func (d *Desktop) fileSession() (*session, error) {
 	if err != nil {
 		return nil, err
 	}
-	if s.files == nil {
+	s.filesMu.Lock()
+	ready := s.files != nil
+	s.filesMu.Unlock()
+	if !ready {
 		return nil, errors.New("文件传输不可用，桌面连接不受影响")
 	}
 	return s, nil
