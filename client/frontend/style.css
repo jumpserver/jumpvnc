@@ -193,12 +193,23 @@ summary { cursor: pointer; }
 .list-message { margin: 24px 10px; line-height: 1.6; color: #9aa2ad; overflow-wrap: anywhere; font-size: 11px; }
 .drop-target { flex: none; margin: 12px 16px; padding: 12px; display: flex; gap: 8px; align-items: center; justify-content: center; border-radius: 6px; border: 1px dashed #dce1e8; color: #586572; min-height: 42px; font-size: 12px; }
 #files-panel.dropping .drop-target { color: var(--accent); border-color: var(--accent); background: #f3faf7; }
-#transfer-area { flex: none; padding: 0 17px 14px; color: #8c96a3; overflow-wrap: anywhere; font-size: 11px; }
-#transfer-area.error { color: #bb5555; }
-.transfer-details { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-#transfer-message { min-width: 0; line-height: 1.5; }
-#cancel-upload { flex: none; padding: 6px 10px; color: #374151; }
-progress { width: 100%; height: 5px; margin-bottom: 6px; }
+#transfer-area {
+  flex: none; display: grid; gap: 8px; padding: 14px 18px; border-top: 1px solid var(--border);
+  font-size: 12px; line-height: 1.5; font-variant-numeric: tabular-nums; overflow-wrap: anywhere;
+}
+.transfer-details { min-width: 0; display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.transfer-details button { flex: none; padding: 8px 12px; }
+#transfer-message { margin-right: 6px; font-size: 13px; font-weight: 600; }
+#transfer-count, #transfer-size { color: #586572; }
+#transfer-size { flex: none; }
+#transfer-name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+#transfer-message.error, #transfer-error { color: #ae3838; }
+#transfer-error { max-height: 6em; overflow: auto; user-select: text; }
+#retry-transfer { color: #12684e; border-color: #bedace; }
+#retry-transfer:hover { background: #f3faf7; }
+#progress { width: 100%; min-width: 0; height: 6px; appearance: none; border: 0; border-radius: 3px; overflow: hidden; }
+#progress::-webkit-progress-bar { background: #e8edf0; }
+#progress::-webkit-progress-value { background: var(--accent); }
 
 dialog { max-height: calc(100dvh - 40px); overflow: auto; border: 1px solid #e1e5ea; background: #fff; color: inherit; border-radius: 12px; padding: 22px; width: 310px; box-shadow: 0 16px 60px #0002; }
 dialog::backdrop { background: #11182055; }

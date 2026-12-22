@@ -36,8 +36,8 @@ type session struct {
 	cancel       context.CancelFunc
 	closing      sync.Once
 	networkLost  bool // Set once during close and read after closing.Do returns.
-	busy         atomic.Bool
-	uploading    atomic.Pointer[uploadBatch]
+	transfer     atomic.Pointer[activeTransfer]
+	retry        *transferBatch // Only accessed by the active transfer.
 }
 
 func openSession(p Profile) (*session, string, error) {

@@ -265,22 +265,22 @@ func (v *Viewer) Mkdir(ctx context.Context, dir, name string) error {
 	}
 	return state.desktop.Mkdir(dir, name)
 }
-func (v *Viewer) UploadDialog(ctx context.Context, dir, locale string) (UploadResult, error) {
+func (v *Viewer) UploadDialog(ctx context.Context, dir, locale string) (TransferResult, error) {
 	state, err := v.caller(ctx)
 	if err != nil {
-		return UploadResult{}, err
+		return TransferResult{}, err
 	}
 	return state.desktop.UploadDialog(ctx, dir, locale)
 }
-func (v *Viewer) UploadDrop(ctx context.Context, paths []string, dir, locale string) (UploadResult, error) {
+func (v *Viewer) UploadDrop(ctx context.Context, paths []string, dir, locale string) (TransferResult, error) {
 	state, err := v.caller(ctx)
 	if err != nil {
-		return UploadResult{}, err
+		return TransferResult{}, err
 	}
 	return state.desktop.UploadDrop(ctx, paths, dir, locale)
 }
 
-func (v *Viewer) CancelUpload(ctx context.Context, id string) error {
+func (v *Viewer) CancelTransfer(ctx context.Context, id string) error {
 	state, err := v.caller(ctx)
 	if err != nil {
 		return err
@@ -289,17 +289,30 @@ func (v *Viewer) CancelUpload(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
-	s.cancelUpload(id)
+	s.cancelTransfer(id)
 	return nil
 }
 
-func (v *Viewer) Download(ctx context.Context, paths []string, locale string) (int, error) {
+func (v *Viewer) Download(ctx context.Context, paths []string, locale string) (TransferResult, error) {
 	state, err := v.caller(ctx)
 	if err != nil {
-		return 0, err
+		return TransferResult{}, err
 	}
 	return state.desktop.Download(ctx, paths, locale)
 }
+
+func (v *Viewer) RetryTransfer(ctx context.Context, id, locale string) (TransferResult, error) {
+	state, err := v.caller(ctx)
+	if err != nil {
+		return TransferResult{}, err
+	}
+	s, err := state.desktop.fileSession()
+	if err != nil {
+		return TransferResult{}, err
+	}
+	return transferFiles(ctx, s, nil, id, locale)
+}
+
 func (v *Viewer) detach(page *mygo.Page) {
 	v.mu.Lock()
 	state := v.sessions[page]
