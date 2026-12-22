@@ -1,6 +1,50 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { bindFileDrop, fileActions, fileLocationPath, fileLocationNote } from './file-location.js';
+import { backgroundFiles, bindFileDrop, fileActions, fileLocationPath, fileLocationNote } from './file-location.js';
+
+test('only a failed or timed out file service can retry, using the same desktop', async () => {
+  const calls = [], changes = [];
+  const location = { permissions: { upload: false, download: true } };
+  const results = [{ state: 'failed' }, { state: 'timeout' }, { state: 'ready', location }];
+  const service = backgroundFiles(async id => {
+    calls.push(id);
+    return results.shift();
+  }, (state, path) => changes.push([state, path]));
+  assert.equal(service.available, false);
+  const pending = service.connect('desktop');
+  assert.equal(service.available, true);
+  assert.equal(service.ready, false);
+  service.retry();
+  await pending;
+  assert.deepEqual(calls, ['desktop']);
+  await service.retry();
+  assert.equal(service.ready, false);
+  await service.retry();
+  assert.equal(service.ready, true);
+  service.retry();
+  assert.deepEqual(calls, ['desktop', 'desktop', 'desktop']);
+  assert.deepEqual(changes.map(([state]) => state), ['loading', 'failed', 'loading', 'timeout', 'loading', 'ready']);
+  assert.equal(changes.at(-1)[1], location);
+});
+
+test('a stale file response cannot enable a disconnected or denied desktop', async () => {
+  const old = Promise.withResolvers();
+  const calls = [], states = [];
+  const service = backgroundFiles(id => {
+    calls.push(id);
+    return id === 'old' ? old.promise : { state: 'denied' };
+  }, state => states.push(state));
+  const pending = service.connect('old');
+  service.reset();
+  assert.equal(service.available, false);
+  await service.connect('new');
+  old.resolve({ state: 'ready', location: { root: '/old' } });
+  await pending;
+  service.retry();
+  assert.equal(service.ready, false);
+  assert.deepEqual(states, ['loading', 'loading', 'denied']);
+  assert.deepEqual(calls, ['old', 'new']);
+});
 
 test('file actions enforce permissions for both single and batch downloads', () => {
   for (const upload of [true, false]) {

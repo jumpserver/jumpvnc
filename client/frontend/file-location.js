@@ -1,5 +1,36 @@
 import { t } from './i18n.js';
 
+export function backgroundFiles(open, changed) {
+  let session;
+
+  async function load(current) {
+    current.state = 'loading';
+    changed(current.state);
+    let result;
+    try {
+      result = await open(current.id);
+    } catch {
+      result = { state: 'failed' };
+    }
+    if (session !== current) return;
+    current.state = result.state;
+    changed(result.state, result.location);
+  }
+
+  return {
+    get available() { return !!session; },
+    get ready() { return session?.state === 'ready'; },
+    connect(id) {
+      session = { id };
+      return load(session);
+    },
+    retry() {
+      if (session?.state === 'failed' || session?.state === 'timeout') return load(session);
+    },
+    reset() { session = undefined; },
+  };
+}
+
 export function fileActions(location, ready, selectedCount = 0) {
   // Older servers only advertise the location and enforce access on each request.
   return {

@@ -12,7 +12,7 @@ import { audioRFB } from './system-audio.js';
 import { soundControls } from './sound-controls.js';
 import { displayControls } from './display-controls.js';
 import { videoRFB } from './video-rfb.js';
-import { fileLocationPath, fileLocationNote, fileActions, bindFileDrop } from './file-location.js';
+import { backgroundFiles, fileLocationPath, fileLocationNote, fileActions, bindFileDrop } from './file-location.js';
 import { automaticClipboard, cursorPreference, displayPreference, writePreference } from './preferences.js';
 import { clipboardSync } from './clipboard.js';
 import { desktopDisconnectMessage, desktopDisconnectState } from './windows-recovery.js';
@@ -40,7 +40,7 @@ const setSoundDesktop = soundControls($('sound-toggle'), soundDialog);
 
 let client;
 let connected = false;
-let filesAvailable = false;
+const fileService = backgroundFiles(id => call('OpenFiles', id), showFileService);
 let connecting = false;
 let disconnecting = false;
 let savedProfile;
@@ -127,7 +127,7 @@ function showPanel(name) {
   $('settings-panel').hidden = name !== 'settings';
   syncTabFiles();
   $('settings-toggle').setAttribute('aria-expanded', String(name === 'settings'));
-  if (name === 'files' && connected && filesAvailable) readDirectory(directory);
+  if (name === 'files' && connected && fileService.ready) readDirectory(directory);
 }
 
 let qualityKey = '';
@@ -295,7 +295,7 @@ function showConnectionError(message, detail = '') {
 }
 
 function syncTabFiles() {
-  window.mygo.call('Manager.SetTabFiles', connected && filesAvailable, activePanel === 'files', transfers.busy).catch(console.error);
+  window.mygo.call('Manager.SetTabFiles', connected && fileService.available, activePanel === 'files', transfers.busy).catch(console.error);
 }
 
 function syncControls() {
@@ -306,10 +306,10 @@ function syncControls() {
   $('cancel-reconnect').disabled = disconnecting;
   $('disconnect').hidden = !connected && !connecting;
   $('disconnect').disabled = disconnecting;
-  $('refresh').disabled = !connected || !filesAvailable;
+  $('refresh').disabled = !connected || !fileService.ready;
   const count = list.querySelectorAll('input:checked').length;
   const total = list.querySelectorAll('input').length;
-  const actions = fileActions(fileLocation, connected && filesAvailable && !transfers.busy, count);
+  const actions = fileActions(fileLocation, connected && fileService.ready && !transfers.busy, count);
   selectAllFiles.checked = count > 0 && count === total;
   selectAllFiles.indeterminate = count > 0 && count < total;
   selectAllFiles.disabled = total === 0;
@@ -331,6 +331,29 @@ function listMessage(message) {
   text.textContent = message;
   list.replaceChildren(text);
 }
+
+function showFileService(state, location) {
+  const service = $('file-service');
+  service.hidden = fileService.ready;
+  service.classList.toggle('loading', state === 'loading');
+  $('refresh').hidden = !fileService.ready;
+  $('retry-files').hidden = state !== 'failed' && state !== 'timeout';
+  if (!fileService.ready) {
+    const messages = {
+      loading: t('viewer.files.loadingService'),
+      denied: t('viewer.files.serviceDenied'),
+      timeout: t('viewer.files.serviceTimeout'),
+      failed: t('viewer.files.serviceFailed'),
+    };
+    $('file-service-message').textContent = messages[state];
+  }
+  fileLocation = location;
+  updateFileLocation();
+  syncControls();
+  if (fileService.ready && activePanel === 'files') readDirectory(directory);
+}
+
+$('retry-files').addEventListener('click', fileService.retry);
 
 function showFilesOffline() {
   directory = '/';
@@ -504,9 +527,6 @@ function attachDesktop(profile, connection) {
     if (!current()) return;
     reconnect.stop();
     rfb.viewOnly = false;
-    filesAvailable = connection.files;
-    fileLocation = connection.fileLocation;
-    updateFileLocation();
     screen.hidden = false;
     connecting = false;
     connected = true;
@@ -517,8 +537,8 @@ function attachDesktop(profile, connection) {
     form.elements.sshPassword.value = '';
     status(t('viewer.status.connected'));
     display.focus();
-    syncControls();
-    listMessage(filesAvailable ? t('viewer.files.offlineAfterConnect') : t('viewer.files.unavailableDesktop'));
+    if (connection.files) fileService.connect(connection.id);
+    else syncControls();
     const previous = savedProfile;
     if (profile.identity && profile.identity !== previous.identity) {
       const { host, port, user, transport, jump, identity, knownHosts, hostKeyAlias, vncHost, vncPort, vncUsername } = profile;
@@ -572,7 +592,7 @@ function resetDesktop(message = '', detail = '') {
   setSoundDesktop(undefined);
   connecting = false;
   connected = false;
-  filesAvailable = false;
+  fileService.reset();
   transfers.reset();
   showPanel(null);
   resetPerformance();
@@ -640,7 +660,7 @@ function join(directory, name) {
 }
 
 function updateFileLocation() {
-  const showUpload = filesAvailable && fileLocation?.permissions?.upload !== false;
+  const showUpload = fileService.ready && fileLocation?.permissions?.upload !== false;
   $('file-location').hidden = !showUpload;
   $('file-location-path').textContent = fileLocationPath(fileLocation, directory) || t('viewer.files.serverPath');
   $('file-location-note').textContent = fileLocationNote(fileLocation);
@@ -718,7 +738,7 @@ function renderFiles() {
 }
 
 async function readDirectory(target) {
-  if (!connected) return;
+  if (!connected || !fileService.ready) return;
   const request = ++listRequest;
   listMessage(t('viewer.files.reading'));
   syncControls();
@@ -744,7 +764,7 @@ const transfers = fileTransfers($, call, formatSize, syncControls, target => {
 window.mygo.on('transfer-progress', transfers.progress);
 
 function download(names) {
-  if (!connected || !filesAvailable || !names.length || fileLocation?.permissions?.download === false) return;
+  if (!connected || !fileService.ready || !names.length || fileLocation?.permissions?.download === false) return;
   transfers.start('Download', [names.map(name => join(directory, name))], directory);
 }
 
@@ -806,7 +826,7 @@ window.addEventListener('storage', event => {
   }
 });
 window.mygo.on('toggle-file-transfer', () => {
-  if (!connected || !filesAvailable) return;
+  if (!connected || !fileService.available) return;
   if (soundDialog.open) soundDialog.close();
   if (diagnostics.open) diagnostics.close();
   if (controls.open) controls.close();
