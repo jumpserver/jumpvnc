@@ -208,15 +208,19 @@ summary { cursor: pointer; }
   font-size: 12px; line-height: 1.5; font-variant-numeric: tabular-nums; overflow-wrap: anywhere;
 }
 .transfer-details { min-width: 0; display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-.transfer-details button { flex: none; padding: 8px 12px; }
+.transfer-details button {
+  flex: none; height: 26px; padding: 0 8px; margin-inline-end: -8px;
+  border: 0; background: transparent; color: #586572;
+}
 #transfer-message { margin-right: 6px; font-size: 13px; font-weight: 600; }
 #transfer-count, #transfer-size { color: #586572; }
 #transfer-size { flex: none; }
 #transfer-name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 #transfer-message.error, #transfer-error { color: #ae3838; }
 #transfer-error { max-height: 6em; overflow: auto; user-select: text; }
-#retry-transfer { color: #12684e; border-color: #bedace; }
-#retry-transfer:hover { background: #f3faf7; }
+#cancel-transfer:hover:enabled { color: #ae3838; background: #fff4f4; }
+#retry-transfer { color: #12684e; }
+#retry-transfer:hover:enabled { background: #eaf6f1; }
 #progress { width: 100%; min-width: 0; height: 6px; appearance: none; border: 0; border-radius: 3px; overflow: hidden; }
 #progress::-webkit-progress-bar { background: #e8edf0; }
 #progress::-webkit-progress-value { background: var(--accent); }
