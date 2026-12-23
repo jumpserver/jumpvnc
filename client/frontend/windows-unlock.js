@@ -5,10 +5,13 @@ import { t } from './i18n.js';
 export function unlockControls($, call, prepareDialog, pauseClipboard) {
   const dialog = $('unlock-dialog');
   const prompt = $('unlock-prompt');
+  const timeout = $('unlock-timeout');
   const tool = $('unlock-toggle');
-  const gear = $('unlock-gear');
   const quick = $('unlock-quick');
+  const gear = $('unlock-gear');
+  const promptSettings = $('unlock-prompt-settings');
   const password = $('unlock-password');
+  const reveal = $('unlock-reveal');
   const auto = $('unlock-auto');
   const lock = $('unlock-lock');
   let foreground = false;
@@ -20,7 +23,13 @@ export function unlockControls($, call, prepareDialog, pauseClipboard) {
     $('unlock-shortcut').hidden = tool.hidden || !state?.locked;
     const busy = !!session?.busy;
     tool.disabled = gear.disabled = quick.disabled = $('unlock-fields').disabled = busy;
-    password.disabled = $('unlock-save').disabled = busy;
+    promptSettings.disabled = busy;
+    prompt.ariaBusy = String(busy);
+    password.disabled = reveal.disabled = $('unlock-save').disabled = $('unlock-cancel').disabled = busy;
+    if (prompt.open) {
+      const action = promptAction === 'auto' ? t('viewer.unlock.saveAndEnable') : t('viewer.unlock.unlockAndSave');
+      $('unlock-save').textContent = session?.unlocking ? t('viewer.unlock.pending') : action;
+    }
     $('unlock-label').textContent = session?.unlocking ? t('viewer.unlock.pending') : t('viewer.unlock.quick');
     $('unlock-forget').hidden = !state?.saved;
     if (!busy) {
@@ -42,9 +51,21 @@ export function unlockControls($, call, prepareDialog, pauseClipboard) {
     pending = undefined;
   }
 
-  function close() {
+  function showPassword(visible) {
+    password.type = visible ? 'text' : 'password';
+    reveal.ariaLabel = visible ? t('viewer.unlock.hide') : t('viewer.unlock.show');
+  }
+
+  function clearPassword() {
     password.value = '';
+    showPassword(false);
+  }
+
+  function close() {
+    if (session) session.unlocking = false;
+    clearPassword();
     if (prompt.open) prompt.close();
+    if (timeout.open) timeout.close();
     if (dialog.open) dialog.close();
   }
 
@@ -66,7 +87,8 @@ export function unlockControls($, call, prepareDialog, pauseClipboard) {
   }
 
   function canPoll() {
-    return session && session.state?.supported !== false && foreground && !dialog.open && !prompt.open && !session.busy && !pending;
+    return session && session.state?.supported !== false && foreground && !dialog.open && !prompt.open &&
+      !timeout.open && !session.busy && !pending;
   }
 
   function schedule() {
@@ -74,7 +96,7 @@ export function unlockControls($, call, prepareDialog, pauseClipboard) {
     if (canPoll()) timer = setTimeout(poll, 2000);
   }
 
-  async function poll() {
+  async function poll(retry = false) {
     if (!canPoll()) return;
     clearTimeout(timer);
     const request = pending = call('UnlockStatus', session.id);
@@ -83,42 +105,68 @@ export function unlockControls($, call, prepareDialog, pauseClipboard) {
     pending = undefined;
     if (!state?.supported) return unavailable();
     const first = session.first;
+    const previous = session.state;
     session.first = false;
     session.state = state;
     if (!state.locked) message('unlock-message');
     // Never auto-unlock on a later lock, retry, tab activation or reconnect.
-    if (first && state.locked && state.saved && state.auto && !state.problem) return unlock(true);
+    if (first && state.locked && state.saved && state.auto && !state.problem) return unlock('automatic');
     render();
+    if (retry && state.locked && !state.problem && state.account === previous.account && state.saved === previous.saved) {
+      return startUnlock();
+    }
     schedule();
   }
 
-  async function unlock(automatic) {
+  function startUnlock() {
+    if (session?.state?.saved) return unlock('manual');
+    askPassword('quick');
+  }
+
+  async function unlock(mode) {
     const current = session;
-    if (!foreground || !current?.state?.saved || !current.state.locked || current.busy || dialog.open || prompt.open) return;
+    const entering = mode === 'first';
+    if (!foreground || !current?.state?.locked || current.busy || dialog.open || timeout.open) return;
+    if (entering ? !prompt.open || current.state.saved : prompt.open || !current.state.saved) return;
     stopPolling();
     current.busy = current.unlocking = true;
-    message('unlock-message');
+    const error = entering ? 'unlock-prompt-error' : 'unlock-message';
+    message(error);
     render();
-    const state = await call('UnlockWindows', current.id, automatic).catch(() => null);
+    const request = entering ? call('UnlockAndSave', current.id, password.value) : call('UnlockWindows', current.id, mode === 'automatic');
+    clearPassword();
+    const state = await request.catch(() => null);
     if (current !== session) return;
+    const active = foreground && current.unlocking;
     current.busy = current.unlocking = false;
     if (state && !state.supported) return unavailable();
     if (state) current.state = state;
-    message('unlock-message', state?.problem || (!state || state.locked ? 'failed' : ''));
     render();
+    if (active && state?.locked && state.problem === 'timeout') {
+      if (prompt.open) prompt.close();
+      timeout.showModal();
+    } else if (active && state && !state.locked) {
+      if (prompt.open) prompt.close();
+      if (state.problem === 'saveFailed') globalThis.alert(t('viewer.unlock.problem.saveFailed'));
+    } else if (active) {
+      message(error, state?.problem || 'failed');
+      if (entering) password.focus();
+    }
     schedule();
   }
 
   function open() {
-    if (!foreground || !session?.state?.supported || session.busy || dialog.open || prompt.open) return;
+    if (!foreground || !session?.state?.supported || session.busy || dialog.open || prompt.open || timeout.open) return;
     stopPolling();
     prepareDialog();
     message('unlock-error');
+    $('unlock-owner').textContent = session.state.account;
     dialog.showModal();
+    tool.ariaExpanded = gear.ariaExpanded = 'true';
   }
 
   function askPassword(action) {
-    if (!foreground || !session?.state?.supported || session.busy || prompt.open) return;
+    if (!foreground || !session?.state?.supported || session.busy || prompt.open || timeout.open) return;
     const state = session.state;
     if (state.saved || (action === 'quick' && (!state.locked || dialog.open))) return;
     const feedback = dialog.open ? 'unlock-error' : 'unlock-message';
@@ -129,10 +177,13 @@ export function unlockControls($, call, prepareDialog, pauseClipboard) {
     message('unlock-prompt-error');
     pauseClipboard(true, session.id);
     promptAction = action;
+    promptSettings.hidden = action !== 'quick';
+    $('unlock-prompt-title').textContent = action === 'quick' ? t('viewer.unlock.promptTitle') : t('viewer.unlock.autoTitle');
     $('unlock-name').textContent = state.account;
-    $('unlock-save').textContent = action === 'quick' ? t('viewer.unlock.saveAndUnlock') : t('common.save');
-    password.value = '';
+    $('unlock-note').textContent = action === 'quick' ? t('viewer.unlock.promptQuick') : t('viewer.unlock.promptAuto');
+    clearPassword();
     prompt.showModal();
+    render();
   }
 
   async function save(action) {
@@ -142,13 +193,14 @@ export function unlockControls($, call, prepareDialog, pauseClipboard) {
     if (entering ? !prompt.open : !dialog.open || prompt.open) return;
     const error = entering ? 'unlock-prompt-error' : 'unlock-error';
     if (entering && !password.value) return message(error, 'invalid');
+    if (action === 'quick') return unlock('first');
     current.busy = true;
     message(error);
     render();
     const forget = action === 'forget';
     const request = call('SaveUnlock', current.id, entering ? password.value : '',
       !forget && (action === 'auto' || auto.checked), !forget && lock.checked, forget);
-    password.value = '';
+    clearPassword();
     const state = await request.catch(() => null);
     if (current !== session) return;
     current.busy = false;
@@ -156,10 +208,7 @@ export function unlockControls($, call, prepareDialog, pauseClipboard) {
     if (state && !state.problem) {
       current.state = state;
       message('unlock-message');
-      // Cancelling or leaving the tab while a save is pending cancels the unlock.
-      const unlockNow = action === 'quick' && prompt.open && state.locked && state.saved;
       if (entering && prompt.open) prompt.close();
-      if (unlockNow) return unlock(false);
     } else {
       message(error, state?.problem || 'storage');
     }
@@ -167,9 +216,20 @@ export function unlockControls($, call, prepareDialog, pauseClipboard) {
     schedule();
   }
 
-  quick.addEventListener('click', () => session?.state?.saved ? unlock(false) : askPassword('quick'));
+  quick.addEventListener('click', startUnlock);
   tool.addEventListener('click', open);
   gear.addEventListener('click', open);
+  promptSettings.addEventListener('click', () => {
+    if (!prompt.open || promptAction !== 'quick' || session?.busy) return;
+    clearPassword();
+    prompt.close();
+    open();
+  });
+  reveal.addEventListener('click', () => {
+    if (!prompt.open || session?.busy) return;
+    showPassword(password.type === 'password');
+    password.focus();
+  });
   $('unlock-forget').addEventListener('click', () => save('forget'));
   $('unlock-form').addEventListener('submit', event => { event.preventDefault(); save(promptAction); });
   auto.addEventListener('change', () => {
@@ -181,13 +241,29 @@ export function unlockControls($, call, prepareDialog, pauseClipboard) {
   lock.addEventListener('change', () => save('options'));
   $('unlock-close').addEventListener('click', close);
   $('unlock-cancel').addEventListener('click', () => prompt.close());
+  $('unlock-timeout-cancel').addEventListener('click', () => timeout.close());
+  $('unlock-retry').addEventListener('click', () => {
+    if (!timeout.open || !foreground || session?.busy) return;
+    timeout.close();
+    poll(true);
+  });
+  timeout.addEventListener('close', () => poll());
+  prompt.addEventListener('cancel', event => {
+    if (session?.busy) event.preventDefault();
+  });
   prompt.addEventListener('close', () => {
     if (prompt.open) return;
-    password.value = $('unlock-name').textContent = '';
+    clearPassword();
+    $('unlock-name').textContent = '';
     pauseClipboard(false);
     poll();
   });
-  dialog.addEventListener('close', poll);
+  dialog.addEventListener('close', () => {
+    if (dialog.open) return;
+    $('unlock-owner').textContent = '';
+    tool.ariaExpanded = gear.ariaExpanded = 'false';
+    poll();
+  });
 
   return {
     connect(id, { transport, fromJumpServer, fromJumpServerFile, reconnecting }) {

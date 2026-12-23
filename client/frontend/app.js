@@ -864,15 +864,15 @@ window.mygo.on('tab-network-status', x => {
   diagnostics.showModal();
 });
 $('diagnostics-close').addEventListener('click', () => diagnostics.close());
-for (const dialog of [controls, diagnostics, soundDialog, $('unlock-dialog'), $('unlock-prompt')]) {
+for (const dialog of [controls, diagnostics, soundDialog, $('unlock-dialog'), $('unlock-prompt'), $('unlock-timeout')]) {
   dialog.addEventListener('click', event => {
     if (dialog === controls && event.target.closest('.toolbar button')) { controls.close(); return; }
-    if (event.target !== dialog) return;
+    if (event.target !== dialog || dialog.ariaBusy === 'true') return;
     const rect = dialog.getBoundingClientRect();
     if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) dialog.close();
   }, true);
   dialog.addEventListener('close', () => {
-    if (!activePanel) display.focus();
+    if (!activePanel && !document.querySelector('dialog[open]')) display.focus();
   });
 }
 document.addEventListener('keydown', (event) => {

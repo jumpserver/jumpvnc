@@ -101,26 +101,40 @@ func (v *Viewer) unlockSession(ctx context.Context, id string) (*viewerSession, 
 }
 
 func (s *session) consoleRequest(name string, payload []byte) bool {
+	ok, _ := s.consoleReply(name, payload)
+	return ok
+}
+
+func (s *session) consoleReply(name string, payload []byte) (accepted, timedOut bool) {
 	if s.ctx.Err() != nil || (s.unlock.disabled && name != "windows-lock") {
-		return false
+		return false, false
 	}
-	send := func() bool {
+	send := func() (bool, bool) {
+		start := time.Now()
 		ok, err := s.pingChannel.SendRequest(name+"@jumpvnc", true, payload)
-		return ok && err == nil && s.ctx.Err() == nil
+		if err != nil || s.ctx.Err() != nil {
+			return false, false
+		}
+		// SSH replies have no reason code. Only an explicit rejection after
+		// the agent's full unlock deadline is a possible timeout.
+		return ok, !ok && name == "windows-unlock" && time.Since(start) >= 8*time.Second
 	}
 	// A slow optional probe must not tear down the RFB session. If a peer
 	// stops answering, leave at most one pending request until SSH closes.
 	if name != "windows-unlock" && name != "windows-lock" {
 		done := make(chan bool, 1)
-		go func() { done <- send() }()
+		go func() {
+			ok, _ := send()
+			done <- ok
+		}()
 		select {
 		case ok := <-done:
-			return ok
+			return ok, false
 		case <-s.ctx.Done():
-			return false
+			return false, false
 		case <-time.After(3 * time.Second):
 			s.unlock.disabled = true
-			return false
+			return false, false
 		}
 	}
 	// A pending operation must finish before we clear its payload. The SSH
@@ -182,6 +196,10 @@ func validConsoleAccount(account string) bool {
 		strings.IndexFunc(account, unicode.IsControl) < 0
 }
 
+func validUnlockPassword(password string) bool {
+	return len(password) <= 1024 && !strings.ContainsRune(password, 0) && utf8.ValidString(password)
+}
+
 func (v *Viewer) SaveUnlock(ctx context.Context, id, password string, auto, lock, forget bool) UnlockState {
 	page, s := v.unlockSession(ctx, id)
 	if s == nil {
@@ -195,7 +213,7 @@ func (v *Viewer) SaveUnlock(ctx context.Context, id, password string, auto, lock
 		return UnlockState{}
 	}
 	locked := s.consoleRequest("windows-locked", nil)
-	if len(password) > 1024 || strings.ContainsRune(password, 0) || !utf8.ValidString(password) ||
+	if !validUnlockPassword(password) ||
 		(forget && password != "") || (!forget && auto && password == "" && u.settings.Revision == "") {
 		return u.state(locked, "invalid")
 	}
@@ -227,6 +245,15 @@ func (v *Viewer) unlockForeground(ctx context.Context, page *viewerSession) bool
 }
 
 func (v *Viewer) UnlockWindows(ctx context.Context, id string, automatic bool) UnlockState {
+	return v.unlockWindows(ctx, id, automatic, nil)
+}
+
+// UnlockAndSave is only for explicit confirmation of a first password.
+func (v *Viewer) UnlockAndSave(ctx context.Context, id, password string) UnlockState {
+	return v.unlockWindows(ctx, id, false, &password)
+}
+
+func (v *Viewer) unlockWindows(ctx context.Context, id string, automatic bool, firstPassword *string) UnlockState {
 	page, s := v.unlockSession(ctx, id)
 	if s == nil {
 		return UnlockState{}
@@ -234,11 +261,14 @@ func (v *Viewer) UnlockWindows(ctx context.Context, id string, automatic bool) U
 	u := s.unlock
 	u.mu.Lock()
 	defer u.mu.Unlock()
-	if u.settings.Account == "" || u.settings.Revision == "" {
+	if u.settings.Account == "" || u.closing.Load() || (firstPassword == nil && u.settings.Revision == "") {
 		return UnlockState{}
 	}
 	consumed := u.autoConsumed.Swap(true)
 	locked := s.consoleRequest("windows-locked", nil)
+	if firstPassword != nil && (u.settings.Revision != "" || *firstPassword == "" || !validUnlockPassword(*firstPassword)) {
+		return u.state(locked, "invalid")
+	}
 	if !locked || (automatic && (consumed || !u.settings.Auto || time.Since(s.started) > 20*time.Second)) {
 		return u.state(locked, "")
 	}
@@ -249,9 +279,15 @@ func (v *Viewer) UnlockWindows(ctx context.Context, id string, automatic bool) U
 	if !s.consoleRequest("windows-unlock-account", ssh.Marshal(consoleAccount{account})) {
 		return u.state(true, "account")
 	}
-	password, err := page.store.unlockPassword(page.server.ID, u.target, u.fingerprint, u.settings)
-	if err != nil || len(password) == 0 {
-		return u.state(true, "storage")
+	var password []byte
+	if firstPassword != nil {
+		password = []byte(*firstPassword)
+	} else {
+		var err error
+		password, err = page.store.unlockPassword(page.server.ID, u.target, u.fingerprint, u.settings)
+		if err != nil || len(password) == 0 {
+			return u.state(true, "storage")
+		}
 	}
 	defer clear(password)
 	// A keychain prompt can outlive a tab or a foreground session.
@@ -269,12 +305,31 @@ func (v *Viewer) UnlockWindows(ctx context.Context, id string, automatic bool) U
 		Account  string
 		Password []byte
 	}{account, password})
-	defer clear(payload)
-	if !s.consoleRequest("windows-unlock", payload) {
-		return u.state(s.consoleRequest("windows-locked", nil), "manual")
+	ok, timedOut := s.consoleReply("windows-unlock", payload)
+	clear(payload)
+	current := func() bool {
+		_, live := v.unlockSession(ctx, id)
+		return live == s && !u.closing.Load() && v.unlockForeground(ctx, page)
+	}
+	if !ok {
+		locked = s.consoleRequest("windows-locked", nil)
+		if timedOut && locked && current() {
+			return u.state(true, "timeout")
+		}
+		return u.state(locked, "manual")
 	}
 	u.owned = true
 	u.relock.Store(u.settings.Lock)
+	if firstPassword != nil {
+		if !current() {
+			return u.state(false, "saveFailed")
+		}
+		settings, err := page.store.saveUnlock(page.server.ID, u.target, u.fingerprint, account, *firstPassword, false, u.settings.Lock)
+		if err != nil {
+			return u.state(false, "saveFailed")
+		}
+		u.settings = settings
+	}
 	return u.state(false, "")
 }
 

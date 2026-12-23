@@ -79,20 +79,21 @@ button.danger:hover:enabled { background: #fff4f4; }
 #vnc-screen.panning canvas { pointer-events: none; }
 #end-pan { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); padding: 8px 12px; background: #303b49; border-color: #647080; color: white; }
 #end-pan kbd { margin-left: 10px; color: #d3dce4; font: inherit; }
-#end-pan:not([hidden]) + #unlock-shortcut { display: none; }
+#end-pan:not([hidden]) + #unlock-shortcut, .unlock-dock[open] ~ .workspace #unlock-shortcut { display: none; }
 #unlock-shortcut {
-  position: absolute; top: 14px; left: 50%; transform: translateX(-50%); width: max-content;
-  max-width: min(320px, 95%); display: grid; justify-items: center; gap: 6px; font-size: 13px; pointer-events: none;
+  position: absolute; bottom: 22px; left: 50%; transform: translateX(-50%); z-index: 1;
+  width: max-content; max-width: min(360px, 96%); display: grid; justify-items: center; gap: 8px; pointer-events: none;
 }
-#unlock-shortcut > div, #unlock-message {
-  display: flex; border-radius: 10px; background: var(--panel); box-shadow: 0 4px 16px #11253929, 0 1px 4px #0001;
+#unlock-shortcut .unlock-dock { display: flex; align-items: center; padding: 2px 4px; pointer-events: auto; }
+#unlock-shortcut .unlock-dock::before { content: ""; order: 1; width: 1px; height: 18px; background: #53717b; }
+#unlock-quick {
+  display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px; min-height: 40px;
+  background: transparent; border: 0; font-weight: 550;
 }
-#unlock-shortcut > div { padding: 4px; pointer-events: auto; }
-#unlock-shortcut button { display: flex; align-items: center; gap: 7px; border: 0; min-height: 32px; padding: 7px 9px; }
-#unlock-shortcut svg { width: 16px; height: 16px; fill: none; stroke: #50606e; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
-#unlock-quick { font-weight: 550; }
-#unlock-quick svg { stroke: #0c7055; }
-#unlock-message { padding: 8px 12px; line-height: 1.5; color: #9e3333; }
+#unlock-quick svg { color: var(--accent); }
+#unlock-quick:disabled { opacity: 1; cursor: progress; }
+#unlock-gear { order: 2; width: 38px; }
+#unlock-message { padding: 8px 12px; border-radius: 9px; background: #192832; line-height: 1.5; color: #ffb9ae; }
 #connection-overlay {
   position: absolute;
   right: 12px;
@@ -319,21 +320,59 @@ label.file-row, .file-main input:enabled { cursor: pointer; }
 dialog { max-height: calc(100dvh - 40px); overflow: auto; border: 1px solid #e1e5ea; background: #fff; color: inherit; border-radius: 12px; padding: 22px; width: 310px; box-shadow: 0 16px 60px #0002; }
 dialog::backdrop { background: #11182055; }
 dialog h2 { font-size: 15px; font-weight: 600; margin-bottom: 16px; }
-#unlock-dialog {
-  position: fixed; inset: 12px 12px auto auto; margin: 0; width: min(270px, calc(100vw - 24px));
-  padding: 10px 17px 11px; border: 1px solid #d9dfe5; font-size: 13px; box-shadow: 0 6px 20px #00000026;
+.unlock-dock {
+  --accent: #87e0c1; --muted: #c0d0d7; --border: #40515a;
+  color-scheme: dark; background: #192832; color: #f5f9fb; border: 0; border-radius: 12px;
+  box-shadow: 0 10px 22px #04142136, 0 1px 3px #061a3366; font-size: 13px;
 }
-#unlock-dialog::backdrop { background: transparent; }
-#unlock-dialog .panel-heading { height: 34px; padding: 0; }
-#unlock-title { margin: 0; font-size: 15px; }
-#unlock-close { color: #586572; margin-right: -5px; }
-#unlock-fields { min-width: 0; margin: 4px 0 0; padding: 0; border: 0; }
-#unlock-fields .setting-row { min-height: 39px; cursor: pointer; }
-#unlock-forget { margin: 4px 0 0 -8px; padding: 7px; color: #586572; font-size: 12px; }
-#unlock-forget:hover:enabled { color: #ae3939; }
-#unlock-prompt { width: min(330px, 90vw); font-size: 13px; }
-#unlock-name { color: #495667; overflow-wrap: anywhere; }
-#unlock-error, #unlock-prompt-error { color: #ae3939; margin-top: 10px; line-height: 1.5; }
+dialog.unlock-dock {
+  position: fixed; inset: auto 0 22px; margin: 0 auto; padding: 14px 16px 16px;
+  width: min(464px, calc(100vw - 28px)); max-height: calc(100dvh - 36px);
+}
+dialog.unlock-dock::backdrop { background: transparent; }
+.unlock-dock svg { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.8; }
+.unlock-dock header { display: flex; align-items: center; gap: 6px; margin: 0 -6px 10px 0; }
+.unlock-dock header > svg { color: var(--accent); margin-right: 4px; }
+.unlock-heading { display: flex; flex: 1; align-items: baseline; flex-wrap: wrap; gap: 2px 8px; min-width: 0; }
+.unlock-heading p { color: var(--muted); overflow-wrap: anywhere; font-size: 12px; }
+.unlock-dock h2 { font-size: 14px; line-height: 1.4; margin: 0; }
+.unlock-dock .icon-button { width: 32px; height: 32px; color: var(--muted); flex: none; }
+.unlock-dock button:hover:enabled, #unlock-quick:hover:enabled { background: #344650; }
+.unlock-dock button:focus-visible, .unlock-dock input:focus-visible { outline-color: var(--accent); }
+.unlock-dock button.primary {
+  color: #11342b; background: var(--accent); border: 0; min-height: 38px; padding: 8px 14px; font-weight: 600;
+}
+.unlock-dock button.primary:hover:enabled { background: #a3efd5; }
+.unlock-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 10px 12px; }
+.unlock-input { display: flex; align-items: center; background: #0e1c24; border: 1px solid #657e87; border-radius: 6px; }
+.unlock-input:focus-within { border-color: var(--accent); outline: 1px solid var(--accent); }
+#unlock-password {
+  height: 36px; padding: 8px 10px; font-size: 14px; border: 0; background: transparent;
+  color: inherit; caret-color: var(--accent); outline: none;
+}
+#unlock-password::placeholder { color: #a5b6c0; opacity: 1; }
+#unlock-password::-ms-reveal { display: none; }
+#unlock-reveal { width: 36px; height: 36px; }
+#unlock-password[type="password"] + #unlock-reveal path:last-child { display: none; }
+#unlock-note, #unlock-prompt-error { grid-column: 1 / -1; }
+#unlock-note, #unlock-timeout-detail, #unlock-fields .setting-note { color: var(--muted); line-height: 1.55; text-wrap: balance; }
+#unlock-timeout header > svg { color: #ffc278; }
+#unlock-timeout-title { flex: 1; }
+body:has(#unlock-prompt[open]) #unlock-dialog { visibility: hidden; }
+#unlock-fields { min-width: 0; margin: 0; padding: 0; border: 0; }
+#unlock-fields .setting-row { min-height: 26px; gap: 12px; color: inherit; cursor: pointer; }
+#unlock-fields .setting-note { margin-top: 4px; }
+#unlock-fields .setting-note + .setting-row { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
+#unlock-fields input[role="switch"]::before { background: #192832; }
+#unlock-forget { margin: 8px 0 -6px -9px; padding: 8px; color: var(--accent); font-size: 12px; }
+#unlock-forget:hover:enabled, #unlock-error, #unlock-prompt-error { color: #ffb9ae; }
+#unlock-error { margin-top: 10px; line-height: 1.5; }
+@media (max-width: 500px) {
+  dialog.unlock-dock { padding: 12px 14px 14px; }
+  .unlock-heading { flex-direction: column; }
+  .unlock-row { grid-template-columns: minmax(0, 1fr); }
+  #unlock-save { order: 1; }
+}
 #sound-dialog {
   position: fixed; inset: 6px 8px auto auto; margin: 0;
   width: min(235px, calc(100vw - 16px)); padding: 12px 16px; color: #303b49;

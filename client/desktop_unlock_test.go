@@ -15,6 +15,7 @@ type unlockChannel struct {
 	owner                 string
 	unlock                *desktopUnlock
 	locked, refuse        bool
+	unlockErr             error
 	calls, submits, locks int
 	onRequest             func(string)
 }
@@ -37,6 +38,9 @@ func (c *unlockChannel) SendRequest(name string, wantReply bool, data []byte) (b
 		return ssh.Unmarshal(data, &req) == nil && req.Account == c.owner, nil
 	case "windows-unlock@jumpvnc":
 		c.submits++
+		if c.unlockErr != nil {
+			return false, c.unlockErr
+		}
 		var req struct{ Account, Password string }
 		if c.refuse || !c.locked || ssh.Unmarshal(data, &req) != nil || req.Account != "test-user" || req.Password != " unlock-only " {
 			return false, nil
@@ -237,6 +241,170 @@ func TestUnlockFirstPassword(t *testing.T) {
 	}
 	if state = v.UnlockWindows(ctx, s.id, false); state.Locked || remote.submits != 1 {
 		t.Fatalf("manual unlock: %+v", state)
+	}
+}
+
+func firstUnlockViewer(t *testing.T, lock bool) (*Viewer, *session, *unlockChannel) {
+	t.Helper()
+	v, s, remote := unlockViewer(t, false, false)
+	ctx := t.Context()
+	v.UnlockStatus(ctx, s.id)
+	v.SaveUnlock(ctx, s.id, "", false, false, true)
+	if got := v.SaveUnlock(ctx, s.id, "", false, lock, false); !got.Supported || got.Saved || got.Lock != lock || got.Problem != "" {
+		t.Fatalf("first unlock settings: %+v", got)
+	}
+	return v, s, remote
+}
+
+func TestUnlockAndSaveCommit(t *testing.T) {
+	for _, mode := range []string{"save", "lock", "storage failure", "background during unlock", "close during unlock"} {
+		t.Run(mode, func(t *testing.T) {
+			lock := mode != "save"
+			v, s, remote := firstUnlockViewer(t, lock)
+			ctx := t.Context()
+			page := v.sessions[nil]
+			mem := page.store.unlocks.(*memoryPasswordStore)
+			mem.failSet = mode == "storage failure"
+			mem.beforeSet = func() {
+				if remote.locked || remote.submits != 1 {
+					t.Fatal("stored the first password before a confirmed unlock")
+				}
+			}
+			remote.onRequest = func(name string) {
+				if name != "windows-unlock@jumpvnc" {
+					return
+				}
+				switch mode {
+				case "background during unlock":
+					v.front = &mygo.Page{}
+				case "close during unlock":
+					v.detach(nil)
+				}
+			}
+			result := v.UnlockAndSave(ctx, s.id, " unlock-only ")
+			saved := mode == "save" || mode == "lock"
+			if !result.Supported || result.Locked || result.Auto || result.Saved != saved || result.Lock != lock || remote.submits != 1 {
+				t.Fatalf("unexpected unlock result: %+v", result)
+			}
+			if saved && result.Problem != "" || !saved && result.Problem != "saveFailed" {
+				t.Fatalf("unexpected save result: %+v", result)
+			}
+			stored, err := page.store.unlockSettings(page.server.ID, s.unlock.target, s.unlock.fingerprint)
+			if err != nil || (stored.Revision != "") != saved || stored.Lock != lock || stored.Auto {
+				t.Fatalf("incorrect settings after unlock: %v", err)
+			}
+			if saved {
+				remote.locked = true
+				v.UnlockAndSave(ctx, s.id, "replacement")
+				if remote.submits != 1 {
+					t.Fatal("submitted another first password over a saved credential")
+				}
+				remote.locked = false
+			}
+			v.LockBeforeDisconnect(ctx, s.id)
+			v.closing.Wait()
+			if (remote.locks == 1) != lock {
+				t.Fatalf("wrong ownership after unlock, lock requests: %d", remote.locks)
+			}
+		})
+	}
+}
+
+func TestUnlockAndSaveGuards(t *testing.T) {
+	for _, mode := range []string{"empty", "invalid", "grant", "wrong owner", "stale", "unlocked", "background", "changed before submit", "rejected", "expired"} {
+		t.Run(mode, func(t *testing.T) {
+			v, s, remote := firstUnlockViewer(t, true)
+			page := v.sessions[nil]
+			id, password := s.id, " unlock-only "
+			switch mode {
+			case "empty":
+				password = ""
+			case "invalid":
+				password = "x\x00"
+			case "grant":
+				page.launch = &jumpServerLaunch{}
+			case "wrong owner":
+				remote.owner = "other"
+			case "stale":
+				id = "expired"
+			case "unlocked":
+				remote.locked = false
+			case "background":
+				v.front = &mygo.Page{}
+			case "changed before submit":
+				remote.onRequest = func(name string) {
+					if name == "windows-unlock-account@jumpvnc" {
+						remote.locked = false
+					}
+				}
+			case "rejected":
+				remote.refuse = true
+			case "expired":
+				s.cancel()
+			}
+			got := v.UnlockAndSave(t.Context(), id, password)
+			if got.Saved || s.unlock.owned || len(page.store.unlocks.(*memoryPasswordStore).values) != 1 {
+				t.Fatal("saved an unconfirmed password or acquired ownership")
+			}
+			if mode == "rejected" {
+				if remote.submits != 1 || !got.Locked || got.Problem != "manual" {
+					t.Fatalf("wrong rejection result: %+v", got)
+				}
+			} else if remote.submits != 0 {
+				t.Fatal("submitted despite invalid context")
+			}
+		})
+	}
+}
+
+func TestUnlockTimeout(t *testing.T) {
+	for _, mode := range []string{"first", "saved", "slow recheck", "transport error", "unlocked", "background", "expired"} {
+		t.Run(mode, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				v, s, remote := firstUnlockViewer(t, false)
+				ctx := t.Context()
+				if mode == "saved" {
+					v.SaveUnlock(ctx, s.id, " unlock-only ", true, false, false)
+				}
+				remote.refuse = true
+				remote.onRequest = func(name string) {
+					if name == "windows-locked@jumpvnc" && remote.submits > 0 && mode == "slow recheck" {
+						time.Sleep(2 * time.Second)
+					}
+					if name != "windows-unlock@jumpvnc" {
+						return
+					}
+					if mode == "slow recheck" {
+						time.Sleep(7 * time.Second)
+						return
+					}
+					time.Sleep(8 * time.Second)
+					switch mode {
+					case "transport error":
+						remote.unlockErr = context.DeadlineExceeded
+					case "unlocked":
+						remote.locked = false
+					case "background":
+						v.front = &mygo.Page{}
+					case "expired":
+						s.cancel()
+					}
+				}
+				var result UnlockState
+				if mode == "saved" {
+					result = v.UnlockWindows(ctx, s.id, false)
+				} else {
+					result = v.UnlockAndSave(ctx, s.id, " unlock-only ")
+				}
+				want := "manual"
+				if mode == "first" || mode == "saved" {
+					want = "timeout"
+				}
+				if result.Problem != want || result.Saved != (mode == "saved") || result.Locked != (mode != "unlocked" && mode != "expired") || remote.submits != 1 {
+					t.Fatalf("unlock result: %+v, attempts: %d", result, remote.submits)
+				}
+			})
+		})
 	}
 }
 
