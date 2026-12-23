@@ -89,3 +89,42 @@ test('reset ignores an old upload result while a new session is downloading', as
   await current;
   assert.equal(transfer.busy, false);
 });
+
+test('oversized uploads show the file and limit without retrying or refreshing the directory', async () => {
+  for (const method of ['UploadDialog', 'UploadDrop']) {
+    const { $, calls, refreshed, transfer } = fixture();
+    const pending = transfer.start(method, ['/'], '/');
+    calls[0].resolve({ count: 0, fileCount: 2, name: '资料.zip', maxUploadBytes: 8 * 1024 ** 2, error: 'size limit' });
+    await pending;
+    assert.equal($('upload-warning').hidden, false);
+    assert.equal($('upload-warning-name').textContent, '资料.zip');
+    assert.equal($('upload-warning-title').textContent, '超过 8 MB 上限');
+    assert.equal($('upload-warning-count').textContent, '2 个文件均未上传');
+    assert.equal($('transfer-area').hidden, true);
+    assert.equal($('retry-transfer').hidden, true);
+    assert.equal($('progress').hidden, true);
+    assert.deepEqual(refreshed, []);
+    const picker = transfer.start('UploadDialog', ['/'], '/');
+    assert.equal($('upload-warning').hidden, true);
+    calls[1].resolve({ count: 0, fileCount: 0 });
+    await picker;
+    assert.equal($('upload-warning').hidden, false);
+    const next = transfer.start('UploadDialog', ['/'], '/');
+    calls[2].resolve({ count: 1, fileCount: 1, name: '资料.txt' });
+    await next;
+    assert.equal($('upload-warning').hidden, true);
+    assert.equal($('transfer-area').hidden, false);
+    assert.deepEqual(refreshed, ['/']);
+  }
+});
+
+test('upload size warnings retain completed counts and clear on disconnect', async () => {
+  const { $, calls, transfer } = fixture();
+  const pending = transfer.start('UploadDialog', ['/'], '/');
+  calls[0].resolve({ count: 1, skipped: 1, fileCount: 3, name: 'large.zip', maxUploadBytes: 1024, error: 'size limit' });
+  await pending;
+  assert.match($('upload-warning-count').textContent, /1\/3/);
+  assert.match($('upload-warning-title').textContent, /1 KB/);
+  transfer.reset();
+  assert.equal($('upload-warning').hidden, true);
+});

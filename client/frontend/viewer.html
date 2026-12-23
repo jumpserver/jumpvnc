@@ -75,29 +75,60 @@
     <aside id="files-panel" class="side-panel" aria-label="文件传输" data-i18n-aria-label="viewer.files.title" hidden>
       <div class="files-heading">
         <div><h2 data-i18n="viewer.files.title">文件传输</h2><span class="files-label">SFTP</span></div>
-        <div class="panel-actions"><button type="button" id="refresh" class="subtle" title="刷新目录" data-i18n-title="viewer.files.refresh" data-i18n="viewer.files.refresh" disabled>刷新</button><button type="button" id="files-close" class="icon-button close-panel" aria-label="关闭文件传输" data-i18n-aria-label="viewer.files.close">×</button></div>
+        <div class="panel-actions">
+          <button type="button" id="refresh" class="icon-button" title="刷新目录" data-i18n-title="viewer.files.refresh" aria-label="刷新目录" data-i18n-aria-label="viewer.files.refresh" disabled>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.8 10A9 9 0 0 0 5.6 5.6L3 8m0-5v5h5M3.2 14a9 9 0 0 0 15.2 4.4L21 16m0 5v-5h-5"/></svg>
+          </button>
+          <button type="button" id="files-close" class="icon-button close-panel" aria-label="关闭文件传输" data-i18n-aria-label="viewer.files.close">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 5 14 14M19 5 5 19"/></svg>
+          </button>
+        </div>
       </div>
       <div id="file-service" hidden>
         <p id="file-service-message" role="status"></p>
         <button type="button" id="retry-files" data-i18n="viewer.files.retryService" hidden>重试文件服务</button>
       </div>
+      <div class="file-actions">
+        <button type="button" id="upload" disabled>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4m-8 0V3m-5.5 5.5L12 3l5.5 5.5"/></svg>
+          <span data-i18n="viewer.files.upload">上传</span>
+        </button>
+        <button type="button" id="download" disabled>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4M12 3v12m-5-5 5 5 5-5"/></svg>
+          <span id="download-label" data-i18n="viewer.files.download">下载</span>
+        </button>
+        <button type="button" id="mkdir" disabled>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 6a2 2 0 0 1 2-2h5l2.5 2.5H20a2 2 0 0 1 2 2V18a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2ZM12 10v6m-3-3h6"/></svg>
+          <span data-i18n="viewer.files.newFolder">新建文件夹</span>
+        </button>
+      </div>
       <div id="file-location" class="file-location" hidden>
-        <span data-i18n="viewer.files.uploadLocation">上传位置</span>
-        <code id="file-location-path"></code>
-        <p id="file-location-note"></p>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 18V6a2 2 0 0 1 2-2h5l2.5 2.5H19a2 2 0 0 1 2 2V9M4 20h14a2 2 0 0 0 2-1.5l2-7H6l-2.1 7A1 1 0 0 1 2 18"/></svg>
+        <bdi id="file-location-path"></bdi>
+        <span id="file-access">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M7 10V7a5 5 0 0 1 10 0v3m-5 4v3"/></svg>
+          <span id="file-access-label"></span>
+        </span>
       </div>
       <nav id="breadcrumbs" aria-label="远程目录" data-i18n-aria-label="viewer.files.remoteFolder"></nav>
-      <div class="file-actions">
-        <button type="button" id="upload" class="primary" data-i18n="viewer.files.upload" disabled>上传</button>
-        <button type="button" id="download" data-i18n="viewer.files.download" disabled>下载</button>
-        <button type="button" id="mkdir" data-i18n="viewer.files.newFolder" disabled>新建文件夹</button>
+      <div id="upload-warning" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="M12 7v6m0 3v.35"/></svg>
+        <div role="alert">
+          <strong><bdi id="upload-warning-name"></bdi> <span id="upload-warning-title"></span></strong>
+          <span id="upload-warning-count"></span>
+        </div>
+        <button type="button" id="reselect-upload" data-i18n="viewer.files.reselect">重新选择</button>
       </div>
       <div class="list-head">
         <label class="file-main"><input id="select-all-files" type="checkbox" data-i18n-aria-label="viewer.files.selectAll" disabled><span data-i18n="viewer.files.name">名称</span></label>
         <span data-i18n="viewer.files.size">大小</span>
       </div>
       <div id="file-list" aria-label="文件列表" data-i18n-aria-label="viewer.files.listLabel"></div>
-      <div class="drop-target"><span aria-hidden="true">↑</span><span data-i18n="viewer.files.dropHere">将文件拖到这里上传</span></div>
+      <button type="button" class="drop-target" id="drop-target">
+        <span data-i18n="viewer.files.dropHere">拖入文件即可上传</span>
+        <span id="file-location-note" hidden></span>
+        <span id="file-upload-limit" hidden><span data-i18n="viewer.files.uploadLimit">单文件上限</span> <strong id="file-upload-size"></strong></span>
+      </button>
       <footer id="transfer-area" hidden>
         <div class="transfer-details">
           <div role="status">

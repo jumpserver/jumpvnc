@@ -113,6 +113,9 @@ func (d *Desktop) Mkdir(directory, name string) error {
 	if err != nil {
 		return err
 	}
+	if p := s.fileLocation().Permissions; p != nil && !p.Upload {
+		return errors.New("无权新建文件夹")
+	}
 	if _, err := remotePath(directory); err != nil {
 		return err
 	}
@@ -126,6 +129,9 @@ func (d *Desktop) UploadDialog(ctx context.Context, directory, locale string) (T
 	s, err := d.fileSession()
 	if err != nil {
 		return TransferResult{}, err
+	}
+	if p := s.fileLocation().Permissions; p != nil && !p.Upload {
+		return TransferResult{}, errors.New("无权上传文件")
 	}
 	title := "选择上传文件"
 	if locale == "en" {
@@ -170,6 +176,9 @@ func (d *Desktop) Download(ctx context.Context, remotes []string, locale string)
 	s, err := d.fileSession()
 	if err != nil {
 		return TransferResult{}, err
+	}
+	if p := s.fileLocation().Permissions; p != nil && !p.Download {
+		return TransferResult{}, errors.New("无权下载文件")
 	}
 	if len(remotes) == 0 {
 		return TransferResult{}, errors.New("请选择要下载的文件")

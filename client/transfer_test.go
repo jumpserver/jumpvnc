@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/pkg/sftp"
@@ -55,6 +56,89 @@ func TestCancelDownloadPreservesExistingTarget(t *testing.T) {
 	}
 	if got, err := os.ReadFile(filepath.Join(dir, "saved (1).txt")); err != nil || string(got) != "/remote.txt" {
 		t.Fatalf("retried download: %q, %v", got, err)
+	}
+}
+
+func TestFileLocationLimits(t *testing.T) {
+	location := parseFileLocation([]byte(`{"permissions":{"upload":true,"download":false,"list":false},"maxUploadBytes":8388608}`))
+	if location == nil || location.MaxUploadBytes != 8<<20 || location.Permissions == nil ||
+		!location.Permissions.Upload || location.Permissions.List == nil || *location.Permissions.List {
+		t.Fatalf("missing upload-only metadata: %+v", location)
+	}
+	location = parseFileLocation([]byte(`{"permissions":{"upload":false,"download":true,"list":"false"},"maxUploadBytes":1024}`))
+	if location == nil || location.MaxUploadBytes != 1024 || location.Permissions == nil ||
+		location.Permissions.Upload || !location.Permissions.Download || location.Permissions.List != nil {
+		t.Fatalf("invalid list flag changed proxy permissions: %+v", location)
+	}
+	for _, limit := range []string{"-1", "0", "null", `"invalid"`, "1.5"} {
+		location := parseFileLocation([]byte(`{"permissions":{"upload":false,"download":true},"maxUploadBytes":` + limit + `}`))
+		if location == nil || location.MaxUploadBytes != 0 || location.Permissions == nil ||
+			location.Permissions.Upload || !location.Permissions.Download || location.Permissions.List != nil {
+			t.Fatalf("invalid limit %s changed proxy permissions: %+v", limit, location)
+		}
+	}
+}
+
+func TestFilePermissionsBeforeRemoteAccess(t *testing.T) {
+	// No SFTP client is installed. Denied operations must never reach it.
+	s := &session{ctx: t.Context()}
+	s.fileService.Location = parseFileLocation([]byte(`{"permissions":{"upload":true,"download":false,"list":false}}`))
+	if _, err := s.list("/"); err == nil {
+		t.Fatal("listing allowed in upload-only mode")
+	}
+	if _, err := s.runTransfer(t.Context(), &transferBatch{paths: []string{"/x"}}, "", nil, nil); err == nil {
+		t.Fatal("download allowed in upload-only mode")
+	}
+	s.fileService.Location = parseFileLocation([]byte(`{"permissions":{"upload":false,"download":true}}`))
+	if _, err := s.runTransfer(t.Context(), &transferBatch{upload: true, destination: "/"}, "", nil, nil); err == nil {
+		t.Fatal("upload allowed in read-only mode")
+	}
+}
+
+func TestUploadLimitChecksPendingBatchBeforeWriting(t *testing.T) {
+	s := uploadTestSession(t, sftp.InMemHandler())
+	s.fileService.Location = &FileLocation{MaxUploadBytes: 1024}
+	dir := t.TempDir()
+	first, second := filepath.Join(dir, "first"), filepath.Join(dir, "资料.bin")
+	write := func(file string, n int) {
+		t.Helper()
+		if err := os.WriteFile(file, make([]byte, n), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(first, 1024)
+	write(second, 1025)
+	batch := &transferBatch{upload: true, paths: []string{first, second}, destination: "/"}
+	result, err := s.runTransfer(t.Context(), batch, "", nil, func(Progress) { t.Fatal("transfer started") })
+	if err != nil || result.Count != 0 || result.Name != "资料.bin" || !strings.Contains(result.Error, "1 KB") ||
+		result.MaxUploadBytes != 1024 || result.RetryID != "" || s.retry != nil {
+		t.Fatalf("unexpected size rejection: %+v, %v", result, err)
+	}
+	if entries, err := s.files.ReadDir("/"); err != nil || len(entries) != 0 {
+		t.Fatalf("remote changes before rejection: %v, %v", entries, err)
+	}
+
+	// A file can grow after preflight, while an earlier file is uploading.
+	write(second, 1024)
+	result, err = s.runTransfer(t.Context(), batch, "", nil, func(p Progress) {
+		if p.Name == "资料.bin" && p.Total < 0 {
+			write(second, 1025)
+		}
+	})
+	if err != nil || result.Count != 1 || result.RetryID != "" || result.MaxUploadBytes != 1024 || !strings.Contains(result.Error, "1 KB") {
+		t.Fatalf("file growth was not caught: %+v, %v", result, err)
+	}
+	if info, err := s.files.Stat("/first"); err != nil || info.Size() != 1024 {
+		t.Fatalf("file exactly at the limit: %v, %v", info, err)
+	}
+
+	// A previously completed file must not be rechecked during a retry.
+	write(first, 1025)
+	write(second, 1024)
+	batch.count, batch.retryID, s.retry = 1, "pending", batch
+	result, err = s.runTransfer(t.Context(), nil, "pending", nil, func(Progress) {})
+	if err != nil || result.Count != 2 || result.Error != "" || result.MaxUploadBytes != 0 {
+		t.Fatalf("retry rechecked the completed file: %+v, %v", result, err)
 	}
 }
 
@@ -126,6 +210,7 @@ func TestRetryFailedBatchDownload(t *testing.T) {
 
 func TestRetryUploadSkipsCompletedAndDeclinedFiles(t *testing.T) {
 	s := uploadTestSession(t, sftp.InMemHandler())
+	s.fileService.Location = &FileLocation{MaxUploadBytes: 1024}
 	seedTransferFile(t, s, "/skip")
 	dir := t.TempDir()
 	paths := []string{filepath.Join(dir, "skip"), filepath.Join(dir, "done"), filepath.Join(dir, "missing")}
@@ -138,7 +223,8 @@ func TestRetryUploadSkipsCompletedAndDeclinedFiles(t *testing.T) {
 	result, err := s.runTransfer(t.Context(), batch, "", func(string) (uploadChoice, error) {
 		return skipUpload, nil
 	}, func(Progress) {})
-	if err != nil || result.Error == "" || result.Name != "missing" || result.Count != 1 || result.Skipped != 1 || result.FileCount != 3 || result.RetryID == "" {
+	if err != nil || result.Error == "" || result.Name != "missing" || result.Count != 1 || result.Skipped != 1 ||
+		result.FileCount != 3 || result.RetryID == "" || result.MaxUploadBytes != 0 {
 		t.Fatalf("partial upload: %+v, %v", result, err)
 	}
 	if err := os.WriteFile(paths[2], []byte("fixed"), 0600); err != nil {

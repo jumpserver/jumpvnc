@@ -8,6 +8,9 @@ const english = new Map(Object.entries({
   '剪贴板文本超过 1 MiB': 'Clipboard text exceeds 1 MiB.',
   '剪贴板包含无效文本': 'Clipboard contains invalid text.',
   '远程路径无效': 'Invalid remote path.',
+  '无权新建文件夹': 'You do not have permission to create folders.',
+  '无权上传文件': 'You do not have permission to upload files.',
+  '无权下载文件': 'You do not have permission to download files.',
   '无权访问此目录': 'You do not have permission to access this folder.',
   '文件名无效': 'Invalid file name.',
   '本地文件路径无效': 'Invalid local file path.',
@@ -103,6 +106,7 @@ const english = new Map(Object.entries({
 }));
 
 const patterns = [
+  [/^单个文件不能超过 (\d+ [KMGT]?B)，请重新选择文件$/, 'Each file must be $1 or smaller. Choose files again.'],
   [/^连接密码至少需要 (\d+) 个字符，最多 (\d+) 字节，且不能包含控制字符$/, 'The connection password must contain at least $1 characters, at most $2 bytes, and no control characters.'],
   [/^连接 VNC: ([\s\S]+)$/, 'Connect VNC: $1'],
   [/^打开本机 VNC 桥接: ([\s\S]+)$/, 'Open local VNC bridge: $1'],
