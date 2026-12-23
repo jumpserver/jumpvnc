@@ -30,8 +30,8 @@ func TestConsoleOwnerRequiresValidLocalName(t *testing.T) {
 	}
 }
 
-func TestConsoleOwnerCancellationAndOverlap(t *testing.T) {
-	for _, mode := range []string{"unresponsive", "overlap"} {
+func TestConsoleOwnerInterruptedProbe(t *testing.T) {
+	for _, mode := range []string{"unresponsive", "overlap", "account-changed"} {
 		t.Run(mode, func(t *testing.T) {
 			var access desktopAccess
 			access.enter()
@@ -40,16 +40,20 @@ func TestConsoleOwnerCancellationAndOverlap(t *testing.T) {
 			defer cancel()
 			release := make(chan struct{})
 			defer close(release)
+			account := "Operator"
 			u := desktopUnlock{
 				control: func(context.Context, vnc.ConsoleOperation, string, []byte) bool { return true },
-				account: func() string { return "Operator" },
+				account: func() string { return account },
 				send: func(string, bool, []byte) (bool, error) {
-					if mode == "unresponsive" {
+					switch mode {
+					case "unresponsive":
 						cancel()
 						<-release
-					} else {
+					case "overlap":
 						access.enter()
 						access.leave()
+					case "account-changed":
+						account = "Other"
 					}
 					return true, nil
 				},

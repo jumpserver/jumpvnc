@@ -103,7 +103,7 @@ func (u *desktopUnlock) announce(ctx context.Context, access *desktopAccess) boo
 			return
 		}
 		ok, err := send("windows-unlock-owner@jumpvnc", true, ssh.Marshal(struct{ Account string }{name}))
-		if ok && err == nil {
+		if ok && err == nil && ctx.Err() == nil && u.account() == name {
 			result = name
 		}
 	}()
@@ -117,7 +117,7 @@ func (u *desktopUnlock) announce(ctx context.Context, access *desktopAccess) boo
 	case <-ctx.Done():
 		// SendRequest has no cancellation. Leave at most one outstanding
 		// request until the SSH channel closes, without stopping RFB.
-		u.send = nil
+		u.send, u.confirmed, u.prepared = nil, "", ""
 		return false
 	}
 }
