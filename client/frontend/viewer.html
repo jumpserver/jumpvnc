@@ -73,6 +73,7 @@
       </div>
     </section>
     <aside id="files-panel" class="side-panel" aria-label="文件传输" data-i18n-aria-label="viewer.files.title" hidden>
+      <div id="files-resize" role="separator" aria-orientation="vertical" aria-controls="files-panel" tabindex="0" aria-valuemin="350" aria-valuenow="350" aria-valuemax="720" data-i18n-aria-label="viewer.files.resize" data-i18n-title="viewer.files.resize"></div>
       <div class="files-heading">
         <div><h2 data-i18n="viewer.files.title">文件传输</h2><span class="files-label">SFTP</span></div>
         <div class="panel-actions">
@@ -128,9 +129,18 @@
         </div>
         <button type="button" id="reselect-upload" data-i18n="viewer.files.reselect">重新选择</button>
       </div>
+      <div id="file-search-bar">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
+        <input id="file-search" type="search" autocomplete="off" spellcheck="false" aria-controls="file-list" data-i18n-placeholder="viewer.files.search" data-i18n-aria-label="viewer.files.search">
+        <span id="file-count" role="status"></span>
+      </div>
       <div class="list-head">
-        <label class="file-main" data-i18n-title="viewer.files.selectAll"><input id="select-all-files" type="checkbox" data-i18n-aria-label="viewer.files.selectAll" disabled><span data-i18n="viewer.files.name">名称</span></label>
-        <span data-i18n="viewer.files.size">大小</span>
+        <div class="file-main">
+          <input id="select-all-files" type="checkbox" data-i18n-aria-label="viewer.files.selectAll" data-i18n-title="viewer.files.selectAll" disabled>
+          <button type="button" data-sort="name" data-i18n="viewer.files.name">名称</button>
+        </div>
+        <button type="button" data-sort="size" data-i18n="viewer.files.size">大小</button>
+        <button type="button" data-sort="modified" data-i18n="viewer.files.modified">修改时间</button>
       </div>
       <div id="file-list" aria-label="文件列表" data-i18n-aria-label="viewer.files.listLabel"></div>
       <button type="button" class="drop-target" id="drop-target">
