@@ -15,6 +15,7 @@ const localizedFiles = [
   'catalog.js',
   'clipboard.js',
   'file-location.js',
+  'file-list.js',
   'file-transfer.js',
   'sound-controls.js',
   'transport.js',

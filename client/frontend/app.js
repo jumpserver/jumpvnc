@@ -16,6 +16,7 @@ import { backgroundFiles, fileLocationPath, fileLocationInfo, fileActions, bindF
 import { automaticClipboard, cursorPreference, displayPreference, writePreference } from './preferences.js';
 import { clipboardSync } from './clipboard.js';
 import { desktopDisconnectMessage, desktopDisconnectState } from './windows-recovery.js';
+import { fileList } from './file-list.js';
 import { fileTransfers } from './file-transfer.js';
 import { initializeI18n, t } from './i18n.js';
 import { errorText as errorMessage } from './backend-messages.js';
@@ -31,7 +32,6 @@ const form = $('connect-form');
 bindConnectionForm(form, showConnectionError);
 const filesPanel = $('files-panel');
 const list = $('file-list');
-const selectAllFiles = $('select-all-files');
 const uploadOptions = $('upload-options');
 const uploadMenu = $('upload-menu');
 const diagnostics = $('session-diagnostics');
@@ -56,7 +56,6 @@ let savingConnection = false;
 let editingSnapshot;
 let directory = '/';
 let fileLocation;
-let entries = [];
 let listRequest = 0;
 let connectionRevision = 0;
 let pendingDrop;
@@ -124,6 +123,7 @@ function syncClipboardMode() {
 }
 
 function showPanel(name) {
+  if (!name && filesPanel.contains(document.activeElement)) display.focus();
   activePanel = name;
   showUploadMenu(null);
   filesPanel.hidden = name !== 'files';
@@ -310,32 +310,24 @@ function syncControls() {
   $('disconnect').hidden = !connected && !connecting;
   $('disconnect').disabled = disconnecting;
   $('refresh').disabled = !connected || !fileService.ready;
-  const count = list.querySelectorAll('input:checked').length;
-  const fileCount = list.querySelectorAll('input:not([data-folder])').length;
-  const selectedFiles = list.querySelectorAll('input:not([data-folder]):checked').length;
-  const actions = fileActions(fileLocation, connected && fileService.ready && !transfers.busy, count);
-  selectAllFiles.checked = selectedFiles > 0 && selectedFiles === fileCount;
-  selectAllFiles.indeterminate = selectedFiles > 0 && selectedFiles < fileCount;
-  selectAllFiles.disabled = fileCount === 0;
-  selectAllFiles.hidden = fileLocation?.permissions?.download === false;
-  $('upload').disabled = !actions.upload;
-  uploadOptions.disabled = !actions.upload;
-  if (!actions.upload) showUploadMenu(null);
-  $('download').disabled = !actions.download;
-  $('download-label').textContent = count > 1 ? t('viewer.files.downloadCount', { count }) : t('viewer.files.download');
-  $('mkdir').disabled = !actions.upload;
+  syncFileActions();
   syncTabFiles();
   $('clipboard-toggle').disabled = !connected;
   $('send-secure-attention').disabled = !connected;
   $('settings-offline').hidden = connected || connecting;
-  $('drop-target').hidden = !actions.upload;
 }
 
-function listMessage(message) {
-  const text = document.createElement('p');
-  text.className = 'list-message';
-  text.textContent = message;
-  list.replaceChildren(text);
+function syncFileActions() {
+  const count = files.selected.length;
+  const ready = files.ready || fileLocation?.permissions?.list === false;
+  const actions = fileActions(fileLocation, connected && fileService.ready && ready && !transfers.busy, count);
+  $('upload').disabled = !actions.upload;
+  uploadOptions.disabled = !actions.upload;
+  if (!actions.upload) showUploadMenu(null);
+  $('download').disabled = !actions.download;
+  $('download-label').textContent = count ? t('viewer.files.downloadCount', { count }) : t('viewer.files.download');
+  $('mkdir').disabled = !actions.upload;
+  $('drop-target').hidden = !actions.upload;
 }
 
 function showFileService(state, location) {
@@ -348,6 +340,7 @@ function showFileService(state, location) {
   $('download').hidden = noList;
   $('mkdir').hidden = noList;
   filesPanel.querySelector('.list-head').hidden = noList;
+  $('file-search-bar').hidden = noList;
   list.hidden = noList;
   $('retry-files').hidden = state !== 'failed' && state !== 'timeout';
   if (!fileService.ready || blocked) {
@@ -369,12 +362,12 @@ $('retry-files').addEventListener('click', fileService.retry);
 
 function showFilesOffline() {
   directory = '/';
-  entries = [];
   listRequest++;
   $('breadcrumbs').textContent = '/';
   fileLocation = undefined;
   $('file-location').hidden = true;
-  listMessage(t('viewer.files.offline'));
+  list.removeAttribute('aria-busy');
+  files.reset(t('viewer.files.offline'));
   syncControls();
 }
 
@@ -711,80 +704,29 @@ function renderBreadcrumbs() {
 
 // WebKit can activate a file checkbox on right-click when the native menu is suppressed.
 filesPanel.addEventListener('auxclick', event => event.preventDefault());
-selectAllFiles.addEventListener('change', () => {
-  // Downloading a whole subtree always requires selecting the folder explicitly.
-  for (const box of list.querySelectorAll('input:not([data-folder])')) box.checked = selectAllFiles.checked;
-  syncControls();
-});
-list.addEventListener('change', syncControls);
 
-function renderFiles() {
-  list.replaceChildren();
-  if (!entries.length) {
-    listMessage(t('viewer.files.empty'));
-    return;
-  }
-  for (const entry of entries) {
-    const selectable = (entry.regular || entry.dir) && fileLocation?.permissions?.download !== false;
-    const row = document.createElement(selectable && !entry.dir ? 'label' : 'div');
-    row.className = 'file-row';
-    row.title = entry.name;
-    const main = document.createElement('span');
-    main.className = 'file-main';
-    if (selectable) {
-      const box = document.createElement('input');
-      box.type = 'checkbox';
-      box.value = entry.name;
-      if (entry.dir) {
-        box.dataset.folder = '';
-        box.setAttribute('aria-label', t('viewer.files.selectFolder', { name: entry.name }));
-      } else {
-        row.addEventListener('dblclick', () => download([entry.name]));
-      }
-      main.append(box);
-    }
-    const icon = document.createElement('span');
-    icon.className = 'file-icon' + (entry.dir ? ' folder' : '');
-    icon.setAttribute('aria-hidden', 'true');
-    const name = document.createElement('span');
-    name.className = 'file-name';
-    name.textContent = entry.name;
-    if (entry.dir) {
-      const open = document.createElement('button');
-      open.type = 'button';
-      open.className = 'file-main open-folder';
-      open.append(icon, name);
-      open.addEventListener('click', () => readDirectory(join(directory, entry.name)));
-      main.append(open);
-    } else {
-      main.append(icon, name);
-    }
-    const size = document.createElement('span');
-    size.className = 'file-size';
-    size.textContent = entry.dir ? '—' : formatSize(entry.size);
-    row.append(main, size);
-    list.append(row);
-  }
-}
+const files = fileList($, {
+  open: name => readDirectory(join(directory, name)),
+  download, formatSize, changed: syncFileActions,
+});
 
 async function readDirectory(target) {
   if (!connected || !fileService.ready || fileLocation?.permissions?.list === false) return;
   const request = ++listRequest;
-  listMessage(t('viewer.files.reading'));
-  syncControls();
+  const changedDirectory = directory !== target;
+  directory = target;
+  updateFileLocation();
+  renderBreadcrumbs();
+  list.setAttribute('aria-busy', 'true');
+  files.reset(t('viewer.files.reading'), changedDirectory);
+  syncFileActions();
   try {
-    const next = await call('List', target);
-    if (request !== listRequest) return;
-    directory = target;
-    updateFileLocation();
-    entries = next;
-    renderBreadcrumbs();
-    renderFiles();
-    syncControls();
+    const entries = await call('List', target);
+    if (request === listRequest) files.show(entries, fileLocation?.permissions?.download !== false);
   } catch (err) {
-    if (request === listRequest) {
-      listMessage(errorMessage(err));
-    }
+    if (request === listRequest) files.reset(errorMessage(err), false);
+  } finally {
+    if (request === listRequest) list.removeAttribute('aria-busy');
   }
 }
 
@@ -901,13 +843,14 @@ for (const dialog of [controls, diagnostics, soundDialog]) {
   });
 }
 document.addEventListener('keydown', (event) => {
-  if (event.key === 'Escape' && (display.panning || activePanel) && !document.querySelector('dialog[open]')) {
+  if (!event.isComposing && event.key === 'Escape' && (display.panning || activePanel) && !document.querySelector('dialog[open]')) {
     event.preventDefault();
     event.stopPropagation();
     if (!uploadMenu.hidden) {
       showUploadMenu(null);
       uploadOptions.focus();
-    } else if (display.panning) display.stopPan();
+    } else if (files.clearSearch()) return;
+    else if (display.panning) display.stopPan();
     else showPanel(null);
   }
 }, true);
@@ -957,9 +900,7 @@ $('upload-files').addEventListener('click', () => $('upload').click());
 $('upload-folder').addEventListener('click', () => pickUpload('UploadFolder'));
 $('drop-target').addEventListener('click', () => $('upload').click());
 $('reselect-upload').addEventListener('click', () => pickUpload(transfers.reselectMethod));
-$('download').addEventListener('click', () => {
-  download(Array.from(list.querySelectorAll('input:checked'), box => box.value));
-});
+$('download').addEventListener('click', () => download(files.selected));
 $('mkdir').addEventListener('click', () => {
   $('folder-name').value = '';
   $('folder-dialog').returnValue = '';
