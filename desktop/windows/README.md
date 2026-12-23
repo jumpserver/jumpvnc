@@ -44,7 +44,7 @@ cmake --build build --config Release --target input-smoke cursor-smoke
 
 ## 配置与部署
 
-Windows 默认安装为开机自动运行的系统服务。SFTP 默认关闭，启用时必须指定独立于服务账户 HOME 的文件目录，例如 `root: 'C:\Users\alice'`，并显式设置 `sftp.mode`。文件操作使用 Agent 的服务账户权限，由 `os.Root` 限定在配置的目录内；系统服务不自动跟随当前登录用户切换文件根目录。Agent 配置、主机私钥、VNC 密码和桌面后端需放在 SFTP 根目录之外，例如 `C:\ProgramData\SVNC`。右侧文件栏显示实际上传位置，进入子目录后上传到当前目录。
+Windows 安装程序默认创建使用单密码的系统服务。首次连接见[快速开始](../../readmes/README.zh-hans.md#快速开始)。手动部署使用的示例配置默认关闭 SFTP，启用时必须指定独立于服务账户 HOME 的文件目录，例如 `root: 'C:\Users\alice'`，并显式设置 `sftp.mode`。文件操作使用 Agent 的服务账户权限，由 `os.Root` 限定在配置的目录内；系统服务不自动跟随当前登录用户切换文件根目录。Agent 配置、主机私钥、凭据和桌面后端需放在 SFTP 根目录之外，例如 `C:\ProgramData\SVNC`。右侧文件栏显示实际上传位置，进入子目录后上传到当前目录。
 
 在仓库根目录构建 Agent：
 
@@ -52,7 +52,7 @@ Windows 默认安装为开机自动运行的系统服务。SFTP 默认关闭，�
 go build -o bin\jumpvnc-server.exe .\cmd\server
 ```
 
-以存放配置文件的目录为基准，将后端放到 `backends\windows\svnc-desktop.exe`。复制 `configs/windows.example.yaml`，准备 SSH 主机密钥、公钥授权文件和 `vnc-password.txt`。密码文件是 **1–8 字节可打印 ASCII 明文**，允许结尾一个 LF/CRLF，不是 TigerVNC/UltraVNC 的加密密码文件。密码不传入命令行，也不写入日志。用 NTFS ACL 限定运行账户和 SYSTEM/管理员读取配置、密钥及密码；交换目录不要包含这些文件。
+以下示例仅用于手动部署 SSH 公钥和独立 VNC 密码的兼容模式。以存放配置文件的目录为基准，将后端放到 `backends\windows\svnc-desktop.exe`。复制 `configs/windows.example.yaml`，准备 SSH 主机密钥、公钥授权文件和 `vnc-password.txt`。密码文件是 **1–8 字节可打印 ASCII 明文**，允许结尾一个 LF/CRLF，不是 TigerVNC/UltraVNC 的加密密码文件。密码不传入命令行，也不写入日志。用 NTFS ACL 限定运行账户和 SYSTEM/管理员读取配置、密钥及密码；交换目录不要包含这些文件。
 
 ```yaml
 vnc:
@@ -67,9 +67,9 @@ vnc:
 
 用户登录后自动显示 `JumpVNC Server` 托盘。双击图标可查看服务状态。当前控制台用户还可以查看和断开远程桌面连接。安装为系统服务时，普通窗口不显示「设置」。右键点击托盘图标，选择「以管理员身份管理」并通过 Windows UAC 授权后，才能管理服务和修改配置。
 
-「连接配置」显示 SSH 监听、VNC 后端、SSH 登录用户名和 Windows 运行用户。启用 SFTP 后，可以输入完整根目录或用「浏览…」选择现有文件夹，再选「保存目录」。监听地址和 SFTP 访问模式通过「编辑配置」修改。
+标准安装在「设置 → JumpServer 接入」显示地址、端口和用户名。点击「复制连接密码」获取独立 Viewer 或 JumpServer 密码账号使用的完整密码。「设置 → 高级设置 → SSH 连接」显示主机密钥指纹。文件根目录和访问权限在「设置 → 文件传输」中配置。
 
-「显示密码」可以查看当前密码，切走或关闭窗口会再次遮住。在「新密码」中输入 1–8 个可打印 ASCII 字符，再选「保存密码」。更改目录或密码后，重启服务生效。
+在「设置 → 高级设置 → 连接密码」中可以查看当前密码。新密码至少 8 个字符，点击「保存并应用」后服务会重启。同步更新 JumpServer 资产的 `vncuser` 账号密码和独立 Viewer 已保存的连接密码。
 
 关闭管理窗口只隐藏窗口，退出托盘或注销用户不会停止后台服务。停止服务会断开桌面和 SFTP 会话。
 
@@ -79,7 +79,7 @@ vnc:
 
 Windows 服务名和显示名均为 `JumpVNC`，默认安装目录为 `%ProgramFiles%\JumpVNC`。
 
-安装脚本默认同时配置登录后自动显示托盘，以及开始菜单中的 **JumpVNC Server** 入口。托盘读取系统服务的实际状态，可启动、停止、重启服务、修改 VNC 密码、编辑 `service.yaml` 和查看服务日志；关闭管理窗口只隐藏窗口，退出托盘或注销用户不会停止后台系统服务。配置和密码修改后需重启服务。普通用户可以查看服务状态；点击「以管理员身份管理」经 Windows UAC 授权后进行控制和配置。SFTP 默认关闭，可在 YAML 中设置访问模式及明确的文件根目录后启用。普通 VNC 入口保持关闭。
+安装脚本默认同时配置登录后自动显示托盘，以及开始菜单中的 **JumpVNC Server** 入口。托盘读取系统服务的实际状态，可启动、停止、重启服务、修改连接密码、编辑 `service.yaml` 和查看服务日志；关闭管理窗口只隐藏窗口，退出托盘或注销用户不会停止后台系统服务。直接修改配置文件后需重启服务。普通用户可以查看服务状态；点击「以管理员身份管理」经 Windows UAC 授权后进行控制和配置。标准安装默认允许读写公用文档下的 `JumpVNC Files`。手动部署的服务模式示例默认关闭 SFTP，设置访问模式及明确的文件根目录后可启用。普通 VNC 入口保持关闭。
 
 已有服务可以单独安装托盘登录入口：
 
@@ -92,7 +92,7 @@ Windows 服务名和显示名均为 `JumpVNC`，默认安装目录为 `%ProgramF
 托盘总是使用 Windows 服务注册的配置路径，`-config` 不会更改它管理的文件。同一用户、同一桌面和权限级别只保留一个管理托盘，重复打开管理窗口会激活已有窗口。安装时加 `-NoTray` 可只安装后台服务。
 
 
-用管理员权限把发布包解压到 `%ProgramFiles%\JumpVNC`。将 [服务模式示例](../../configs/windows.service.example.yaml) 复制为部署目录下的 `service.yaml`，并准备 SSH 主机密钥、`authorized_keys` 和 `vnc-password.txt`。服务以 `LocalSystem` 运行，限制部署目录、配置引用的可执行文件及密钥文件的 ACL，只允许管理员和 SYSTEM 修改。服务模式要求使用 SSH/SVNC 和 `libvncserver` 后端，并关闭普通 VNC 兼容入口。SFTP 可按需配置，启用时不接受服务账户 HOME 作为文件根目录，原有目录隔离、凭据排除和访问模式限制继续生效。回环后端只接受来自 Agent 进程的连接。若已有托盘或计划任务占用同一端口，先停止相应实例。
+用管理员权限把发布包解压到 `%ProgramFiles%\JumpVNC`。将 [服务模式示例](../../configs/windows.service.example.yaml) 复制为部署目录下的 `service.yaml`，并准备 SSH 主机密钥和 `connection-password.txt`。用户名为 `vncuser`，无需单独设置 VNC 密码。服务以 `LocalSystem` 运行，限制部署目录、配置引用的可执行文件及密钥文件的 ACL，只允许管理员和 SYSTEM 修改。服务模式要求使用 SSH/SVNC 和 `libvncserver` 后端，并关闭普通 VNC 兼容入口。SFTP 可按需配置，启用时不接受服务账户 HOME 作为文件根目录，原有目录隔离、凭据排除和访问模式限制继续生效。回环后端只接受来自 Agent 进程的连接。若已有托盘或计划任务占用同一端口，先停止相应实例。
 
 在部署目录打开管理员 PowerShell：
 
@@ -109,7 +109,7 @@ Get-Service JumpVNC
 
 ## 支持范围
 
-- 仅 IPv4 回环监听，使用独立 VNC 密码认证，SSH 承担远程传输加密。
+- 仅 IPv4 回环监听，SSH 承担远程传输加密。标准安装从连接密码派生桌面凭据，公钥模式可单独配置 VNC 密码。
 - 主屏画面、普通键鼠、滚轮；每个连接独立跟踪按键状态，断线释放该连接持有的按键。
 - `view_only: true` 在服务端拒绝键鼠和客户端剪贴板写入，仍可查看画面和接收文本剪贴板。SFTP 的上传/下载权限通过 `sftp.mode` 单独配置。
 - 双向文本剪贴板：ExtendedClipboard 支持 UTF-8，旧客户端使用 Latin-1 回退；不传文件、HTML 或图像。JumpVNC 客户端在当前桌面窗口激活时自动双向同步系统文本剪贴板，也可通过“剪贴板”窗口手动发送或复制文本。
