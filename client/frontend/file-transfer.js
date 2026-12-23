@@ -34,6 +34,7 @@ export function fileTransfers($, call, formatSize, onChange, refresh) {
       $('upload-warning-title').textContent = t('viewer.files.limitExceeded', { size: limit });
       $('upload-warning-name').textContent = name;
       $('upload-warning-count').textContent = count || skipped ? completed
+        : result.folder ? t('viewer.files.folderNotUploaded')
         : fileCount > 1 ? t('viewer.files.noneUploaded', { fileCount }) : t('viewer.files.notUploaded');
       return;
     }
@@ -69,8 +70,9 @@ export function fileTransfers($, call, formatSize, onChange, refresh) {
       const result = await call(method, ...args, getLocale());
       if (active !== task) return;
       // Dismissing the native picker leaves the previous batch available.
-      if (result.fileCount) last = { target, upload, result };
-      if (upload && result.count > 0) refresh(target);
+      if (result.fileCount || result.canceled || result.error) last = { target, upload, result };
+      // A folder can already exist on the server when its first file fails.
+      if (upload && (result.count > 0 || result.folder && result.retryID)) refresh(target);
     } catch (error) {
       if (active !== task) return;
       last = { upload, result: { error } };
@@ -104,6 +106,7 @@ export function fileTransfers($, call, formatSize, onChange, refresh) {
   return {
     start,
     get busy() { return !!active; },
+    get reselectMethod() { return last?.result.folder ? 'UploadFolder' : 'UploadDialog'; },
     progress(p) {
       if (!active || !p.transferID || (active.id && active.id !== p.transferID)) return;
       active.id = p.transferID;

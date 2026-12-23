@@ -125,7 +125,7 @@ func (d *Desktop) Mkdir(directory, name string) error {
 	return s.files.Mkdir(path.Join(directory, name))
 }
 
-func (d *Desktop) UploadDialog(ctx context.Context, directory, locale string) (TransferResult, error) {
+func (d *Desktop) uploadDialog(ctx context.Context, directory, locale string, folder bool) (TransferResult, error) {
 	s, err := d.fileSession()
 	if err != nil {
 		return TransferResult{}, err
@@ -137,8 +137,14 @@ func (d *Desktop) UploadDialog(ctx context.Context, directory, locale string) (T
 	if locale == "en" {
 		title = "Choose files to upload"
 	}
+	if folder {
+		title = "选择上传文件夹"
+		if locale == "en" {
+			title = "Choose folders to upload"
+		}
+	}
 	files, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
-		Parent: mygo.CallerWindow(ctx), Title: title, Multiple: true,
+		Parent: mygo.CallerWindow(ctx), Title: title, Multiple: true, Directory: folder,
 	})
 	if err != nil || len(files) == 0 {
 		return TransferResult{}, err
@@ -177,27 +183,35 @@ func (d *Desktop) Download(ctx context.Context, remotes []string, locale string)
 	if err != nil {
 		return TransferResult{}, err
 	}
-	if p := s.fileLocation().Permissions; p != nil && !p.Download {
+	if p := s.fileLocation().Permissions; p != nil && (!p.Download || p.List != nil && !*p.List) {
 		return TransferResult{}, errors.New("无权下载文件")
 	}
 	if len(remotes) == 0 {
 		return TransferResult{}, errors.New("请选择要下载的文件")
 	}
-	batch := len(remotes) > 1
 	for _, remote := range remotes {
 		if _, err := remotePath(remote); err != nil || remote == "/" {
 			return TransferResult{}, errors.New("请选择要下载的文件")
 		}
-		if name := path.Base(remote); batch && (!filepath.IsLocal(name) || fileName(name) != nil) {
-			return TransferResult{}, errors.New("文件名无效")
+		if err := validEntryName(path.Base(remote)); err != nil {
+			return TransferResult{}, err
 		}
 	}
 	if s.transfer.Load() != nil {
 		return TransferResult{}, errors.New("另一个传输正在进行")
 	}
+	// A single directory needs a parent folder, just like a multi-selection.
+	batch := &transferBatch{paths: remotes}
+	if len(remotes) == 1 {
+		info, err := s.files.Lstat(remotes[0])
+		if err != nil {
+			return TransferResult{}, err
+		}
+		batch.folder = info.IsDir()
+		batch.saveFile = !batch.folder
+	}
 	win := mygo.CallerWindow(ctx)
-	var destination string
-	if batch {
+	if !batch.saveFile {
 		title := "选择下载文件夹"
 		if locale == "en" {
 			title = "Choose a download folder"
@@ -208,20 +222,20 @@ func (d *Desktop) Download(ctx context.Context, remotes []string, locale string)
 		if err != nil || len(folders) == 0 {
 			return TransferResult{}, err
 		}
-		destination = folders[0]
+		batch.destination = folders[0]
 	} else {
 		title := "保存远程文件"
 		if locale == "en" {
 			title = "Save remote file"
 		}
-		destination, err = mygo.Dialog.Save(mygo.SaveDialogOptions{
+		batch.destination, err = mygo.Dialog.Save(mygo.SaveDialogOptions{
 			Parent: win, Title: title, DefaultPath: path.Base(remotes[0]), CreateDirectories: true,
 		})
 	}
-	if err != nil || destination == "" {
+	if err != nil || batch.destination == "" {
 		return TransferResult{}, err
 	}
-	return transferFiles(ctx, s, &transferBatch{paths: remotes, destination: destination}, "", locale)
+	return transferFiles(ctx, s, batch, "", locale)
 }
 
 func (d *Desktop) fileSession() (*session, error) {

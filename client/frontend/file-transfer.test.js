@@ -128,3 +128,45 @@ test('upload size warnings retain completed counts and clear on disconnect', asy
   transfer.reset();
   assert.equal($('upload-warning').hidden, true);
 });
+
+test('folder selection and drops reopen the folder picker after an oversized nested file', async () => {
+  for (const method of ['UploadFolder', 'UploadDrop']) {
+    const { $, calls, refreshed, transfer } = fixture();
+    const args = method === 'UploadFolder' ? ['/docs'] : [['/tmp/资料'], '/docs'];
+    const upload = transfer.start(method, args, '/docs');
+    assert.deepEqual(calls[0].args, [method, ...args, getLocale()]);
+    calls[0].resolve({ folder: true, count: 0, fileCount: 2, name: '资料/包.zip', maxUploadBytes: 1024, error: 'size limit' });
+    await upload;
+    assert.equal($('upload-warning-name').textContent, '资料/包.zip');
+    assert.equal($('upload-warning-count').textContent, '未上传任何文件');
+    assert.equal(transfer.reselectMethod, 'UploadFolder');
+    const dismissed = transfer.start(transfer.reselectMethod, ['/docs'], '/docs');
+    calls[1].resolve({ fileCount: 0 });
+    await dismissed;
+    assert.equal(transfer.reselectMethod, 'UploadFolder');
+    assert.equal($('upload-warning').hidden, false);
+    assert.deepEqual(refreshed, []);
+    transfer.reset();
+    assert.equal(transfer.reselectMethod, 'UploadDialog');
+  }
+});
+
+test('folder scans can be canceled and retried before the first file is counted', async () => {
+  const { $, calls, click, refreshed, transfer } = fixture();
+  const upload = transfer.start('UploadFolder', ['/docs'], '/docs');
+  transfer.progress({ transferID: 'scan', name: '资料', fileCount: 0, total: -1 });
+  assert.equal($('transfer-message').textContent, '准备传输…');
+  assert.equal($('progress').hidden, true);
+  click('cancel-transfer');
+  assert.deepEqual(calls[1].args, ['CancelTransfer', 'scan']);
+  calls[1].resolve();
+  calls[0].resolve({ folder: true, canceled: true, fileCount: 0, retryID: 'scan' });
+  await upload;
+  assert.equal($('retry-transfer').hidden, false);
+  click('retry-transfer');
+  assert.deepEqual(calls[2].args, ['RetryTransfer', 'scan', getLocale()]);
+  calls[2].resolve({ folder: true, count: 2, fileCount: 2 });
+  await setImmediate();
+  assert.equal($('transfer-count').textContent, '已完成 2/2');
+  assert.deepEqual(refreshed, ['/docs', '/docs']);
+});
