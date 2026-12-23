@@ -188,6 +188,8 @@ const (
 	replaceFile
 )
 
+type uploadPrompt func(name string, moreFiles bool) (choice uploadChoice, applyAll bool, err error)
+
 // Match KoKo's "report (1).txt" convention without treating ".env" as an extension.
 func numberedName(name string, index int) string {
 	ext := path.Ext(name)
@@ -211,7 +213,7 @@ func (limit uploadLimitError) Error() string {
 	return fmt.Sprintf("单个文件不能超过 %d %s，请重新选择文件", limit, units[i])
 }
 
-func (s *session) runTransfer(ctx context.Context, batch *transferBatch, retryID string, resolve func(string) (uploadChoice, error), report func(Progress)) (TransferResult, error) {
+func (s *session) runTransfer(ctx context.Context, batch *transferBatch, retryID string, prompt uploadPrompt, report func(Progress)) (TransferResult, error) {
 	var result TransferResult
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -275,11 +277,12 @@ func (s *session) runTransfer(ctx context.Context, batch *transferBatch, retryID
 	}
 	result.FileCount = len(batch.items)
 	pending := batch.items[result.Count+result.Skipped:]
+	lastFile := -1
 	// Check the entire pending batch before the first remote write. Other
 	// local errors still go through upload so normal retries remain available.
 	if batch.upload {
 		limit := s.fileLocation().MaxUploadBytes
-		for _, item := range pending {
+		for i, item := range pending {
 			result.Name = item.name()
 			if err := ctx.Err(); err != nil {
 				return fail(err)
@@ -287,7 +290,11 @@ func (s *session) runTransfer(ctx context.Context, batch *transferBatch, retryID
 			if _, err := remotePath(path.Join(batch.destination, result.Name)); err != nil {
 				return fail(err)
 			}
-			if limit > 0 && !item.empty {
+			if item.empty {
+				continue
+			}
+			lastFile = i
+			if limit > 0 {
 				info, err := local.stat(item)
 				if err != nil && item.rel != "" {
 					return fail(err)
@@ -304,7 +311,10 @@ func (s *session) runTransfer(ctx context.Context, batch *transferBatch, retryID
 		}
 	}
 	created := make(map[string]bool)
-	for _, item := range pending {
+	// A retry needs fresh consent, especially for replacing existing files.
+	var choice uploadChoice
+	var applyAll bool
+	for i, item := range pending {
 		result.Name = item.name()
 		emit := func(p Progress) {
 			p.Name = result.Name
@@ -314,6 +324,17 @@ func (s *session) runTransfer(ctx context.Context, batch *transferBatch, retryID
 		emit(Progress{Total: -1})
 		if err := ctx.Err(); err != nil {
 			return fail(err)
+		}
+		var resolve func(string) (uploadChoice, error)
+		if batch.upload && prompt != nil {
+			resolve = func(name string) (uploadChoice, error) {
+				if applyAll {
+					return choice, nil
+				}
+				var err error
+				choice, applyAll, err = prompt(name, i < lastFile)
+				return choice, err
+			}
 		}
 		var err error
 		switch {

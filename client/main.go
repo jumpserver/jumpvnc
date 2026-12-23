@@ -162,20 +162,29 @@ func (d *Desktop) UploadDrop(ctx context.Context, files []string, directory, loc
 
 func transferFiles(ctx context.Context, s *session, batch *transferBatch, retryID, locale string) (TransferResult, error) {
 	page := mygo.CallerPage(ctx)
-	resolve := func(name string) (uploadChoice, error) {
-		message := fmt.Sprintf("远程文件夹中已存在“%s”", name)
-		buttons := []string{"跳过", "保留两者", "替换"}
-		if locale == "en" {
-			message = fmt.Sprintf("“%s” already exists in the remote folder.", name)
-			buttons = []string{"Skip", "Keep Both", "Replace"}
-		}
-		answer, err := mygo.Dialog.Message(mygo.MessageOptions{
-			Parent: mygo.CallerWindow(ctx), Type: mygo.MessageQuestion, Message: message, Buttons: buttons,
-			DefaultButton: int(skipUpload), CancelButton: int(skipUpload), DestructiveButtons: []int{int(replaceFile)},
-		})
-		return uploadChoice(answer.Button), err
+	prompt := func(name string, moreFiles bool) (uploadChoice, bool, error) {
+		return uploadConflictDialog(mygo.CallerWindow(ctx), locale, name, moreFiles)
 	}
-	return s.runTransfer(ctx, batch, retryID, resolve, func(p Progress) { transferProgress.EmitPage(page, p) })
+	return s.runTransfer(ctx, batch, retryID, prompt, func(p Progress) { transferProgress.EmitPage(page, p) })
+}
+
+func uploadConflictDialog(parent *mygo.Window, locale, name string, moreFiles bool) (uploadChoice, bool, error) {
+	message := fmt.Sprintf("远程文件夹中已存在“%s”", name)
+	buttons := []string{"跳过", "保留两者", "替换"}
+	checkbox := "对所有冲突应用此操作"
+	if locale == "en" {
+		message = fmt.Sprintf("“%s” already exists in the remote folder.", name)
+		buttons = []string{"Skip", "Keep Both", "Replace"}
+		checkbox = "Apply this action to all conflicts"
+	}
+	if !moreFiles {
+		checkbox = ""
+	}
+	answer, err := mygo.Dialog.Message(mygo.MessageOptions{
+		Parent: parent, Type: mygo.MessageQuestion, Message: message, Buttons: buttons, CheckboxLabel: checkbox,
+		DefaultButton: int(skipUpload), CancelButton: int(skipUpload), DestructiveButtons: []int{int(replaceFile)},
+	})
+	return uploadChoice(answer.Button), answer.CheckboxChecked, err
 }
 
 func (d *Desktop) Download(ctx context.Context, remotes []string, locale string) (TransferResult, error) {

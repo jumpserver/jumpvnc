@@ -174,8 +174,11 @@ func TestUploadConflict(t *testing.T) {
 		}
 	}
 	check("/report.txt", "original")
-	result, err := s.runTransfer(t.Context(), &transferBatch{paths: []string{name}, destination: "/", upload: true}, "", func(string) (uploadChoice, error) {
-		return replaceFile, nil
+	result, err := s.runTransfer(t.Context(), &transferBatch{paths: []string{name}, destination: "/", upload: true}, "", func(_ string, moreFiles bool) (uploadChoice, bool, error) {
+		if moreFiles {
+			t.Fatal("single file offered to apply the choice to more files")
+		}
+		return replaceFile, false, nil
 	}, func(p Progress) {
 		if p.Done == p.Total {
 			s.cancelTransfer(p.TransferID)

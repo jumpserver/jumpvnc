@@ -29,8 +29,8 @@ func TestMixedFolderRoundTrip(t *testing.T) {
 		upload: true, destination: "/目标",
 		paths: []string{filepath.Join(src, "项目"), filepath.Join(src, "附件.bin")},
 	}
-	result, err := s.runTransfer(t.Context(), upload, "", func(string) (uploadChoice, error) {
-		return keepBoth, nil
+	result, err := s.runTransfer(t.Context(), upload, "", func(string, bool) (uploadChoice, bool, error) {
+		return keepBoth, false, nil
 	}, func(Progress) {})
 	if err != nil || result.Error != "" || result.Count != 3 || result.FileCount != 3 {
 		t.Fatalf("upload: %+v, %v", result, err)

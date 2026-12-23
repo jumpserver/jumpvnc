@@ -208,6 +208,84 @@ func TestRetryFailedBatchDownload(t *testing.T) {
 	}
 }
 
+func TestApplyUploadChoiceToAllConflicts(t *testing.T) {
+	dir := t.TempDir()
+	folder, empty := filepath.Join(dir, "docs"), filepath.Join(dir, "empty")
+	for _, path := range []string{folder, empty} {
+		if err := os.Mkdir(path, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, name := range []string{"docs/a.txt", "docs/new.txt", "b.txt"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("local"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	paths := []string{folder, filepath.Join(dir, "b.txt"), empty}
+	for _, tc := range []struct {
+		name    string
+		choice  uploadChoice
+		skipped int
+	}{
+		{"skip", skipUpload, 2},
+		{"keep both", keepBoth, 0},
+		{"replace", replaceFile, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := uploadTestSession(t, sftp.InMemHandler())
+			if err := s.files.Mkdir("/docs"); err != nil {
+				t.Fatal(err)
+			}
+			seedTransferFile(t, s, "/docs/a.txt")
+			seedTransferFile(t, s, "/b.txt")
+			batch := &transferBatch{upload: true, destination: "/", paths: paths}
+			calls := 0
+			result, err := s.runTransfer(t.Context(), batch, "", func(name string, moreFiles bool) (uploadChoice, bool, error) {
+				calls++
+				if name != "docs/a.txt" || !moreFiles {
+					t.Fatalf("unexpected conflict: %q, more files %v", name, moreFiles)
+				}
+				return tc.choice, true, nil
+			}, func(Progress) {})
+			if err != nil || result.Error != "" || calls != 1 || result.Skipped != tc.skipped || result.Count != 4-tc.skipped {
+				t.Fatalf("upload: %+v, %v, prompts %d", result, err, calls)
+			}
+			want := map[string]string{"/docs/a.txt": "/docs/a.txt", "/b.txt": "/b.txt", "/docs/new.txt": "local"}
+			switch tc.choice {
+			case keepBoth:
+				want["/docs/a (1).txt"], want["/b (1).txt"] = "local", "local"
+			case replaceFile:
+				want["/docs/a.txt"], want["/b.txt"] = "local", "local"
+			}
+			for name, content := range want {
+				file, err := s.files.Open(name)
+				if err != nil {
+					t.Fatal(err)
+				}
+				got, err := io.ReadAll(file)
+				file.Close()
+				if err != nil || string(got) != content {
+					t.Fatalf("%s: got %q, want %q, err %v", name, got, content, err)
+				}
+			}
+
+			// A new batch prompts per conflict. The trailing empty folder doesn't count as a file.
+			batch = &transferBatch{upload: true, destination: "/", paths: paths}
+			calls = 0
+			result, err = s.runTransfer(t.Context(), batch, "", func(name string, moreFiles bool) (uploadChoice, bool, error) {
+				calls++
+				if moreFiles != (name != "b.txt") {
+					t.Fatalf("unexpected checkbox for %q: %v", name, moreFiles)
+				}
+				return skipUpload, false, nil
+			}, func(Progress) {})
+			if err != nil || result.Error != "" || calls != 3 || result.Skipped != 3 || result.Count != 1 {
+				t.Fatalf("second batch: %+v, %v, prompts %d", result, err, calls)
+			}
+		})
+	}
+}
+
 func TestRetryUploadSkipsCompletedAndDeclinedFiles(t *testing.T) {
 	s := uploadTestSession(t, sftp.InMemHandler())
 	s.fileService.Location = &FileLocation{MaxUploadBytes: 1024}
@@ -220,8 +298,8 @@ func TestRetryUploadSkipsCompletedAndDeclinedFiles(t *testing.T) {
 		}
 	}
 	batch := &transferBatch{paths: paths, destination: "/", upload: true}
-	result, err := s.runTransfer(t.Context(), batch, "", func(string) (uploadChoice, error) {
-		return skipUpload, nil
+	result, err := s.runTransfer(t.Context(), batch, "", func(string, bool) (uploadChoice, bool, error) {
+		return skipUpload, true, nil
 	}, func(Progress) {})
 	if err != nil || result.Error == "" || result.Name != "missing" || result.Count != 1 || result.Skipped != 1 ||
 		result.FileCount != 3 || result.RetryID == "" || result.MaxUploadBytes != 0 {
@@ -230,8 +308,14 @@ func TestRetryUploadSkipsCompletedAndDeclinedFiles(t *testing.T) {
 	if err := os.WriteFile(paths[2], []byte("fixed"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	// Both previous destinations now exist. Repeating either without a resolver would fail.
-	retry, err := s.runTransfer(t.Context(), nil, result.RetryID, nil, func(p Progress) {
+	// A new conflict on retry needs a fresh decision, even after "skip all".
+	seedTransferFile(t, s, "/missing")
+	retry, err := s.runTransfer(t.Context(), nil, result.RetryID, func(name string, moreFiles bool) (uploadChoice, bool, error) {
+		if name != "missing" || moreFiles {
+			t.Fatalf("unexpected retry conflict: %q, more files %v", name, moreFiles)
+		}
+		return replaceFile, false, nil
+	}, func(p Progress) {
 		if p.Name != "missing" || p.Count != 1 || p.Skipped != 1 || p.FileCount != 3 {
 			t.Fatalf("unexpected retry progress: %+v", p)
 		}
