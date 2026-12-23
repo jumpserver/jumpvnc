@@ -43,5 +43,31 @@ int main() {
         if (reads != 2 || result.field != (after == "locked" ? "password-label" : "changed"))
             return 2;
     }
-    std::puts("PASS: session state, protected controls, labels, and session changes during focus checks");
+    constexpr Observation desktop{"unlocked", "not-checked"};
+    constexpr Observation password{"locked", "password-label"};
+    constexpr Observation pin{"locked", "pin-label"};
+    LockCycles cycles;
+    cycles.record(password);
+    cycles.record(desktop);
+    for (Label interrupt : {"unknown", "changed", "no-user"}) {
+        cycles.record(pin);
+        cycles.record({interrupt, "not-checked"});
+        cycles.record(desktop);
+    }
+    cycles.record(password);
+    if (cycles.completed || cycles.withPassword || cycles.withPin)
+        return 3;
+    cycles.record(password);
+    cycles.record(desktop);
+    cycles.record(desktop);
+    if (cycles.completed != 1 || cycles.withPassword != 1 || cycles.withPin)
+        return 4;
+    cycles.record({"locked", "input-desktop-unavailable"});
+    cycles.record(desktop);
+    cycles.record(pin);
+    cycles.record(password);
+    cycles.record(desktop);
+    if (cycles.completed != 3 || cycles.withPassword != 2 || cycles.withPin != 1)
+        return 5;
+    std::puts("PASS: session state, protected controls, focus checks and completed lock cycles");
 }

@@ -56,7 +56,9 @@ cmake --build build --config Release --target lock-screen-smoke lock-screen-prob
 
 以上命令使用 Visual Studio 的 Release 输出目录。在已获授权的测试控制台中依次核对已解锁、锁屏壁纸、PIN 输入、密码输入、切换用户和手动解锁。普通桌面启动的进程只适合测会话状态和访问限制。`input-desktop-unavailable` 表示无法访问输入桌面，`thread-not-winlogon` 表示检测线程不在登录桌面。只有与服务桌面后端处于相同的会话和安全桌面时，才有条件验证登录控件。
 
-`pin-label` 和 `password-label` 仅表示受保护输入框的辅助功能标签匹配，不能确认选中的账户。未知标签记为 `protected-unknown`，两次采样的锁定状态或焦点不一致记为 `changed`。缺少已解锁或任一标签的样本会输出 `INCONCLUSIVE`（退出码 3）。`OBSERVED` 也需对照实际操作逐项确认，任何结果都不会触发自动输入。
+`pin-label` 和 `password-label` 仅表示受保护输入框的辅助功能标签匹配，不能确认选中的账户。未知标签记为 `protected-unknown`，两次采样的锁定状态或焦点不一致记为 `changed`。
+
+`cycles` 统计从已解锁到锁定、再回到已解锁的完整次数。会话状态不明或中途注销会中断当前计数。`with_password_label` 和 `with_pin_label` 分别统计其中观察到密码和 PIN 标签的次数，同一轮重复采样只计一次。控制台切换或任一标签未覆盖时输出 `INCONCLUSIVE`（退出码 3）。只有密码选项时单独核对密码结果，PIN 记为未覆盖。`OBSERVED` 也需对照实际操作逐项确认，任何结果都不会触发自动输入。
 
 ## 配置与部署
 

@@ -111,8 +111,8 @@ int observeLockScreen(const std::atomic<bool>& running) {
     }
     // SSH (Session 0) and RDP can query WTS but must not infer input focus on another desktop.
     if (session != console) {
-        std::fprintf(stderr, "lock.probe INCONCLUSIVE non-console session, console=%s field=not-checked\n",
-                     readSession(console).data());
+        std::fprintf(stderr, "lock.probe INCONCLUSIVE observer_id=%lu console_id=%lu console=%s field=not-checked\n",
+                     session, console, readSession(console).data());
         return 2;
     }
     const HRESULT init = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
@@ -121,14 +121,12 @@ int observeLockScreen(const std::atomic<bool>& running) {
         CoCreateInstance(__uuidof(CUIAutomation), nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&ui));
 
     Label lastState, lastField;
-    bool unlocked = false, password = false, pin = false;
+    LockCycles cycles;
     const auto start = GetTickCount64();
     while (running && GetTickCount64() - start < 90000 && WTSGetActiveConsoleSessionId() == session) {
         const auto [state, field] = observe([&] { return readSession(session); },
                                             [&] { return readFocus(session, ui.Get()); });
-        unlocked |= state == "unlocked";
-        password |= field == "password-label";
-        pin |= field == "pin-label";
+        cycles.record({state, field});
         if (state != lastState || field != lastField) {
             std::fprintf(stderr, "lock.probe elapsed_ms=%llu session=%s field=%s\n",
                          GetTickCount64() - start, state.data(), field.data());
@@ -140,9 +138,10 @@ int observeLockScreen(const std::atomic<bool>& running) {
     ui.Reset();
     if (SUCCEEDED(init))
         CoUninitialize();
-    if (!unlocked || !password || !pin) {
-        std::fprintf(stderr, "lock.probe INCONCLUSIVE unlocked=%d password_label=%d pin_label=%d\n",
-                     unlocked, password, pin);
+    std::fprintf(stderr, "lock.probe cycles=%u with_password_label=%u with_pin_label=%u\n",
+                 cycles.completed, cycles.withPassword, cycles.withPin);
+    if (WTSGetActiveConsoleSessionId() != session || !cycles.withPassword || !cycles.withPin) {
+        std::fprintf(stderr, "lock.probe INCONCLUSIVE incomplete coverage or console changed\n");
         return 3;
     }
     std::fprintf(stderr, "lock.probe OBSERVED both labels present. Confirm sign-in choices. Account unverified.\n");

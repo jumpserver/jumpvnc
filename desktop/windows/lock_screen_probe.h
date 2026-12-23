@@ -36,6 +36,31 @@ struct Observation {
     Label state, field;
 };
 
+// Count each label only for an uninterrupted unlocked -> locked -> unlocked
+// sequence. A login prompt already present at startup is not a lock cycle.
+struct LockCycles {
+    unsigned completed = 0, withPassword = 0, withPin = 0;
+
+    void record(Observation sample) {
+        if (sample.state == "locked" && started) {
+            locked = true;
+            password |= sample.field == "password-label";
+            pin |= sample.field == "pin-label";
+            return;
+        }
+        if (sample.state == "unlocked" && locked) {
+            ++completed;
+            withPassword += password;
+            withPin += pin;
+        }
+        started = sample.state == "unlocked";
+        locked = password = pin = false;
+    }
+
+private:
+    bool started = false, locked = false, password = false, pin = false;
+};
+
 template<class ReadSession, class ReadFocus>
 Observation observe(ReadSession readSession, ReadFocus readFocus) {
     const Label state = readSession();
