@@ -157,12 +157,13 @@ func (s *session) ping() (bool, error) {
 		return false, err
 	}
 	defer s.globalMu.Unlock()
-	ok, _, err := s.ssh.SendRequest("keepalive@openssh.com", true, nil)
-	return ok, err
+	// OpenSSH may reject the extension. Its reply still measures a round trip.
+	_, _, err := s.ssh.SendRequest("keepalive@openssh.com", true, nil)
+	return err == nil, err
 }
 
 func (s *session) keepAlive() {
-	ticker := time.NewTicker(5 * time.Second)
+	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
 	for {
 		start := time.Now()
@@ -177,10 +178,16 @@ func (s *session) keepAlive() {
 			now := time.Now()
 			s.recordRTT(now, now.Sub(start))
 		}
-		select {
-		case <-s.ctx.Done():
-			return
-		case <-ticker.C:
+		// Probe every five seconds when idle, once per second during a transfer.
+		for range 5 {
+			select {
+			case <-s.ctx.Done():
+				return
+			case <-ticker.C:
+			}
+			if s.transfer.Load() != nil {
+				break
+			}
 		}
 	}
 }
@@ -223,7 +230,7 @@ func (s *session) serveVNC(w http.ResponseWriter, r *http.Request, rawVNC io.Rea
 	defer conn.CloseNow()
 	ctx, cancel := context.WithCancel(s.ctx)
 	defer cancel()
-	vnc := &measuredConn{Conn: rawVNC, received: &s.received, sent: &s.sent}
+	vnc := &measuredConn{Conn: rawVNC, session: s}
 	defer vnc.Close()
 	stop := context.AfterFunc(ctx, func() { vnc.Close() })
 	defer stop()
