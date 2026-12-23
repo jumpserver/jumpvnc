@@ -89,10 +89,19 @@
         <button type="button" id="retry-files" data-i18n="viewer.files.retryService" hidden>重试文件服务</button>
       </div>
       <div class="file-actions">
-        <button type="button" id="upload" disabled>
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4m-8 0V3m-5.5 5.5L12 3l5.5 5.5"/></svg>
-          <span data-i18n="viewer.files.upload">上传</span>
-        </button>
+        <div id="upload-actions">
+          <button type="button" id="upload" data-i18n-title="viewer.files.uploadFiles" disabled>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4m-8 0V3m-5.5 5.5L12 3l5.5 5.5"/></svg>
+            <span data-i18n="viewer.files.upload">上传</span>
+          </button>
+          <button type="button" id="upload-options" aria-haspopup="menu" aria-controls="upload-menu" aria-expanded="false" data-i18n-aria-label="viewer.files.uploadOptions" data-i18n-title="viewer.files.uploadOptions" disabled>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+          </button>
+          <div id="upload-menu" role="menu" aria-labelledby="upload-options" hidden>
+            <button type="button" id="upload-files" role="menuitem" tabindex="-1" data-i18n="viewer.files.uploadFiles">上传文件</button>
+            <button type="button" id="upload-folder" role="menuitem" tabindex="-1" data-i18n="viewer.files.uploadFolder">上传文件夹</button>
+          </div>
+        </div>
         <button type="button" id="download" disabled>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4M12 3v12m-5-5 5 5 5-5"/></svg>
           <span id="download-label" data-i18n="viewer.files.download">下载</span>
@@ -120,12 +129,12 @@
         <button type="button" id="reselect-upload" data-i18n="viewer.files.reselect">重新选择</button>
       </div>
       <div class="list-head">
-        <label class="file-main"><input id="select-all-files" type="checkbox" data-i18n-aria-label="viewer.files.selectAll" disabled><span data-i18n="viewer.files.name">名称</span></label>
+        <label class="file-main" data-i18n-title="viewer.files.selectAll"><input id="select-all-files" type="checkbox" data-i18n-aria-label="viewer.files.selectAll" disabled><span data-i18n="viewer.files.name">名称</span></label>
         <span data-i18n="viewer.files.size">大小</span>
       </div>
       <div id="file-list" aria-label="文件列表" data-i18n-aria-label="viewer.files.listLabel"></div>
       <button type="button" class="drop-target" id="drop-target">
-        <span data-i18n="viewer.files.dropHere">拖入文件即可上传</span>
+        <span data-i18n="viewer.files.dropHere">拖入文件或文件夹即可上传</span>
         <span id="file-location-note" hidden></span>
         <span id="file-upload-limit" hidden><span data-i18n="viewer.files.uploadLimit">单文件上限</span> <strong id="file-upload-size"></strong></span>
       </button>
@@ -273,7 +282,7 @@
   </dialog>
   <dialog id="drop-dialog">
     <form method="dialog">
-      <h2 data-i18n="viewer.drop.title">上传文件</h2>
+      <h2 data-i18n="viewer.drop.title">确认上传</h2>
       <p id="drop-destination"></p>
       <ul id="drop-files"></ul>
       <div class="dialog-buttons"><button value="cancel" data-i18n="viewer.drop.cancel">取消</button><button value="upload" class="primary" data-i18n="viewer.drop.upload">上传</button></div>

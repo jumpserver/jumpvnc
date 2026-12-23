@@ -279,7 +279,14 @@ func (v *Viewer) UploadDialog(ctx context.Context, dir, locale string) (Transfer
 	if err != nil {
 		return TransferResult{}, err
 	}
-	return state.desktop.UploadDialog(ctx, dir, locale)
+	return state.desktop.uploadDialog(ctx, dir, locale, false)
+}
+func (v *Viewer) UploadFolder(ctx context.Context, dir, locale string) (TransferResult, error) {
+	state, err := v.caller(ctx)
+	if err != nil {
+		return TransferResult{}, err
+	}
+	return state.desktop.uploadDialog(ctx, dir, locale, true)
 }
 func (v *Viewer) UploadDrop(ctx context.Context, paths []string, dir, locale string) (TransferResult, error) {
 	state, err := v.caller(ctx)

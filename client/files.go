@@ -143,6 +143,7 @@ func (s *session) list(directory string) ([]FileEntry, error) {
 }
 
 type TransferResult struct {
+	Folder         bool   `json:"folder,omitempty"`
 	Count          int    `json:"count"`
 	Skipped        int    `json:"skipped"`
 	FileCount      int    `json:"fileCount"`
@@ -156,6 +157,10 @@ type TransferResult struct {
 // Keep native picker paths in the session, never in the WebView. A retry
 // continues at the first uncommitted file, including in a numbered download.
 type transferBatch struct {
+	items       []transferItem
+	folder      bool
+	saveFile    bool
+	localDirs   map[string]string
 	paths       []string
 	destination string
 	upload      bool
@@ -183,6 +188,8 @@ const (
 	replaceFile
 )
 
+type uploadPrompt func(name string, moreFiles bool) (choice uploadChoice, applyAll bool, err error)
+
 // Match KoKo's "report (1).txt" convention without treating ".env" as an extension.
 func numberedName(name string, index int) string {
 	ext := path.Ext(name)
@@ -206,7 +213,7 @@ func (limit uploadLimitError) Error() string {
 	return fmt.Sprintf("单个文件不能超过 %d %s，请重新选择文件", limit, units[i])
 }
 
-func (s *session) runTransfer(ctx context.Context, batch *transferBatch, retryID string, resolve func(string) (uploadChoice, error), report func(Progress)) (TransferResult, error) {
+func (s *session) runTransfer(ctx context.Context, batch *transferBatch, retryID string, prompt uploadPrompt, report func(Progress)) (TransferResult, error) {
 	var result TransferResult
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -235,46 +242,111 @@ func (s *session) runTransfer(ctx context.Context, batch *transferBatch, retryID
 		if batch.upload && !p.Upload {
 			return result, errors.New("无权上传文件")
 		}
-		if !batch.upload && !p.Download {
+		if !batch.upload && (!p.Download || p.List != nil && !*p.List) {
 			return result, errors.New("无权下载文件")
 		}
 	}
-	pending := batch.paths[result.Count+result.Skipped:]
-	// Check the entire pending batch before the first remote operation. Other
-	// local errors still go through upload so normal retries remain available.
-	if limit := s.fileLocation().MaxUploadBytes; batch.upload && limit > 0 {
-		for _, file := range pending {
-			if err := ctx.Err(); err != nil {
-				return result, err
+	fail := func(err error) (TransferResult, error) {
+		result.Canceled = errors.Is(err, context.Canceled)
+		if !result.Canceled {
+			// Show the relative item name, never a native picker path.
+			var pathErr *os.PathError
+			if errors.As(err, &pathErr) {
+				err = pathErr.Err
 			}
-			if !filepath.IsAbs(file) {
+			result.Error = err.Error()
+		}
+		if errors.Is(err, errSelectionChanged) {
+			return result, nil
+		}
+		if limit, tooLarge := err.(uploadLimitError); tooLarge {
+			result.MaxUploadBytes = int64(limit)
+			return result, nil
+		}
+		result.RetryID = active.id
+		batch.count, batch.skipped, batch.retryID = result.Count, result.Skipped, result.RetryID
+		s.retry = batch
+		return result, nil
+	}
+	var local localFolder
+	defer local.close()
+	if err := batch.plan(ctx, s, &local, &result, func(name string) {
+		report(Progress{TransferID: active.id, Name: name, Total: -1})
+	}); err != nil {
+		return fail(err)
+	}
+	result.FileCount = len(batch.items)
+	pending := batch.items[result.Count+result.Skipped:]
+	lastFile := -1
+	// Check the entire pending batch before the first remote write. Other
+	// local errors still go through upload so normal retries remain available.
+	if batch.upload {
+		limit := s.fileLocation().MaxUploadBytes
+		for i, item := range pending {
+			result.Name = item.name()
+			if err := ctx.Err(); err != nil {
+				return fail(err)
+			}
+			if _, err := remotePath(path.Join(batch.destination, result.Name)); err != nil {
+				return fail(err)
+			}
+			if item.empty {
 				continue
 			}
-			if info, err := os.Lstat(file); err == nil && info.Mode().IsRegular() && info.Size() > limit {
-				result.Name = filepath.Base(file)
-				result.MaxUploadBytes = limit
-				result.Error = uploadLimitError(limit).Error()
-				return result, nil
+			lastFile = i
+			if limit > 0 {
+				info, err := local.stat(item)
+				if err != nil && item.rel != "" {
+					return fail(err)
+				}
+				if err == nil && info.Mode().IsRegular() && info.Size() > limit {
+					return fail(uploadLimitError(limit))
+				}
 			}
 		}
 	}
-	emit := func(p Progress) {
-		p.TransferID, p.Count, p.Skipped, p.FileCount = active.id, result.Count, result.Skipped, result.FileCount
-		report(p)
+	if !batch.upload && (batch.folder || len(batch.paths) > 1) {
+		if err := local.open(batch.destination); err != nil {
+			return fail(err)
+		}
 	}
-	for _, file := range pending {
-		emit(Progress{Name: filepath.Base(file), Total: -1})
-		var err error
-		if batch.upload {
-			err = s.upload(ctx, file, batch.destination, resolve, emit)
-		} else {
-			local := batch.destination
-			multiple := result.FileCount > 1
-			if multiple {
-				local = filepath.Join(local, path.Base(file))
+	created := make(map[string]bool)
+	// A retry needs fresh consent, especially for replacing existing files.
+	var choice uploadChoice
+	var applyAll bool
+	for i, item := range pending {
+		result.Name = item.name()
+		emit := func(p Progress) {
+			p.Name = result.Name
+			p.TransferID, p.Count, p.Skipped, p.FileCount = active.id, result.Count, result.Skipped, result.FileCount
+			report(p)
+		}
+		emit(Progress{Total: -1})
+		if err := ctx.Err(); err != nil {
+			return fail(err)
+		}
+		var resolve func(string) (uploadChoice, error)
+		if batch.upload && prompt != nil {
+			resolve = func(name string) (uploadChoice, error) {
+				if applyAll {
+					return choice, nil
+				}
+				var err error
+				choice, applyAll, err = prompt(name, i < lastFile)
+				return choice, err
 			}
+		}
+		var err error
+		switch {
+		case batch.upload && item.rel != "":
+			err = batch.uploadItem(ctx, s, item, &local, created, resolve, emit)
+		case batch.upload:
+			err = s.upload(ctx, item.source, batch.destination, resolve, emit)
+		case local.root != nil:
+			err = batch.downloadItem(ctx, s, item, local.root, emit)
+		default:
 			// A retry has no fresh overwrite confirmation from the save dialog.
-			err = s.download(ctx, file, local, multiple || retryID != "", emit)
+			err = s.download(ctx, item.source, batch.destination, retryID != "", emit)
 		}
 		switch {
 		case err == nil:
@@ -282,22 +354,11 @@ func (s *session) runTransfer(ctx context.Context, batch *transferBatch, retryID
 		case errors.Is(err, errUploadSkipped):
 			result.Skipped++
 		default:
-			result.Name = filepath.Base(file)
-			result.Canceled = errors.Is(err, context.Canceled)
-			if !result.Canceled {
-				result.Error = err.Error()
-			}
-			if limit, tooLarge := err.(uploadLimitError); tooLarge {
-				result.MaxUploadBytes = int64(limit)
-				return result, nil
-			}
-			result.RetryID = active.id
-			batch.count, batch.skipped, batch.retryID = result.Count, result.Skipped, result.RetryID
-			s.retry = batch
-			return result, nil
+			return fail(err)
 		}
 	}
-	if result.FileCount == 1 {
+	result.Name = ""
+	if len(batch.paths) == 1 {
 		result.Name = filepath.Base(batch.paths[0])
 	}
 	return result, nil
@@ -314,14 +375,26 @@ func (s *session) upload(ctx context.Context, local, directory string, resolve f
 	if !filepath.IsAbs(local) {
 		return errors.New("本地文件路径无效")
 	}
-	candidate, err := os.Lstat(local)
+	return s.uploadFrom(ctx, nil, local, directory, resolve, report)
+}
+
+func (s *session) uploadFrom(ctx context.Context, root *os.Root, local, directory string, resolve func(string) (uploadChoice, error), report func(Progress)) (err error) {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	name := filepath.Base(local)
+	lstat, open := os.Lstat, os.Open
+	if root != nil {
+		lstat, open = root.Lstat, root.Open
+	}
+	candidate, err := lstat(local)
 	if err != nil {
 		return err
 	}
 	if !candidate.Mode().IsRegular() {
-		return errors.New("请选择普通文件")
+		return errUnsupportedEntry
 	}
-	input, err := os.Open(local)
+	input, err := open(local)
 	if err != nil {
 		return err
 	}
@@ -330,8 +403,8 @@ func (s *session) upload(ctx context.Context, local, directory string, resolve f
 	if err != nil {
 		return err
 	}
-	if !info.Mode().IsRegular() {
-		return errors.New("请选择普通文件，目录上传暂不支持")
+	if !info.Mode().IsRegular() || !os.SameFile(candidate, info) {
+		return errUnsupportedEntry
 	}
 	// The file may have changed since the batch was checked.
 	if limit := s.fileLocation().MaxUploadBytes; limit > 0 && info.Size() > limit {
@@ -421,20 +494,38 @@ func (s *session) commitUploadCopy(ctx context.Context, temp, directory, name st
 }
 
 func (s *session) download(ctx context.Context, remote, local string, exclusive bool, report func(Progress)) error {
+	return s.downloadTo(ctx, remote, nil, local, exclusive, report)
+}
+
+func (s *session) downloadTo(ctx context.Context, remote string, root *os.Root, local string, exclusive bool, report func(Progress)) error {
 	if err := ctx.Err(); err != nil {
 		return err
+	}
+	info, err := s.files.Lstat(remote)
+	if err != nil {
+		return err
+	}
+	if info.IsDir() {
+		return errSelectionChanged
+	}
+	if !info.Mode().IsRegular() {
+		return errUnsupportedEntry
 	}
 	input, err := s.files.Open(remote)
 	if err != nil {
 		return err
 	}
 	defer input.Close()
-	info, err := input.Stat()
+	info, err = input.Stat()
 	if err != nil {
 		return err
 	}
 	if !info.Mode().IsRegular() {
 		return errors.New("请选择普通文件")
+	}
+	openFile, remove := os.OpenFile, os.Remove
+	if root != nil {
+		openFile, remove = root.OpenFile, root.Remove
 	}
 	var output *os.File
 	if exclusive {
@@ -448,7 +539,7 @@ func (s *session) download(ctx context.Context, remote, local string, exclusive 
 			if i > 0 {
 				local = filepath.Join(filepath.Dir(local), numberedName(name, i))
 			}
-			output, err = os.OpenFile(local, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+			output, err = openFile(local, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 			if !os.IsExist(err) {
 				break
 			}
@@ -461,7 +552,11 @@ func (s *session) download(ctx context.Context, remote, local string, exclusive 
 	}
 	err = copyFile(ctx, output, input, Progress{Name: path.Base(remote), Total: info.Size()}, report)
 	if err := errors.Join(err, output.Close(), ctx.Err()); err != nil {
-		if cleanupErr := os.Remove(output.Name()); cleanupErr != nil && !os.IsNotExist(cleanupErr) {
+		target := output.Name()
+		if root != nil {
+			target = local
+		}
+		if cleanupErr := remove(target); cleanupErr != nil && !os.IsNotExist(cleanupErr) {
 			return fmt.Errorf("清理未完成的下载文件失败: %w", cleanupErr)
 		}
 		return err
