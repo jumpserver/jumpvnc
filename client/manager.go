@@ -105,10 +105,11 @@ type viewerSession struct {
 }
 
 type Viewer struct {
-	mu       sync.RWMutex
-	closing  sync.WaitGroup
-	sessions map[*mygo.Page]*viewerSession
-	front    *mygo.Page // Only read or changed on the UI thread.
+	mu             sync.RWMutex
+	closing        sync.WaitGroup
+	sessions       map[*mygo.Page]*viewerSession
+	front          *mygo.Page           // Written on the UI thread under mu; background readers take mu.
+	clipboardGuard unlockClipboardGuard // Only used on the UI thread.
 }
 
 func (v *Viewer) caller(ctx context.Context) (*viewerSession, error) {
@@ -164,6 +165,11 @@ func (v *Viewer) Reconnect(ctx context.Context, p Profile) (Connection, error) {
 	}
 	p.TrustHost, p.TrustHostKey = "", ""
 	c, err := v.Connect(ctx, p)
+	if c.ID != "" {
+		if s, e := state.desktop.sessionByID(c.ID); e == nil && s.unlock != nil {
+			s.unlock.autoConsumed.Store(true)
+		}
+	}
 	if isNetworkError(err) || errors.Is(err, io.EOF) {
 		return Connection{Retryable: true}, nil
 	}
@@ -336,6 +342,13 @@ func (v *Viewer) detach(page *mygo.Page) {
 	v.mu.Unlock()
 	if state != nil {
 		// A dial in progress can finish after its tab has gone.
-		v.closing.Go(state.desktop.Disconnect)
+		v.closing.Go(func() {
+			if state.launch == nil {
+				if s, err := state.desktop.active(); err == nil {
+					s.lockBeforeClose()
+				}
+			}
+			state.desktop.Disconnect()
+		})
 	}
 }

@@ -21,6 +21,7 @@ const localizedFiles = [
   'transport.js',
   'ultravnc.js',
   'windows-recovery.js',
+  'windows-unlock.js',
 ];
 
 test('both catalogs expose the same complete keys', () => {

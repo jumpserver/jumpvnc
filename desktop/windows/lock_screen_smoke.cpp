@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Portable regression checks. Synthetic observations only; no OS login attempts.
 #include "lock_screen_probe.h"
+#include "unlock_request.h"
 #include <cstdio>
 
 using namespace lock_probe;
@@ -86,5 +87,32 @@ int main() {
             changed.state != after || changed.field != "changed")
             return 6;
     }
-    std::puts("PASS: session state, protected controls, focus checks and completed lock cycles");
+    using namespace console_unlock;
+    unsigned char frame[maxFrame + 1]{Unlock, 1};
+    frame[20] = frame[25] = 1;
+    frame[21] = 'a';
+    frame[26] = 'b';
+    for (size_t len = 0; len <= sizeof(frame); ++len)
+        if (Request{}.parse(frame, len) != (len == 27))
+            return 7;
+    frame[26] = 0;
+    if (Request{}.parse(frame, 27))
+        return 8;
+    frame[0] = Account;
+    if (!Request{}.parse(frame, 22) || Request{}.parse(frame, 27))
+        return 9;
+    frame[17] = 255;
+    if (Request{}.parse(frame, 22))
+        return 10;
+    for (auto op : {Supported, Locked, Lock}) {
+        frame[0] = op;
+        if (!Request{}.parse(frame, 17) || Request{}.parse(frame, 18))
+            return 11;
+    }
+    Ownership owner{{1}, 1234};
+    if (!owner.matches({1}, 1234, true) || owner.matches({2}, 1234, true) ||
+        owner.matches({1}, 1235, true) || owner.matches({1}, 1234, false) ||
+        Ownership{}.matches({}, 0, true))
+        return 12;
+    std::puts("PASS: console state, protected controls, lock cycles, request validation and ownership");
 }

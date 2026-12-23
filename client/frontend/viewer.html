@@ -39,6 +39,10 @@
     <nav class="toolbar" aria-label="桌面工具" data-i18n-aria-label="viewer.toolbar.desktopTools">
       <button id="sound-toggle" class="tool-button" type="button" title="声音" aria-label="声音" data-i18n-title="viewer.toolbar.sound" data-i18n-aria-label="viewer.toolbar.sound" aria-haspopup="dialog" aria-controls="sound-dialog" aria-expanded="false" hidden><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9h4l5-4v14l-5-4H3zM16 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/></svg><span data-i18n="viewer.toolbar.sound">声音</span></button>
       <button id="clipboard-toggle" class="tool-button" type="button" title="剪贴板" aria-label="剪贴板" data-i18n-title="viewer.toolbar.clipboard" data-i18n-aria-label="viewer.toolbar.clipboard" disabled><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="4" width="14" height="17" rx="2"/><path d="M16 4V2H3v16h4"/></svg><span data-i18n="viewer.toolbar.clipboard">剪贴板</span></button>
+      <button id="unlock-toggle" class="tool-button" type="button" aria-haspopup="dialog" aria-controls="unlock-dialog" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M7 10V7a5 5 0 0 1 10 0m-5 8v2"/></svg>
+        <span data-i18n="viewer.unlock.title">Windows 解锁</span>
+      </button>
       <button id="settings-toggle" class="tool-button" type="button" title="设置" aria-label="设置" data-i18n-title="viewer.toolbar.settings" data-i18n-aria-label="viewer.toolbar.settings" aria-controls="settings-panel" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="m10 3-.6 2.3-2 .9L5.2 5.5 3 9.3l1.7 1.6v2.2L3 14.7l2.2 3.8 2.2-.7 2 .9L10 21h4l.6-2.3 2-.9 2.2.7 2.2-3.8-1.7-1.6v-2.2L21 9.3l-2.2-3.8-2.2.7-2-.9L14 3Z"/><circle cx="12" cy="12" r="3"/></svg><span data-i18n="viewer.toolbar.settings">设置</span></button>
     </nav>
   </dialog>
@@ -47,10 +51,49 @@
     <label class="sound-row"><span data-i18n="viewer.sound.volume">音量</span><input type="range" min="0" max="100" value="75"></label>
     <p role="status" hidden></p>
   </dialog>
+  <dialog id="unlock-dialog" aria-labelledby="unlock-title">
+    <div class="panel-heading">
+      <h2 id="unlock-title" data-i18n="viewer.unlock.title">Windows 解锁</h2>
+      <button type="button" id="unlock-close" class="icon-button" aria-label="关闭" data-i18n-aria-label="common.close">×</button>
+    </div>
+    <form id="unlock-form" autocomplete="off">
+      <fieldset id="unlock-fields">
+        <div id="unlock-saved" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="9" r="3.3"/><path d="M5 19c1-6 13-6 14 0"/></svg>
+          <div><strong id="unlock-name"></strong><p class="setting-note" data-i18n="viewer.unlock.saved">已保存 Windows 密码</p></div>
+          <button type="button" id="unlock-edit" class="subtle" data-i18n="viewer.unlock.edit">修改</button>
+        </div>
+        <div id="unlock-edit-fields">
+          <label><span data-i18n="viewer.connection.windowsAccount">Windows 账号</span><input id="unlock-account" required maxlength="256" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="本地账号，例如 Administrator" data-i18n-placeholder="viewer.unlock.accountHint"></label>
+          <label><span data-i18n="viewer.connection.windowsPassword">Windows 密码</span><input id="unlock-password" type="password" required maxlength="1024" autocomplete="new-password"></label>
+        </div>
+        <div class="unlock-options">
+          <label class="setting-row"><span data-i18n="viewer.unlock.auto">连接时自动解锁</span><input id="unlock-auto" type="checkbox" role="switch"></label>
+          <label class="setting-row"><span data-i18n="viewer.unlock.lock">主动断开时锁屏</span><input id="unlock-lock" type="checkbox" role="switch" aria-describedby="unlock-lock-note"></label>
+          <p id="unlock-lock-note" class="setting-note" data-i18n="viewer.unlock.lockNote">仅锁定本次由 JumpVNC 解锁的桌面</p>
+        </div>
+        <div id="unlock-actions" class="dialog-buttons">
+          <button type="button" id="unlock-forget" class="subtle" data-i18n="viewer.unlock.forget" hidden>忘记密码</button>
+          <button type="button" id="unlock-cancel" data-i18n="common.cancel">取消</button>
+          <button type="submit" id="unlock-save" class="primary" data-i18n="common.save">保存</button>
+        </div>
+      </fieldset>
+    </form>
+    <p id="unlock-error" role="alert" hidden></p>
+  </dialog>
   <main class="workspace">
     <section class="desktop" aria-label="远程桌面" data-i18n-aria-label="viewer.desktop.label">
       <div id="vnc-screen" hidden></div>
       <button id="end-pan" type="button" hidden><span data-i18n="viewer.display.done">结束平移</span><kbd>Esc</kbd></button>
+      <div id="unlock-shortcut" hidden>
+        <div>
+          <button type="button" id="unlock-quick"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M7 10V7a5 5 0 0 1 10 0m-5 8v2"/></svg><span id="unlock-label" data-i18n="viewer.unlock.setup">设置一键解锁</span></button>
+          <button type="button" id="unlock-gear" aria-haspopup="dialog" aria-controls="unlock-dialog" aria-label="Windows 解锁" data-i18n-aria-label="viewer.unlock.title">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m10 3-.6 2.3-2 .9L5.2 5.5 3 9.3l1.7 1.6v2.2L3 14.7l2.2 3.8 2.2-.7 2 .9L10 21h4l.6-2.3 2-.9 2.2.7 2.2-3.8-1.7-1.6v-2.2L21 9.3l-2.2-3.8-2.2.7-2-.9L14 3Z"/><circle cx="12" cy="12" r="3"/></svg>
+          </button>
+        </div>
+        <p id="unlock-message" role="alert" hidden></p>
+      </div>
       <div id="connection-overlay" aria-label="连接统计" data-i18n-aria-label="viewer.overlay.connectionStats" role="group" hidden>
         <div><span id="overlay-duration" data-metric>—</span></div>
         <div><span id="overlay-updates" data-metric>—</span> <small data-i18n="viewer.overlay.updateRateUnit">次/秒</small></div>

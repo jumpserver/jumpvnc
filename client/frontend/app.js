@@ -11,6 +11,7 @@ import { nativeRFB } from './native-rfb.js';
 import { audioRFB } from './system-audio.js';
 import { soundControls } from './sound-controls.js';
 import { displayControls } from './display-controls.js';
+import { unlockControls } from './windows-unlock.js';
 import { videoRFB } from './video-rfb.js';
 import { backgroundFiles, fileLocationPath, fileLocationInfo, fileActions, bindFileDrop } from './file-location.js';
 import { automaticClipboard, cursorPreference, displayPreference, writePreference } from './preferences.js';
@@ -37,6 +38,14 @@ const uploadMenu = $('upload-menu');
 const diagnostics = $('session-diagnostics');
 const controls = $('control-center');
 const display = displayControls($);
+const unlockDialog = $('unlock-dialog');
+const unlock = unlockControls($, call, () => {
+  display.stopPan();
+  showPanel(null);
+}, (paused, id) => {
+  clipboard?.pause(paused);
+  if (paused) call('ProtectUnlockClipboard', id).catch(() => {});
+});
 const soundDialog = $('sound-dialog');
 const setSoundDesktop = soundControls($('sound-toggle'), soundDialog);
 
@@ -48,6 +57,7 @@ window.mygo.on('desktop-foreground', active => {
   foreground = active;
   foregroundRevision++;
   client?.setForeground(active);
+  unlock.setForeground(active);
 });
 
 let connected = false;
@@ -544,6 +554,7 @@ function attachDesktop(profile, connection) {
   });
   const showDesktop = () => {
     if (!current()) return;
+    const reconnecting = reconnect.active;
     reconnect.stop();
     rfb.viewOnly = false;
     screen.hidden = false;
@@ -571,6 +582,7 @@ function attachDesktop(profile, connection) {
     startPerformance(rfb, connection.id, profile.transport);
     startClipboard(rfb, connection.id);
     setSoundDesktop(rfb);
+    unlock.connect(connection.id, { transport: profile.transport, fromJumpServer, fromJumpServerFile, reconnecting });
   };
   rfb.addEventListener('securityfailure', () => {
     if (!current()) return;
@@ -606,6 +618,7 @@ function attachDesktop(profile, connection) {
 }
 
 function resetDesktop(message = '', detail = '') {
+  unlock.reset();
   display.attach(null);
   const state = desktopDisconnectState({ connected, fromJumpServer, fromJumpServerFile, message });
   setSoundDesktop(undefined);
@@ -639,11 +652,15 @@ function resetDesktop(message = '', detail = '') {
   showConnectionError(state.error, detail);
 }
 
-async function disconnect(message = '', detail = '', { profile, timedOut } = {}) {
+async function disconnect(message = '', detail = '', { profile, timedOut, manual } = {}) {
   if (disconnecting) return;
   disconnecting = true;
   connectionRevision++;
   const pending = profile ? undefined : reconnect.stop();
+  if (manual && connected) {
+    $('disconnect').disabled = true;
+    if (!await unlock.beforeDisconnect()) message = t('viewer.unlock.lockUnconfirmed');
+  }
   resetDesktop(message, detail);
   let retry = false;
   try {
@@ -813,6 +830,7 @@ window.addEventListener('storage', event => {
 });
 window.mygo.on('toggle-file-transfer', () => {
   if (!connected || !fileService.available) return;
+  if (unlockDialog.open) unlockDialog.close();
   if (soundDialog.open) soundDialog.close();
   if (diagnostics.open) diagnostics.close();
   if (controls.open) controls.close();
@@ -828,6 +846,7 @@ $('send-secure-attention').addEventListener('click', () => {
 $('files-close').addEventListener('click', () => showPanel(null));
 $('settings-close').addEventListener('click', () => showPanel(null));
 window.mygo.on('toggle-desktop-controls', () => {
+  if (unlockDialog.open) unlockDialog.close();
   if (soundDialog.open) soundDialog.close();
   if (diagnostics.open) diagnostics.close();
   if (controls.open) controls.close();
@@ -838,6 +857,7 @@ window.mygo.on('toggle-desktop-controls', () => {
 window.mygo.on('tab-network-status', x => {
   if (diagnostics.open) { diagnostics.close(); return; }
   if (x < 0 || !connected) return;
+  if (unlockDialog.open) unlockDialog.close();
   if (soundDialog.open) soundDialog.close();
   if (controls.open) controls.close();
   if (document.querySelector('dialog[open]')) return;
@@ -845,7 +865,7 @@ window.mygo.on('tab-network-status', x => {
   diagnostics.showModal();
 });
 $('diagnostics-close').addEventListener('click', () => diagnostics.close());
-for (const dialog of [controls, diagnostics, soundDialog]) {
+for (const dialog of [controls, diagnostics, soundDialog, unlockDialog]) {
   dialog.addEventListener('click', event => {
     if (dialog === controls && event.target.closest('.toolbar button')) { controls.close(); return; }
     if (event.target !== dialog) return;
@@ -868,7 +888,7 @@ document.addEventListener('keydown', (event) => {
     else showPanel(null);
   }
 }, true);
-$('disconnect').addEventListener('click', () => disconnect());
+$('disconnect').addEventListener('click', () => disconnect('', '', { manual: true }));
 $('cancel-reconnect').addEventListener('click', () => disconnect());
 $('refresh').addEventListener('click', () => readDirectory(directory));
 

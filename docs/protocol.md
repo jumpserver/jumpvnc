@@ -122,6 +122,20 @@ RFB 3.8 是推荐互通目标；旧版本按 RFB 规则处理。本草案不新�
 
 客户端不得因子系统失败而静默切换到裸 VNC 或不同身份认证方式。兼容隧道模式由连接配置明确选择。
 
+### 3.4 Windows 控制台解锁（JumpVNC 可选扩展）
+
+独立版 Viewer 仅在已认证的 `vnc` 子系统通道上发送下列 SSH channel request。全部要求 `want_reply=true`，以 SSH 通道成功或失败应答，不向 RFB 数据流插入内容。字符串为 SSH string 格式的 UTF-8 数据，每个字段最多 1024 字节，不含 NUL。旧端拒绝扩展时仍可使用普通桌面。
+
+| 请求 | 载荷 | 成功条件 |
+| --- | --- | --- |
+| `windows-unlock-supported@jumpvnc` | 空 | 当前 Windows 服务支持控制台解锁 |
+| `windows-locked@jumpvnc` | 空 | 已确认活动控制台处于锁屏状态 |
+| `windows-unlock-account@jumpvnc` | 本地账号 | 只有一个桌面连接，账号属于当前登录用户 |
+| `windows-unlock@jumpvnc` | 本地账号、密码 | 与前一项核对过的账号一致，系统已确认解锁 |
+| `windows-lock@jumpvnc` | 空 | 同一通道解锁的会话仍独占，主动断开前确认已锁屏 |
+
+只读、兼容入口和未完成 RFB 3.8 VNCAuth 认证的桌面不能使用该扩展。端点不得记录请求中的密码。解锁失败不自动重试，连接中断不会触发锁屏。
+
 ## 4. 文件通道（可选）
 
 文件服务在同一个 SSH 连接的新 `session` 通道中，通过 `subsystem` 请求名称 `sftp` 建立。客户端必须检查请求结果，再进行标准 SFTP 初始化。桌面与文件可同时使用不同通道，也可分别建立 SSH 连接。
@@ -187,7 +201,7 @@ Viewer 在上传前检查单个文件是否超过 `maxUploadBytes`，文件恰�
 
 当前 Agent 仅接受 `session` 和受限的 `direct-tcpip` 通道。`session` 只启动已授权的 `vnc` 或 `sftp` 子系统。Shell、命令执行、PTY、环境变量设置、X11、Agent 转发和远程端口转发不在允许范围内。未知请求必须按 SSH 规则拒绝；`want_reply` 为假时不发送请求响应。
 
-子系统启动后，当前 Agent 拒绝后续所有通道请求。新的服务应使用新通道，不能在正在传输 RFB 或 SFTP 的通道上切换协议。
+子系统启动后，除 3.4 节约定的可选请求外，当前 Agent 拒绝后续通道请求。新的服务应使用新通道，不能在正在传输 RFB 或 SFTP 的通道上切换协议。
 
 当前 Agent 支持空数据的全局请求 `keepalive@openssh.com`。客户端可用它维持空闲连接并检测对端存活；保活成功不表示桌面后端健康。未知全局请求不应使整个 SSH 连接失效。
 

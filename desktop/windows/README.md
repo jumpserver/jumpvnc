@@ -121,7 +121,15 @@ Get-Service JumpVNC
 
 用 SVNC 连接。Windows 停留在登录或锁屏界面时，在原生界面输入 Windows 凭据。若目标要求 `Ctrl+Alt+Del`，使用 Viewer「设置」中的「发送 Ctrl+Alt+Del」，并在 Windows 组策略的「Windows 登录选项」里允许服务发送软件安全注意序列。服务通过 Windows `SendSAS` API 请求该操作，由 Windows 执行组策略。Agent 和抓屏日志分别写入 `service.yaml.service.log` 与 `service.yaml.desktop.log`。
 
-在目标机断开物理显示器并冷启动，全程不连接 RDP，依次验证登录界面、登录、锁屏与解锁、注销后的重新登录。还需验证崩溃重启与手动停止服务后端口回收。自动填写或保存 Windows 凭据尚未实现。
+在目标机断开物理显示器并冷启动，全程不连接 RDP，依次验证登录界面、登录、锁屏与解锁、注销后的重新登录。还需验证崩溃重启与手动停止服务后端口回收。
+
+### 独立版 Windows 解锁
+
+需要配套更新 Viewer、Go Agent 和 `svnc-desktop.exe`。只支持已有本地账号登录的物理控制台，首次登录和注销后登录仍由用户完成。使用方式见 [Viewer Windows 解锁](../../client/README.md#windows-解锁)。
+
+系统服务核对活动会话、账号 SID 和桌面后端进程。后端在 Winlogon 桌面复核 LogonUI 的账号、焦点和密码控件，仅通过该控件提交密码。遇到 PIN、未知控件、系统要求安全注意序列或控件拒绝写入时，交由用户手动操作。此功能不依赖 Credential Provider。系统确认成功解锁后，才记录本次连接与登录会话的对应关系。
+
+实机验收需核对手动解锁、连接时自动解锁、主动断开回锁和取消设置。另测 PIN、不同账号、多人连接、手动重新锁屏、断网重连和旧服务。只读探针的结果仅用于判断控件识别情况。
 
 开发调试需要以当前用户运行时，可显式使用 `deployments/windows/install-interactive.ps1` 注册交互任务。
 

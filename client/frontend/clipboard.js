@@ -5,6 +5,7 @@ const normalize = text => text.replace(/\r\n|\r/g, '\n');
 // Serialize native reads/writes so a delayed read cannot echo a remote update.
 export function clipboardSync({ read, prepare, send, automatic = () => true, changed = () => {}, report = () => {} }) {
   let stopped = false;
+  let paused = false;
   let lastText;
   let queue = Promise.resolve();
   const enqueue = action => {
@@ -13,11 +14,13 @@ export function clipboardSync({ read, prepare, send, automatic = () => true, cha
     return next;
   };
   return {
+    // The native clipboard guard also protects the next tab after this edit.
+    pause(value) { paused = value; },
     sync(force = false) {
       return enqueue(async () => {
-        if (!automatic()) return;
+        if (paused || !automatic()) return;
         const value = await read();
-        if (stopped || !automatic() || !value.focused || !value.hasText) return;
+        if (stopped || paused || !automatic() || !value.focused || !value.hasText) return;
         const text = normalize(value.text);
         if (!force && text === lastText) return;
         send(text);
@@ -28,6 +31,7 @@ export function clipboardSync({ read, prepare, send, automatic = () => true, cha
     },
     receive(value, manual = false) {
       return enqueue(async () => {
+        if (paused) return;
         const text = normalize(value);
         changed(text);
         if (!manual && !automatic()) return;

@@ -20,7 +20,7 @@ Windows 安装程序的对应源码和依赖可在同版本 Linux Viewer 归档�
 
 Linux 使用系统 GTK 3 和 WebKitGTK。在 Debian / Ubuntu 上可用 `sudo apt-get install libgtk-3-0 libwebkit2gtk-4.1-0`（使用 t64 的发行版将 GTK 包名替换为 `libgtk-3-0t64`）；Fedora 使用 `sudo dnf install gtk3 webkit2gtk4.1`。`.deb` / `.rpm` 包声明这些运行依赖，由包管理器安装。用户安装方式可用 `sh install.sh --uninstall` 卸载。
 
-密码保存目前仅支持 macOS 登录钥匙串。Windows / Linux 可保存连接配置，在连接时输入连接密码。
+连接密码保存目前仅支持 macOS 登录钥匙串。Windows / Linux 可保存连接配置，在连接时输入连接密码。
 
 标准 SVNC 连接使用用户名 `vncuser` 和完整连接密码。通过 JumpServer 访问时，由管理员为 SVNC 资产配置并授权一个密码账号，用户在资产列表选择该账号连接。获取连接密码、核对主机指纹和升级的步骤见[快速开始](../readmes/README.zh-hans.md#快速开始)。
 
@@ -73,6 +73,17 @@ Windows 产物位于 `build/windows-amd64/`，包括 `jumpvnc.exe` 和 NSIS 安�
 JumpVNC 导出的普通连接配置也使用 `.svnc` 扩展名，格式为 UTF-8 JSON，见 [文件格式规范](../docs/connection-file.md) 和 [示例文件](../configs/example.svnc)。双击后只导入配置，导入后由用户点击连接。也可点击管理页工具栏的“导入 JumpVNC 连接”按钮，单个连接通过卡片的“更多操作 → 导出 JumpVNC 连接”分享。
 
 重复配置会跳过，同名但设置不同会新增，导入的连接归入“未分类”。文件不包含密码、私钥、本机路径、钥匙串引用或主机信任状态，导入不会覆盖已有连接的凭据。macOS 需使用重新构建的应用包以包含文件关联；系统默认打开程序未更新时，可通过“打开方式”选择 JumpVNC。
+
+## Windows 解锁
+
+独立版 Viewer 通过 SVNC 连接支持此功能的 Windows 系统服务后，可在「工具 → Windows 解锁」中设置当前控制台的本地账号和密码。锁屏时也可以点击画面顶部的「设置一键解锁」，保存后点击「一键解锁」。点齿轮可修改设置，进入「修改」后可忘记密码。
+
+两个开关按连接保存，默认关闭。
+
+- **连接时自动解锁** 仅在主动建立前台连接且首次检测到锁屏时尝试一次。断网重连、切回标签页、连接期间再次锁屏和解锁失败均不会自动重试。
+- **主动断开时锁屏** 仅在本次连接成功解锁且此后没有其他桌面连接接入时生效。点击断开、关闭标签或正常关窗时尝试锁屏。断网、应用异常退出和本来就已解锁的桌面不会触发。
+
+Windows 解锁密码和 SVNC 连接密码分开保存在本机。解锁密码使用 macOS 钥匙串、Windows 凭据管理器或 Linux 系统密钥环（需安装 `secret-tool`），不会随 `.svnc` 导出。只在可信设备上保存密码。密码输入框、账号或当前会话无法确认时，请手动解锁。首次登录、PIN、域账号、JumpServer 拉起、只读连接和普通 VNC 不支持此功能。
 
 ## 连接和传输
 

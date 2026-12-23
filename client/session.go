@@ -30,6 +30,7 @@ type session struct {
 	rttHistory  []rttSample
 	ssh         *ssh.Client
 	pingChannel ssh.Channel
+	unlock      *desktopUnlock
 	globalMu    sync.Mutex // SSH global requests requiring replies share a single response queue.
 	filesMu     sync.Mutex
 	openingSFTP atomic.Bool
@@ -68,7 +69,8 @@ func openSession(p Profile) (*session, string, error) {
 		context.AfterFunc(ctx, func() { raw.Close() })
 		return s, url, nil
 	}
-	client, err := p.dial(ctx)
+	var fingerprint string
+	client, err := p.dialVerified(ctx, &fingerprint)
 	if err != nil {
 		cancel()
 		return nil, "", err
@@ -80,6 +82,10 @@ func openSession(p Profile) (*session, string, error) {
 		return nil, "", err
 	}
 	s.pingChannel, _ = rawVNC.(ssh.Channel)
+	if p.Transport == "subsystem" && p.launchKey == nil && s.pingChannel != nil {
+		p.SSHPassword, p.VNCPassword = "", ""
+		s.unlock = &desktopUnlock{target: p, fingerprint: fingerprint}
+	}
 	url, err := s.startBridge(rawVNC)
 	if err != nil {
 		s.close()
@@ -238,10 +244,12 @@ func (s *session) serveVNC(w http.ResponseWriter, r *http.Request, rawVNC io.Rea
 	done := make(chan error, 1)
 	go func() {
 		_, err := io.Copy(vnc, ws)
+		s.waitForExplicitLock()
 		done <- err
 		vnc.Close()
 	}()
 	_, err = io.Copy(ws, vnc)
+	s.waitForExplicitLock()
 	if err == nil || errors.Is(err, net.ErrClosed) {
 		conn.Close(websocket.StatusNormalClosure, "")
 	}

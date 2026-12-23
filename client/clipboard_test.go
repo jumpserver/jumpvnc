@@ -17,3 +17,20 @@ func TestClipboardTextValidation(t *testing.T) {
 		}
 	}
 }
+
+func TestUnlockClipboardAcrossTabs(t *testing.T) {
+	var g unlockClipboardGuard
+	if g.withhold([]byte("ordinary")) {
+		t.Fatal("blocked ordinary clipboard")
+	}
+	g.pending = true
+	for range 3 {
+		if !g.withhold([]byte("sensitive")) {
+			t.Fatal("released an unchanged clipboard")
+		}
+	}
+	g.pending = true
+	if !g.withhold([]byte("another draft")) || g.withhold([]byte("new copy")) {
+		t.Fatal("unexpected clipboard after second edit")
+	}
+}

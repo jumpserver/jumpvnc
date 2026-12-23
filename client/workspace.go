@@ -82,7 +82,10 @@ func (m *Manager) showWindow() {
 		for _, tab := range m.tabs {
 			m.viewer.detach(tab.view.Page())
 		}
-		m.tabs, m.selected, m.viewer.front = nil, 0, nil
+		m.tabs, m.selected = nil, 0
+		m.viewer.mu.Lock()
+		m.viewer.front = nil
+		m.viewer.mu.Unlock()
 	})
 	home, err := win.NewWebView(mygo.WebViewOptions{URL: "/"})
 	if err != nil {
@@ -442,7 +445,9 @@ func (m *Manager) setFront(page *mygo.Page) {
 	if previous == page {
 		return
 	}
+	m.viewer.mu.Lock()
 	m.viewer.front = page
+	m.viewer.mu.Unlock()
 	if previous != nil {
 		networkStatus.EmitPage(previous, -1)
 		desktopForeground.EmitPage(previous, false)

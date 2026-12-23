@@ -82,7 +82,11 @@ func StartConsole(ctx context.Context, cfg config.VNC, log *slog.Logger, logPath
 			return Desktop{}, errors.New("Windows console session changed")
 		}
 		conn, err := dial(ctx)
-		return Desktop{TCPConn: conn}, err
+		desktop := Desktop{TCPConn: conn}
+		if err == nil && cfg.Engine == "libvncserver" && !cfg.ViewOnly && !cfg.Compatibility.Enabled {
+			desktop.Control = newConsoleControl(session, child.ProcessId, eventName)
+		}
+		return desktop, err
 	}}, nil
 }
 
