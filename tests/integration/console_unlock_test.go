@@ -14,6 +14,8 @@ import (
 	"github.com/jumpserver/jumpvnc/internal/vnc"
 )
 
+const unlockOwner = "Operator"
+
 // Use the real SSH subsystem and a simulated Windows console. No Windows
 // credentials are required and the tests perform no operating system login.
 func unlockGateway(t *testing.T, mode string, control vnc.ConsoleControl) (*ssh.Client, *sshgateway.Connections) {
@@ -26,6 +28,12 @@ func unlockGateway(t *testing.T, mode string, control vnc.ConsoleControl) (*ssh.
 		s.SetVNCDialer(func(ctx context.Context) (vnc.Desktop, error) {
 			d, err := dial(ctx)
 			d.Control = control
+			d.ConsoleAccount = func() string {
+				if mode == "no-user" {
+					return ""
+				}
+				return unlockOwner
+			}
 			return d, err
 		})
 	}, func(c *config.Config) {
@@ -37,6 +45,31 @@ func unlockGateway(t *testing.T, mode string, control vnc.ConsoleControl) (*ssh.
 		}
 	})
 	return client, connections
+}
+
+func openUnlockChannel(t *testing.T, client *ssh.Client, accept func() bool) ssh.Channel {
+	t.Helper()
+	ch, requests, err := client.OpenChannel("session", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { ch.Close() })
+	go func() {
+		for req := range requests {
+			var owner struct{ Account string }
+			if req.Type != "windows-unlock-owner@jumpvnc" || !req.WantReply ||
+				ssh.Unmarshal(req.Payload, &owner) != nil || owner.Account != unlockOwner {
+				t.Error("invalid console owner announcement")
+				req.Reply(false, nil)
+				continue
+			}
+			req.Reply(accept(), nil)
+		}
+	}()
+	if ok, err := ch.SendRequest("subsystem", true, ssh.Marshal(struct{ Name string }{"vnc"})); err != nil || !ok {
+		t.Fatalf("could not start VNC: %t, %v", ok, err)
+	}
+	return ch
 }
 
 func expectUnlockRequest(t *testing.T, channel ssh.Channel, operation string, payload []byte, want bool) {
@@ -58,10 +91,43 @@ func TestUnlockRequiresWritableAuthenticatedConsole(t *testing.T) {
 				}
 			}
 			client, _ := unlockGateway(t, mode, control)
-			ch := openDesktopChannel(t, client)
+			ch := openUnlockChannel(t, client, func() bool {
+				t.Error("disclosed a console account")
+				return false
+			})
 			expectUnlockRequest(t, ch, "unlock-supported", nil, false)
 			authenticateFixture(t, ch, mode)
 			expectUnlockRequest(t, ch, "unlock-supported", nil, false)
+			expectUnlockRequest(t, ch, "locked", nil, false)
+		})
+	}
+}
+
+func TestUnlockRequiresOwnerAcknowledgement(t *testing.T) {
+	for _, mode := range []string{"no-user", "unsupported", "declined", "shared"} {
+		t.Run(mode, func(t *testing.T) {
+			client, _ := unlockGateway(t, mode, func(_ context.Context, op vnc.ConsoleOperation, _ string, _ []byte) bool {
+				if op != vnc.UnlockSupported || mode == "shared" {
+					t.Error("unexpected console access")
+				}
+				return mode != "unsupported"
+			})
+			var announced atomic.Bool
+			ch := openUnlockChannel(t, client, func() bool {
+				announced.Store(true)
+				return false
+			})
+			authenticateFixture(t, ch, mode)
+			if mode == "shared" {
+				authenticateFixture(t, openDesktopChannel(t, client), mode)
+			}
+			check := ssh.Marshal(struct{ Account string }{unlockOwner})
+			expectUnlockRequest(t, ch, "unlock-account", check, false)
+			expectUnlockRequest(t, ch, "unlock-supported", nil, false)
+			if announced.Load() != (mode == "declined") {
+				t.Fatal("unexpected owner announcement")
+			}
+			expectUnlockRequest(t, ch, "unlock-account", check, false)
 			expectUnlockRequest(t, ch, "locked", nil, false)
 		})
 	}
@@ -78,25 +144,41 @@ func TestUnlockAndExplicitRelock(t *testing.T) {
 				case vnc.ConsoleLocked:
 					return submissions.Load() == 0 || mode == "relocked"
 				case vnc.UnlockAccount:
-					return account == loginAccount
+					if account != unlockOwner {
+						t.Error("preflight for unannounced user")
+					}
+					return true
 				case vnc.Unlock:
 					submissions.Add(1)
-					return account == loginAccount && bytes.Equal(password, []byte(samplePassword)) && mode != "failed"
+					return account == unlockOwner && bytes.Equal(password, []byte(samplePassword)) && mode != "failed"
 				case vnc.Lock:
 					locks.Add(1)
-					return account == loginAccount && len(password) == 0
+					return account == unlockOwner && len(password) == 0
 				}
 				return false
 			})
-			ch := openDesktopChannel(t, client)
+			var announced atomic.Int32
+			ch := openUnlockChannel(t, client, func() bool {
+				announced.Add(1)
+				return true
+			})
 			expectUnlockRequest(t, ch, "unlock-supported", nil, false)
+			if announced.Load() != 0 {
+				t.Fatal("disclosed owner before RFB authentication")
+			}
 			authenticateFixture(t, ch, mode)
 			expectUnlockRequest(t, ch, "unlock-supported", nil, true)
+			if announced.Load() != 1 {
+				t.Fatal("missing or duplicate owner announcement")
+			}
 			expectUnlockRequest(t, ch, "locked", nil, true)
 			expectUnlockRequest(t, ch, "lock", nil, false)
 			expectLoginRequest(t, ch, "-supported", nil, false)
-			check := ssh.Marshal(struct{ Account string }{loginAccount})
-			unlock := ssh.Marshal(struct{ Account, Password string }{loginAccount, samplePassword})
+			check := ssh.Marshal(struct{ Account string }{unlockOwner})
+			unlock := ssh.Marshal(struct{ Account, Password string }{unlockOwner, samplePassword})
+			expectUnlockRequest(t, ch, "unlock-account", ssh.Marshal(struct{ Account string }{"Other"}), false)
+			expectUnlockRequest(t, ch, "unlock-account", check, true)
+			expectUnlockRequest(t, ch, "unlock", ssh.Marshal(struct{ Account, Password string }{"Other", samplePassword}), false)
 			expectUnlockRequest(t, ch, "unlock", unlock, false)
 			expectUnlockRequest(t, ch, "unlock-account", check, true)
 			expectUnlockRequest(t, ch, "unlock", unlock, mode != "failed")

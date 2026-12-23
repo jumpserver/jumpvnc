@@ -12,6 +12,8 @@ import (
 
 type unlockChannel struct {
 	ssh.Channel
+	owner                 string
+	unlock                *desktopUnlock
 	locked, refuse        bool
 	calls, submits, locks int
 	onRequest             func(string)
@@ -27,12 +29,12 @@ func (c *unlockChannel) SendRequest(name string, wantReply bool, data []byte) (b
 	}
 	switch name {
 	case "windows-unlock-supported@jumpvnc":
-		return true, nil
+		return c.unlock.acceptOwner(ssh.Marshal(consoleAccount{c.owner})), nil
 	case "windows-locked@jumpvnc":
 		return c.locked, nil
 	case "windows-unlock-account@jumpvnc":
 		var req struct{ Account string }
-		return ssh.Unmarshal(data, &req) == nil && req.Account == "test-user", nil
+		return ssh.Unmarshal(data, &req) == nil && req.Account == c.owner, nil
 	case "windows-unlock@jumpvnc":
 		c.submits++
 		var req struct{ Account, Password string }
@@ -56,9 +58,10 @@ func unlockViewer(t *testing.T, auto, lock bool) (*Viewer, *session, *unlockChan
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithCancel(t.Context())
-	remote := &unlockChannel{locked: true}
+	remote := &unlockChannel{locked: true, owner: "test-user"}
 	s := &session{id: "session", ctx: ctx, cancel: cancel, started: time.Now(), pingChannel: remote,
 		unlock: &desktopUnlock{target: server.Profile, fingerprint: testUnlockKey}}
+	remote.unlock = s.unlock
 	page := &viewerSession{desktop: &Desktop{current: s}, server: server, store: store}
 	t.Cleanup(page.desktop.Disconnect)
 	return &Viewer{sessions: map[*mygo.Page]*viewerSession{nil: page}}, s, remote
@@ -158,13 +161,15 @@ func TestViewerUnlockSettings(t *testing.T) {
 	if before.Auto || before.Lock {
 		t.Fatal("unexpected initial switches")
 	}
-	if got := v.SaveUnlock(ctx, s.id, "domain\\other", "sample", true, true); got.Problem != "invalid" {
-		t.Fatalf("invalid account: %+v", got)
+	if got := v.SaveUnlock(ctx, s.id, "sample\x00", true, true, false); got.Problem != "invalid" {
+		t.Fatalf("invalid password: %+v", got)
 	}
-	if got := v.SaveUnlock(ctx, s.id, "other", "sample", true, true); got.Problem != "account" {
+	remote.owner = "other"
+	if got := v.SaveUnlock(ctx, s.id, "sample", true, true, false); got.Problem != "account" {
 		t.Fatalf("mismatched owner: %+v", got)
 	}
-	if got := v.SaveUnlock(ctx, s.id, before.Account, "", true, true); !got.Auto || !got.Lock || got.Problem != "" {
+	remote.owner = "test-user"
+	if got := v.SaveUnlock(ctx, s.id, "", true, true, false); !got.Auto || !got.Lock || got.Problem != "" {
 		t.Fatalf("switches: %+v", got)
 	}
 	v.UnlockWindows(ctx, s.id, true)
@@ -174,12 +179,64 @@ func TestViewerUnlockSettings(t *testing.T) {
 	if got := v.UnlockWindows(ctx, s.id, false); got.Locked || remote.submits != 1 {
 		t.Fatalf("manual unlock: %+v", got)
 	}
-	if got := v.SaveUnlock(ctx, s.id, "", "", false, false); got.Saved || got.Auto || got.Lock || got.Problem != "" {
+	if got := v.SaveUnlock(ctx, s.id, "", false, false, true); got.Saved || got.Auto || got.Lock || got.Problem != "" || got.Account != "test-user" {
 		t.Fatalf("forget: %+v", got)
 	}
 	v.LockBeforeDisconnect(ctx, s.id)
 	if remote.locks != 0 {
 		t.Fatal("locked after forget")
+	}
+}
+
+func TestUnlockDetectedAccount(t *testing.T) {
+	v, s, remote := unlockViewer(t, true, true)
+	ctx := t.Context()
+	if s.unlock.acceptOwner(ssh.Marshal(consoleAccount{"forged"})) {
+		t.Fatal("unsolicited owner accepted")
+	}
+	for _, name := range []string{"", " user", "domain\\local", "a@b", "test\x00name", "other\n"} {
+		remote.owner = name
+		if state := v.UnlockStatus(ctx, s.id); state.Supported {
+			t.Fatal("invalid Windows owner accepted")
+		}
+	}
+	remote.owner = "new-user"
+	state := v.UnlockStatus(ctx, s.id)
+	if !state.Supported || state.Account != "new-user" || state.Saved || state.Auto || state.Lock {
+		t.Fatalf("new console owner inherited prior settings: %+v", state)
+	}
+	v.UnlockWindows(ctx, s.id, true)
+	if remote.submits != 0 || s.unlock.acceptOwner(ssh.Marshal(consoleAccount{"test-user"})) {
+		t.Fatal("stale account used")
+	}
+}
+
+func TestUnlockFirstPassword(t *testing.T) {
+	v, s, remote := unlockViewer(t, false, false)
+	ctx := t.Context()
+	v.UnlockStatus(ctx, s.id)
+	v.SaveUnlock(ctx, s.id, "", false, false, true)
+	if result := v.SaveUnlock(ctx, s.id, "", true, false, false); result.Problem != "invalid" {
+		t.Fatal("auto unlock accepted without a password")
+	}
+	state := v.SaveUnlock(ctx, s.id, "", false, true, false)
+	if !state.Lock || state.Saved || state.Problem != "" {
+		t.Fatalf("independent lock switch: %+v", state)
+	}
+	s.unlock.settings = unlockSettings{}
+	if state = v.UnlockStatus(ctx, s.id); !state.Lock || state.Saved || state.Account != "test-user" {
+		t.Fatalf("restore before first password: %+v", state)
+	}
+	state = v.SaveUnlock(ctx, s.id, " unlock-only ", true, true, false)
+	if state.Problem != "" || !state.Saved || !state.Lock || !state.Auto || state.Account != remote.owner {
+		t.Fatalf("password-only prompt: %+v", state)
+	}
+	v.UnlockWindows(ctx, s.id, true)
+	if remote.submits != 0 {
+		t.Fatal("turning on auto unlock submitted a password immediately")
+	}
+	if state = v.UnlockWindows(ctx, s.id, false); state.Locked || remote.submits != 1 {
+		t.Fatalf("manual unlock: %+v", state)
 	}
 }
 

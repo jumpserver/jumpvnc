@@ -11,6 +11,59 @@ import (
 	"github.com/jumpserver/jumpvnc/internal/vnc"
 )
 
+func TestConsoleOwnerRequiresValidLocalName(t *testing.T) {
+	var access desktopAccess
+	access.enter()
+	defer access.leave()
+	u := desktopUnlock{
+		control: func(context.Context, vnc.ConsoleOperation, string, []byte) bool { return true },
+		send: func(string, bool, []byte) (bool, error) {
+			t.Error("disclosed an invalid account")
+			return true, nil
+		},
+	}
+	for _, name := range []string{"", " ", "trailing ", "domain\\user", ".\\user", "user@domain", "\xff", "abc\nx", "abc\x00", string(bytes.Repeat([]byte{'a'}, 1025))} {
+		u.account = func() string { return name }
+		if u.announce(t.Context(), &access) || u.confirmed != "" {
+			t.Fatal("accepted an invalid account")
+		}
+	}
+}
+
+func TestConsoleOwnerCancellationAndOverlap(t *testing.T) {
+	for _, mode := range []string{"unresponsive", "overlap"} {
+		t.Run(mode, func(t *testing.T) {
+			var access desktopAccess
+			access.enter()
+			defer access.leave()
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			release := make(chan struct{})
+			defer close(release)
+			u := desktopUnlock{
+				control: func(context.Context, vnc.ConsoleOperation, string, []byte) bool { return true },
+				account: func() string { return "Operator" },
+				send: func(string, bool, []byte) (bool, error) {
+					if mode == "unresponsive" {
+						cancel()
+						<-release
+					} else {
+						access.enter()
+						access.leave()
+					}
+					return true, nil
+				},
+			}
+			if u.announce(ctx, &access) || u.confirmed != "" {
+				t.Fatal("accepted interrupted owner handshake")
+			}
+			if mode == "unresponsive" && u.send != nil {
+				t.Fatal("allowed a second pending owner request")
+			}
+		})
+	}
+}
+
 func TestConsoleUnlockRejectsInvalidOrRepeatedRequests(t *testing.T) {
 	var attempts int
 	u := desktopUnlock{control: func(ctx context.Context, op vnc.ConsoleOperation, account string, password []byte) bool {
@@ -22,6 +75,7 @@ func TestConsoleUnlockRejectsInvalidOrRepeatedRequests(t *testing.T) {
 		}
 		return false
 	}}
+	u.confirmed = "test"
 	u.proof.ok.Store(true)
 	var access desktopAccess
 	access.enter()

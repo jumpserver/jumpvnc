@@ -38,7 +38,6 @@ const uploadMenu = $('upload-menu');
 const diagnostics = $('session-diagnostics');
 const controls = $('control-center');
 const display = displayControls($);
-const unlockDialog = $('unlock-dialog');
 const unlock = unlockControls($, call, () => {
   display.stopPan();
   showPanel(null);
@@ -830,7 +829,7 @@ window.addEventListener('storage', event => {
 });
 window.mygo.on('toggle-file-transfer', () => {
   if (!connected || !fileService.available) return;
-  if (unlockDialog.open) unlockDialog.close();
+  unlock.close();
   if (soundDialog.open) soundDialog.close();
   if (diagnostics.open) diagnostics.close();
   if (controls.open) controls.close();
@@ -846,7 +845,7 @@ $('send-secure-attention').addEventListener('click', () => {
 $('files-close').addEventListener('click', () => showPanel(null));
 $('settings-close').addEventListener('click', () => showPanel(null));
 window.mygo.on('toggle-desktop-controls', () => {
-  if (unlockDialog.open) unlockDialog.close();
+  unlock.close();
   if (soundDialog.open) soundDialog.close();
   if (diagnostics.open) diagnostics.close();
   if (controls.open) controls.close();
@@ -857,7 +856,7 @@ window.mygo.on('toggle-desktop-controls', () => {
 window.mygo.on('tab-network-status', x => {
   if (diagnostics.open) { diagnostics.close(); return; }
   if (x < 0 || !connected) return;
-  if (unlockDialog.open) unlockDialog.close();
+  unlock.close();
   if (soundDialog.open) soundDialog.close();
   if (controls.open) controls.close();
   if (document.querySelector('dialog[open]')) return;
@@ -865,7 +864,7 @@ window.mygo.on('tab-network-status', x => {
   diagnostics.showModal();
 });
 $('diagnostics-close').addEventListener('click', () => diagnostics.close());
-for (const dialog of [controls, diagnostics, soundDialog, unlockDialog]) {
+for (const dialog of [controls, diagnostics, soundDialog, $('unlock-dialog'), $('unlock-prompt')]) {
   dialog.addEventListener('click', event => {
     if (dialog === controls && event.target.closest('.toolbar button')) { controls.close(); return; }
     if (event.target !== dialog) return;

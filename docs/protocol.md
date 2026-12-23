@@ -128,13 +128,14 @@ RFB 3.8 是推荐互通目标；旧版本按 RFB 规则处理。本草案不新�
 
 | 请求 | 载荷 | 成功条件 |
 | --- | --- | --- |
-| `windows-unlock-supported@jumpvnc` | 空 | 当前 Windows 服务支持控制台解锁 |
+| `windows-unlock-supported@jumpvnc` | 空 | 当前 Windows 服务支持控制台解锁，Viewer 已确认账号通知 |
+| `windows-unlock-owner@jumpvnc` | 本地账号 | Agent 在能力协商期间反向发送，Viewer 只在等待协商应答时接收一次 |
 | `windows-locked@jumpvnc` | 空 | 已确认活动控制台处于锁屏状态 |
 | `windows-unlock-account@jumpvnc` | 本地账号 | 只有一个桌面连接，账号属于当前登录用户 |
 | `windows-unlock@jumpvnc` | 本地账号、密码 | 与前一项核对过的账号一致，系统已确认解锁 |
 | `windows-lock@jumpvnc` | 空 | 同一通道解锁的会话仍独占，主动断开前确认已锁屏 |
 
-只读、兼容入口和未完成 RFB 3.8 VNCAuth 认证的桌面不能使用该扩展。端点不得记录请求中的密码。解锁失败不自动重试，连接中断不会触发锁屏。
+Agent 通过当前控制台用户令牌识别 Windows 本地账号。Viewer 只读展示该账号，按连接、已验证的 SSH 主机指纹和账号查找本机密码。服务端在提交前重新核对身份。只读、兼容入口和未完成 RFB 3.8 VNCAuth 认证的桌面不能使用该扩展。端点不得记录请求中的密码。解锁失败不自动重试，连接中断不会触发锁屏。
 
 ## 4. 文件通道（可选）
 

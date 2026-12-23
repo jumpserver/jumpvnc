@@ -76,16 +76,17 @@ func openSession(p Profile) (*session, string, error) {
 		return nil, "", err
 	}
 	s := &session{id: rand.Text(), started: time.Now(), ctx: ctx, cancel: cancel, ssh: client}
+	if p.Transport == "subsystem" && p.launchKey == nil {
+		target := p
+		target.SSHPassword, target.VNCPassword = "", ""
+		s.unlock = &desktopUnlock{target: target, fingerprint: fingerprint}
+	}
 	rawVNC, err := s.openDesktop(ctx, p)
 	if err != nil {
 		s.close()
 		return nil, "", err
 	}
 	s.pingChannel, _ = rawVNC.(ssh.Channel)
-	if p.Transport == "subsystem" && p.launchKey == nil && s.pingChannel != nil {
-		p.SSHPassword, p.VNCPassword = "", ""
-		s.unlock = &desktopUnlock{target: p, fingerprint: fingerprint}
-	}
 	url, err := s.startBridge(rawVNC)
 	if err != nil {
 		s.close()
@@ -274,7 +275,7 @@ func (s *session) openDesktop(ctx context.Context, p Profile) (io.ReadWriteClose
 	if err != nil {
 		return nil, fmt.Errorf("打开桌面通道: %w", err)
 	}
-	go ssh.DiscardRequests(requests)
+	go s.desktopRequests(requests)
 	ok, err := channel.SendRequest("subsystem", true, ssh.Marshal(struct{ Name string }{"vnc"}))
 	if !stop() || ctx.Err() != nil {
 		channel.Close()

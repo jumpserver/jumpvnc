@@ -69,7 +69,7 @@ func (s *libraryStore) unlockSettings(id string, p Profile, fingerprint string) 
 		return unlockSettings{}, err
 	}
 	current := lib.unlocks[id]
-	if !lib.unlockTarget(id, p, fingerprint) || current.Fingerprint != fingerprint || current.Revision == "" {
+	if !lib.unlockTarget(id, p, fingerprint) || current.Fingerprint != fingerprint || current.Account == "" {
 		return unlockSettings{}, nil
 	}
 	return current, nil
@@ -80,7 +80,7 @@ func (s *libraryStore) unlockPassword(id string, p Profile, fingerprint string, 
 	if err != nil {
 		return nil, err
 	}
-	if !s.unlockAvailable() || current.Account == "" || current != settings {
+	if !s.unlockAvailable() || current.Account == "" || current.Revision == "" || current != settings {
 		return nil, errPasswordNotFound
 	}
 	secret, err := s.unlocks.Get(current.ref(id, p))
@@ -117,11 +117,17 @@ func (s *libraryStore) saveUnlock(id string, p Profile, fingerprint, account, pa
 		}
 		next = unlockSettings{Account: account, Auto: auto, Lock: lock, Fingerprint: fingerprint}
 		if password == "" {
-			if previous.Fingerprint != fingerprint || previous.Account != account || previous.Revision == "" {
+			// Lock-on-disconnect can be selected before the first password.
+			// Only reuse credentials for the same verified account and host.
+			if previous.Fingerprint == fingerprint && previous.Account == account {
+				next.Revision = previous.Revision
+				oldRef = ""
+			} else if previous.Revision != "" {
 				return errPasswordNotFound
 			}
-			next.Revision = previous.Revision
-			oldRef = ""
+			if auto && next.Revision == "" {
+				return errPasswordNotFound
+			}
 		} else {
 			next.Revision = rand.Text()
 			ref := next.ref(id, p)

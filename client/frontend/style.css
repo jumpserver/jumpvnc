@@ -320,25 +320,20 @@ dialog { max-height: calc(100dvh - 40px); overflow: auto; border: 1px solid #e1e
 dialog::backdrop { background: #11182055; }
 dialog h2 { font-size: 15px; font-weight: 600; margin-bottom: 16px; }
 #unlock-dialog {
-  position: fixed; inset: 12px 12px auto auto; margin: 0; width: min(322px, calc(100vw - 24px));
-  padding: 10px 17px 16px; border: 1px solid #d9dfe5; font-size: 13px; box-shadow: 0 6px 20px #00000026;
+  position: fixed; inset: 12px 12px auto auto; margin: 0; width: min(270px, calc(100vw - 24px));
+  padding: 10px 17px 11px; border: 1px solid #d9dfe5; font-size: 13px; box-shadow: 0 6px 20px #00000026;
 }
 #unlock-dialog::backdrop { background: transparent; }
 #unlock-dialog .panel-heading { height: 34px; padding: 0; }
 #unlock-title { margin: 0; font-size: 15px; }
 #unlock-close { color: #586572; margin-right: -5px; }
-#unlock-fields { min-width: 0; margin: 0; padding: 0; border: 0; }
-#unlock-saved { display: flex; align-items: center; gap: 10px; padding: 11px 0 14px; }
-#unlock-saved > div { min-width: 0; }
-#unlock-saved svg { flex: none; width: 26px; height: 26px; color: #586572; }
-#unlock-name { display: block; font-weight: 550; overflow-wrap: anywhere; margin-bottom: 3px; }
-#unlock-edit { color: #0c7055; margin-inline-start: auto; }
-#unlock-edit-fields { padding: 12px 0 15px; display: grid; gap: 12px; }
-#unlock-edit-fields label { color: #495667; }
-.unlock-options { padding-top: 6px; border-top: 1px solid var(--border); }
-.unlock-options .setting-row { min-height: 39px; cursor: pointer; }
-#unlock-forget { color: #ae3939; margin-inline-end: auto; padding-inline: 4px; }
-#unlock-error { color: #ae3939; margin-top: 12px; line-height: 1.5; }
+#unlock-fields { min-width: 0; margin: 4px 0 0; padding: 0; border: 0; }
+#unlock-fields .setting-row { min-height: 39px; cursor: pointer; }
+#unlock-forget { margin: 4px 0 0 -8px; padding: 7px; color: #586572; font-size: 12px; }
+#unlock-forget:hover:enabled { color: #ae3939; }
+#unlock-prompt { width: min(330px, 90vw); font-size: 13px; }
+#unlock-name { color: #495667; overflow-wrap: anywhere; }
+#unlock-error, #unlock-prompt-error { color: #ae3939; margin-top: 10px; line-height: 1.5; }
 #sound-dialog {
   position: fixed; inset: 6px 8px auto auto; margin: 0;
   width: min(235px, calc(100vw - 16px)); padding: 12px 16px; color: #303b49;

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -37,6 +38,15 @@ func (a *desktopAccess) leave() {
 	a.count--
 }
 
+func (a *desktopAccess) exclusiveGeneration() uint64 {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.count != 1 {
+		return 0
+	}
+	return a.generation
+}
+
 // Observe only the trusted backend's prefix: RFB 3.8, one mandatory VNCAuth
 // type, its 16-byte challenge and the successful SecurityResult. Other RFB
 // variants can still display a desktop but never authorize a Windows login.
@@ -60,11 +70,56 @@ func (p *rfbAuthProof) Write(data []byte) (int, error) {
 // All requests for one subsystem are serialized by its channel reader.
 type desktopUnlock struct {
 	control    vnc.ConsoleControl
+	account    func() string
+	send       func(string, bool, []byte) (bool, error)
 	proof      rfbAuthProof
+	confirmed  string
 	prepared   string
 	owner      string
 	generation uint64
 	attempts   int
+}
+
+// SSH channel success replies have no payload. Announce the local account
+// on this same channel and require the viewer to acknowledge it first.
+func (u *desktopUnlock) announce(ctx context.Context, access *desktopAccess) bool {
+	generation := access.exclusiveGeneration()
+	if generation == 0 || u.account == nil || u.send == nil {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(ctx, 2500*time.Millisecond)
+	defer cancel()
+	send, confirmed := u.send, u.confirmed
+	done := make(chan string, 1)
+	go func() {
+		var result string
+		defer func() { done <- result }()
+		if !u.control(ctx, vnc.UnlockSupported, "", nil) {
+			return
+		}
+		name := u.account()
+		if !validAccount(name) || (confirmed != "" && confirmed != name) ||
+			access.exclusiveGeneration() != generation || ctx.Err() != nil {
+			return
+		}
+		ok, err := send("windows-unlock-owner@jumpvnc", true, ssh.Marshal(struct{ Account string }{name}))
+		if ok && err == nil {
+			result = name
+		}
+	}()
+	select {
+	case name := <-done:
+		if name == "" || ctx.Err() != nil || access.exclusiveGeneration() != generation {
+			return false
+		}
+		u.confirmed = name
+		return true
+	case <-ctx.Done():
+		// SendRequest has no cancellation. Leave at most one outstanding
+		// request until the SSH channel closes, without stopping RFB.
+		u.send = nil
+		return false
+	}
 }
 
 func (u *desktopUnlock) serve(ctx context.Context, access *desktopAccess, requests <-chan *ssh.Request) {
@@ -89,11 +144,15 @@ func (u *desktopUnlock) handle(ctx context.Context, access *desktopAccess, req *
 	if !req.WantReply || !u.proof.ok.Load() || ctx.Err() != nil || u.control == nil {
 		return false
 	}
+	if req.Type == "windows-unlock-supported@jumpvnc" {
+		return len(req.Payload) == 0 && u.announce(ctx, access)
+	}
+	if u.confirmed == "" {
+		return false
+	}
 	switch req.Type {
-	case "windows-unlock-supported@jumpvnc":
-		return len(req.Payload) == 0 && u.control(ctx, vnc.UnlockSupported, "", nil)
 	case "windows-locked@jumpvnc":
-		locked := len(req.Payload) == 0 && u.control(ctx, vnc.ConsoleLocked, "", nil)
+		locked := len(req.Payload) == 0 && access.exclusiveGeneration() != 0 && u.control(ctx, vnc.ConsoleLocked, "", nil)
 		if locked && u.owner != "" {
 			// A later lock cycle is not owned by this unlock.
 			u.generation, u.owner, u.prepared, u.attempts = 0, "", "", 0
@@ -101,20 +160,20 @@ func (u *desktopUnlock) handle(ctx context.Context, access *desktopAccess, req *
 		return locked
 	case "windows-unlock-account@jumpvnc":
 		u.prepared = ""
-		access.mu.Lock()
-		alone := access.count == 1
-		access.mu.Unlock()
 		account, rest, valid := loginField(req.Payload)
-		if !alone || !valid || len(rest) != 0 || !validAccount(account) || !u.control(ctx, vnc.UnlockAccount, string(account), nil) {
+		// The Windows control also verifies the live WTS token's SID at
+		// preflight, submission and relock, even after a successful probe.
+		if !valid || len(rest) != 0 || string(account) != u.confirmed || access.exclusiveGeneration() == 0 ||
+			!u.control(ctx, vnc.UnlockAccount, u.confirmed, nil) {
 			return false
 		}
-		u.prepared = string(account)
+		u.prepared = u.confirmed
 		return true
 	case "windows-unlock@jumpvnc":
 		expected := u.prepared
 		u.prepared = ""
 		account, rest, valid := loginField(req.Payload)
-		if !valid || string(account) != expected || u.attempts >= 2 || u.generation != 0 {
+		if !valid || string(account) != expected || expected != u.confirmed || u.attempts >= 2 || u.generation != 0 {
 			return false
 		}
 		password, rest, valid := loginField(rest)
@@ -161,7 +220,8 @@ func loginField(b []byte) ([]byte, []byte, bool) {
 	return value, b[4+n:], utf8.Valid(value) && bytes.IndexByte(value, 0) < 0
 }
 
-func validAccount(account []byte) bool {
-	name := bytes.TrimPrefix(account, []byte(`.\`))
-	return len(name) > 0 && !bytes.ContainsAny(name, `\/@`) && bytes.IndexFunc(name, unicode.IsControl) < 0
+func validAccount(account string) bool {
+	return account != "" && len(account) <= 1024 && utf8.ValidString(account) &&
+		strings.TrimSpace(account) == account && !strings.ContainsAny(account, `\/@`) &&
+		strings.IndexFunc(account, unicode.IsControl) < 0
 }

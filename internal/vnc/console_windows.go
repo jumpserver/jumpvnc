@@ -85,6 +85,7 @@ func StartConsole(ctx context.Context, cfg config.VNC, log *slog.Logger, logPath
 		desktop := Desktop{TCPConn: conn}
 		if err == nil && cfg.Engine == "libvncserver" && !cfg.ViewOnly && !cfg.Compatibility.Enabled {
 			desktop.Control = newConsoleControl(session, child.ProcessId, eventName)
+			desktop.ConsoleAccount = func() string { return consoleAccount(session) }
 		}
 		return desktop, err
 	}}, nil

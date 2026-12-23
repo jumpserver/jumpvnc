@@ -80,8 +80,12 @@ func (s *Server) relayVNC(ctx context.Context, channel desktopStream, backend vn
 		defer untrack()
 	}
 	if requests != nil {
-		if backend.Control != nil && !s.cfg.VNC.ViewOnly && !s.cfg.VNC.Compatibility.Enabled && s.cfg.VNC.Engine == "libvncserver" {
+		ch, ok := channel.(ssh.Channel)
+		if ok && backend.Control != nil && backend.ConsoleAccount != nil &&
+			!s.cfg.VNC.ViewOnly && !s.cfg.VNC.Compatibility.Enabled && s.cfg.VNC.Engine == "libvncserver" {
 			unlock.control = backend.Control
+			unlock.account = backend.ConsoleAccount
+			unlock.send = ch.SendRequest
 			go unlock.serve(ctx, &s.desktops, requests)
 		} else {
 			go denyRequests(requests, ctx.Done(), log)

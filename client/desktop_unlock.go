@@ -28,7 +28,8 @@ type desktopUnlock struct {
 	target       Profile
 	fingerprint  string
 	mu           sync.Mutex
-	initialized  bool
+	probeMu      sync.Mutex
+	probe        *consoleAccount
 	disabled     bool
 	settings     unlockSettings
 	autoConsumed atomic.Bool
@@ -36,6 +37,54 @@ type desktopUnlock struct {
 	submitting   atomic.Bool
 	relock       atomic.Bool
 	owned        bool
+}
+
+type consoleAccount struct{ Account string }
+
+// A channel success reply has no payload. The agent announces its local
+// console owner in the opposite direction during capability negotiation.
+// Never accept an unsolicited name or let a second announcement retarget
+// the local password prompt.
+func (s *session) desktopRequests(requests <-chan *ssh.Request) {
+	for req := range requests {
+		if !req.WantReply {
+			continue
+		}
+		ok := s.unlock != nil && req.Type == "windows-unlock-owner@jumpvnc" && s.unlock.acceptOwner(req.Payload)
+		if req.Reply(ok, nil) != nil {
+			return
+		}
+	}
+}
+
+func (u *desktopUnlock) acceptOwner(data []byte) bool {
+	u.probeMu.Lock()
+	defer u.probeMu.Unlock()
+	if u.probe == nil || u.probe.Account != "" || len(data) > 1028 {
+		return false
+	}
+	var owner consoleAccount
+	if ssh.Unmarshal(data, &owner) != nil || !validConsoleAccount(owner.Account) {
+		return false
+	}
+	*u.probe = owner
+	return true
+}
+
+func (s *session) consoleOwner() string {
+	u := s.unlock
+	u.probeMu.Lock()
+	u.probe = &consoleAccount{}
+	u.probeMu.Unlock()
+	ok := s.consoleRequest("windows-unlock-supported", nil)
+	u.probeMu.Lock()
+	account := u.probe.Account
+	u.probe = nil
+	u.probeMu.Unlock()
+	if !ok {
+		return ""
+	}
+	return account
 }
 
 func (v *Viewer) unlockSession(ctx context.Context, id string) (*viewerSession, *session) {
@@ -89,7 +138,7 @@ func (u *desktopUnlock) state(locked bool, problem string) UnlockState {
 	if u.disabled {
 		return UnlockState{}
 	}
-	return UnlockState{Supported: true, Locked: locked, Saved: u.settings.Account != "", Account: u.settings.Account,
+	return UnlockState{Supported: true, Locked: locked, Saved: u.settings.Revision != "", Account: u.settings.Account,
 		Auto: u.settings.Auto, Lock: u.settings.Lock, Problem: problem}
 }
 
@@ -101,16 +150,19 @@ func (v *Viewer) UnlockStatus(ctx context.Context, id string) UnlockState {
 	u := s.unlock
 	u.mu.Lock()
 	defer u.mu.Unlock()
-	if !u.initialized {
-		if !s.consoleRequest("windows-unlock-supported", nil) {
+	if u.settings.Account == "" {
+		account := s.consoleOwner()
+		if account == "" {
 			return UnlockState{}
 		}
 		settings, err := page.store.unlockSettings(page.server.ID, u.target, u.fingerprint)
 		if err != nil {
 			return UnlockState{}
 		}
+		if settings.Account != account {
+			settings = unlockSettings{Account: account}
+		}
 		u.settings = settings
-		u.initialized = true
 	}
 	locked := s.consoleRequest("windows-locked", nil)
 	if !locked || !u.settings.Auto {
@@ -124,14 +176,13 @@ func (v *Viewer) UnlockStatus(ctx context.Context, id string) UnlockState {
 	return u.state(locked, "")
 }
 
-func validUnlockInput(account, password string) bool {
-	user := strings.TrimPrefix(account, `.\`)
-	return (account == "" && password == "" || user != "" && strings.TrimSpace(user) == user &&
-		len(account) <= 1024 && !strings.ContainsAny(user, `\/@`) && strings.IndexFunc(user, unicode.IsControl) < 0) &&
-		len(password) <= 1024 && !strings.ContainsRune(password, 0) && utf8.ValidString(account) && utf8.ValidString(password)
+func validConsoleAccount(account string) bool {
+	return account != "" && len(account) <= 1024 && utf8.ValidString(account) &&
+		strings.TrimSpace(account) == account && !strings.ContainsAny(account, `\/@`) &&
+		strings.IndexFunc(account, unicode.IsControl) < 0
 }
 
-func (v *Viewer) SaveUnlock(ctx context.Context, id, account, password string, auto, lock bool) UnlockState {
+func (v *Viewer) SaveUnlock(ctx context.Context, id, password string, auto, lock, forget bool) UnlockState {
 	page, s := v.unlockSession(ctx, id)
 	if s == nil {
 		return UnlockState{}
@@ -139,20 +190,29 @@ func (v *Viewer) SaveUnlock(ctx context.Context, id, account, password string, a
 	u := s.unlock
 	u.mu.Lock()
 	defer u.mu.Unlock()
-	if !u.initialized {
+	account := u.settings.Account
+	if account == "" || u.closing.Load() {
 		return UnlockState{}
 	}
 	locked := s.consoleRequest("windows-locked", nil)
-	account = strings.TrimSpace(account)
-	if !validUnlockInput(account, password) || (account != "" && account != u.settings.Account && password == "") {
+	if len(password) > 1024 || strings.ContainsRune(password, 0) || !utf8.ValidString(password) ||
+		(forget && password != "") || (!forget && auto && password == "" && u.settings.Revision == "") {
 		return u.state(locked, "invalid")
 	}
-	if password != "" && !s.consoleRequest("windows-unlock-account", ssh.Marshal(struct{ Account string }{account})) {
+	if forget && u.settings.Revision == "" {
+		return u.state(locked, "invalid")
+	}
+	if forget {
+		account, auto, lock = "", false, false
+	} else if password != "" && !s.consoleRequest("windows-unlock-account", ssh.Marshal(consoleAccount{account})) {
 		return u.state(locked, "account")
 	}
 	settings, err := page.store.saveUnlock(page.server.ID, u.target, u.fingerprint, account, password, auto, lock)
 	if err != nil {
 		return u.state(locked, "storage")
+	}
+	if forget {
+		settings.Account = u.settings.Account
 	}
 	u.settings = settings
 	u.autoConsumed.Store(true)
@@ -174,7 +234,7 @@ func (v *Viewer) UnlockWindows(ctx context.Context, id string, automatic bool) U
 	u := s.unlock
 	u.mu.Lock()
 	defer u.mu.Unlock()
-	if !u.initialized {
+	if u.settings.Account == "" || u.settings.Revision == "" {
 		return UnlockState{}
 	}
 	consumed := u.autoConsumed.Swap(true)
@@ -186,7 +246,7 @@ func (v *Viewer) UnlockWindows(ctx context.Context, id string, automatic bool) U
 		return u.state(true, "manual")
 	}
 	account := u.settings.Account
-	if account == "" || !s.consoleRequest("windows-unlock-account", ssh.Marshal(struct{ Account string }{account})) {
+	if !s.consoleRequest("windows-unlock-account", ssh.Marshal(consoleAccount{account})) {
 		return u.state(true, "account")
 	}
 	password, err := page.store.unlockPassword(page.server.ID, u.target, u.fingerprint, u.settings)

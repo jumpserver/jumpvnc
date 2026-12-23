@@ -28,9 +28,10 @@ type Backend struct {
 // A connection and its login provider must belong to the same desktop process.
 type Desktop struct {
 	*net.TCPConn
-	Login    ConsoleLogin
-	Control  ConsoleControl
-	lifetime context.Context
+	Login          ConsoleLogin
+	Control        ConsoleControl
+	ConsoleAccount func() string
+	lifetime       context.Context
 }
 
 // ConsoleControl is scoped to one RFB connection on a Windows service worker.

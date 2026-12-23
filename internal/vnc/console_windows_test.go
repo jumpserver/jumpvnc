@@ -12,6 +12,14 @@ import (
 	"golang.org/x/sys/windows"
 )
 
+func TestConsoleAccountRejectsInactiveSession(t *testing.T) {
+	for _, session := range []uint32{0, ^uint32(0), windows.WTSGetActiveConsoleSessionId() + 1} {
+		if consoleAccount(session) != "" {
+			t.Fatal("resolved an account outside the active console session")
+		}
+	}
+}
+
 func TestConsoleDialerChecksPeerProcess(t *testing.T) {
 	listener, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
 	if err != nil {

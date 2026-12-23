@@ -12,6 +12,27 @@ import (
 	"golang.org/x/sys/windows"
 )
 
+// Resolve the interactive token, never the service account. Looking up the
+// name again on this machine excludes domain users with the same short name.
+func consoleAccount(session uint32) string {
+	if session == 0 || session == ^uint32(0) || windows.WTSGetActiveConsoleSessionId() != session {
+		return ""
+	}
+	owner, err := consoleUser(session)
+	if err != nil || owner == nil {
+		return ""
+	}
+	name, _, kind, err := owner.LookupAccount("")
+	if err != nil || kind != windows.SidTypeUser {
+		return ""
+	}
+	local := localLoginSID(name)
+	if local == nil || !owner.Equals(local) || windows.WTSGetActiveConsoleSessionId() != session {
+		return ""
+	}
+	return name
+}
+
 func newConsoleControl(session, pid uint32, eventName string) ConsoleControl {
 	path := "\\\\.\\pipe\\" + strings.TrimPrefix(eventName, "Global\\") + "-unlock"
 	var token [16]byte

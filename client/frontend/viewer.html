@@ -56,30 +56,26 @@
       <h2 id="unlock-title" data-i18n="viewer.unlock.title">Windows 解锁</h2>
       <button type="button" id="unlock-close" class="icon-button" aria-label="关闭" data-i18n-aria-label="common.close">×</button>
     </div>
-    <form id="unlock-form" autocomplete="off">
-      <fieldset id="unlock-fields">
-        <div id="unlock-saved" hidden>
-          <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="9" r="3.3"/><path d="M5 19c1-6 13-6 14 0"/></svg>
-          <div><strong id="unlock-name"></strong><p class="setting-note" data-i18n="viewer.unlock.saved">已保存 Windows 密码</p></div>
-          <button type="button" id="unlock-edit" class="subtle" data-i18n="viewer.unlock.edit">修改</button>
-        </div>
-        <div id="unlock-edit-fields">
-          <label><span data-i18n="viewer.connection.windowsAccount">Windows 账号</span><input id="unlock-account" required maxlength="256" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="本地账号，例如 Administrator" data-i18n-placeholder="viewer.unlock.accountHint"></label>
-          <label><span data-i18n="viewer.connection.windowsPassword">Windows 密码</span><input id="unlock-password" type="password" required maxlength="1024" autocomplete="new-password"></label>
-        </div>
-        <div class="unlock-options">
-          <label class="setting-row"><span data-i18n="viewer.unlock.auto">连接时自动解锁</span><input id="unlock-auto" type="checkbox" role="switch"></label>
-          <label class="setting-row"><span data-i18n="viewer.unlock.lock">主动断开时锁屏</span><input id="unlock-lock" type="checkbox" role="switch" aria-describedby="unlock-lock-note"></label>
-          <p id="unlock-lock-note" class="setting-note" data-i18n="viewer.unlock.lockNote">仅锁定本次由 JumpVNC 解锁的桌面</p>
-        </div>
-        <div id="unlock-actions" class="dialog-buttons">
-          <button type="button" id="unlock-forget" class="subtle" data-i18n="viewer.unlock.forget" hidden>忘记密码</button>
-          <button type="button" id="unlock-cancel" data-i18n="common.cancel">取消</button>
-          <button type="submit" id="unlock-save" class="primary" data-i18n="common.save">保存</button>
-        </div>
-      </fieldset>
-    </form>
+    <fieldset id="unlock-fields">
+      <label class="setting-row"><span data-i18n="viewer.unlock.auto">连接时自动解锁</span><input id="unlock-auto" type="checkbox" role="switch"></label>
+      <label class="setting-row"><span data-i18n="viewer.unlock.lock">主动断开时锁屏</span><input id="unlock-lock" type="checkbox" role="switch"></label>
+      <button type="button" id="unlock-forget" class="subtle" data-i18n="viewer.unlock.forget" hidden>忘记密码</button>
+    </fieldset>
     <p id="unlock-error" role="alert" hidden></p>
+  </dialog>
+  <dialog id="unlock-prompt" aria-labelledby="unlock-prompt-title">
+    <h2 id="unlock-prompt-title" data-i18n="viewer.connection.windowsPassword">Windows 密码</h2>
+    <form id="unlock-form" autocomplete="off">
+      <label>
+        <span id="unlock-name" dir="auto"></span>
+        <input id="unlock-password" type="password" aria-labelledby="unlock-prompt-title unlock-name" required maxlength="1024" autocomplete="new-password" autofocus>
+      </label>
+      <p id="unlock-prompt-error" role="alert" hidden></p>
+      <div class="dialog-buttons">
+        <button type="button" id="unlock-cancel" data-i18n="common.cancel">取消</button>
+        <button type="submit" id="unlock-save" class="primary" data-i18n="common.save">保存</button>
+      </div>
+    </form>
   </dialog>
   <main class="workspace">
     <section class="desktop" aria-label="远程桌面" data-i18n-aria-label="viewer.desktop.label">
@@ -87,7 +83,7 @@
       <button id="end-pan" type="button" hidden><span data-i18n="viewer.display.done">结束平移</span><kbd>Esc</kbd></button>
       <div id="unlock-shortcut" hidden>
         <div>
-          <button type="button" id="unlock-quick"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M7 10V7a5 5 0 0 1 10 0m-5 8v2"/></svg><span id="unlock-label" data-i18n="viewer.unlock.setup">设置一键解锁</span></button>
+          <button type="button" id="unlock-quick"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M7 10V7a5 5 0 0 1 10 0m-5 8v2"/></svg><span id="unlock-label" data-i18n="viewer.unlock.quick">一键解锁</span></button>
           <button type="button" id="unlock-gear" aria-haspopup="dialog" aria-controls="unlock-dialog" aria-label="Windows 解锁" data-i18n-aria-label="viewer.unlock.title">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m10 3-.6 2.3-2 .9L5.2 5.5 3 9.3l1.7 1.6v2.2L3 14.7l2.2 3.8 2.2-.7 2 .9L10 21h4l.6-2.3 2-.9 2.2.7 2.2-3.8-1.7-1.6v-2.2L21 9.3l-2.2-3.8-2.2.7-2-.9L14 3Z"/><circle cx="12" cy="12" r="3"/></svg>
           </button>
