@@ -172,6 +172,7 @@ type transferBatch struct {
 type activeTransfer struct {
 	id     string
 	cancel context.CancelFunc
+	transferPacer
 }
 
 func (s *session) cancelTransfer(id string) {
@@ -446,7 +447,7 @@ func (s *session) uploadFrom(ctx context.Context, root *os.Root, local, director
 			err = fmt.Errorf("清理未完成的上传文件失败: %w", cleanupErr)
 		}
 	}()
-	err = copyFile(ctx, output, input, Progress{Name: name, Total: info.Size()}, report)
+	err = s.copyFile(ctx, output, input, true, Progress{Name: name, Total: info.Size()}, report)
 	if closeErr := output.Close(); closeErr != nil {
 		return errors.Join(err, closeErr)
 	}
@@ -550,7 +551,7 @@ func (s *session) downloadTo(ctx context.Context, remote string, root *os.Root, 
 	if err != nil {
 		return err
 	}
-	err = copyFile(ctx, output, input, Progress{Name: path.Base(remote), Total: info.Size()}, report)
+	err = s.copyFile(ctx, output, input, false, Progress{Name: path.Base(remote), Total: info.Size()}, report)
 	if err := errors.Join(err, output.Close(), ctx.Err()); err != nil {
 		target := output.Name()
 		if root != nil {
@@ -599,13 +600,17 @@ func (w *progressWriter) Write(p []byte) (int, error) {
 	return n, err
 }
 
-func copyFile(ctx context.Context, dst io.Writer, src io.Reader, progress Progress, report func(Progress)) error {
+func (s *session) copyFile(ctx context.Context, dst io.Writer, src io.ReaderAt, upload bool, progress Progress, report func(Progress)) error {
 	report(progress)
 	if err := ctx.Err(); err != nil {
 		return err
 	}
 	w := &progressWriter{ctx: ctx, Writer: dst, Progress: progress, report: report, last: time.Now()}
-	_, err := io.Copy(w, src)
+	pacer := &transferPacer{}
+	if active := s.transfer.Load(); active != nil {
+		pacer = &active.transferPacer
+	}
+	err := pacer.copy(ctx, s, w, src, upload, progress.Total)
 	if err == nil && w.Done != progress.Total {
 		err = fmt.Errorf("传输期间文件大小改变了（已传输 %d / %d 字节）", w.Done, progress.Total)
 	}
