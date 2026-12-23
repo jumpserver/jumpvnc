@@ -69,5 +69,22 @@ int main() {
     cycles.record(desktop);
     if (cycles.completed != 3 || cycles.withPassword != 2 || cycles.withPin != 1)
         return 5;
+    // The desktop can unlock while UI Automation is checking the previous
+    // focus. Keep only labels from the earlier, stable observations.
+    for (Label after : {"unlocked", "no-user", "unknown"}) {
+        LockCycles transition;
+        transition.record(desktop);
+        transition.record({"locked", "no-focused-protected-edit"});
+        transition.record(password);
+        int reads = 0;
+        const auto changed = observe([&]() -> Label { return ++reads == 1 ? "locked" : after; },
+                                     [] { return "pin-label"; });
+        transition.record(changed);
+        transition.record(desktop);
+        const unsigned expected = after == "unlocked" ? 1 : 0;
+        if (transition.completed != expected || transition.withPassword != expected || transition.withPin ||
+            changed.state != after || changed.field != "changed")
+            return 6;
+    }
     std::puts("PASS: session state, protected controls, focus checks and completed lock cycles");
 }

@@ -67,8 +67,9 @@ Observation observe(ReadSession readSession, ReadFocus readFocus) {
     if (state != "locked")
         return {state, "not-checked"};
     const Label field = readFocus();
-    if (readSession() != state)
-        return {"changed", "changed"};
-    return {state, field};
+    // An unlock during the focus query invalidates the field, not the
+    // current WTS state. Unknown and logged-out states still break the cycle.
+    const Label after = readSession();
+    return {after, after == state ? field : "changed"};
 }
 } // namespace lock_probe

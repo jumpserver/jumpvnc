@@ -122,11 +122,14 @@ int observeLockScreen(const std::atomic<bool>& running) {
 
     Label lastState, lastField;
     LockCycles cycles;
+    bool sawPassword = false, sawPin = false;
     const auto start = GetTickCount64();
     while (running && GetTickCount64() - start < 90000 && WTSGetActiveConsoleSessionId() == session) {
         const auto [state, field] = observe([&] { return readSession(session); },
                                             [&] { return readFocus(session, ui.Get()); });
         cycles.record({state, field});
+        sawPassword |= field == "password-label";
+        sawPin |= field == "pin-label";
         if (state != lastState || field != lastField) {
             std::fprintf(stderr, "lock.probe elapsed_ms=%llu session=%s field=%s\n",
                          GetTickCount64() - start, state.data(), field.data());
@@ -138,6 +141,7 @@ int observeLockScreen(const std::atomic<bool>& running) {
     ui.Reset();
     if (SUCCEEDED(init))
         CoUninitialize();
+    std::fprintf(stderr, "lock.probe password_seen=%d pin_seen=%d\n", sawPassword, sawPin);
     std::fprintf(stderr, "lock.probe cycles=%u with_password_label=%u with_pin_label=%u\n",
                  cycles.completed, cycles.withPassword, cycles.withPin);
     if (WTSGetActiveConsoleSessionId() != session || !cycles.withPassword || !cycles.withPin) {
