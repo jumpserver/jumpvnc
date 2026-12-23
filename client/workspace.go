@@ -16,6 +16,7 @@ const (
 )
 
 var networkStatus = mygo.NewEvent[float32]("tab-network-status")
+var desktopForeground = mygo.NewEvent[bool]("desktop-foreground")
 var toggleControls = mygo.NewEvent[bool]("toggle-desktop-controls")
 var toggleFiles = mygo.NewEvent[bool]("toggle-file-transfer")
 var viewerFileDrop = mygo.NewEvent[mygo.FileDropEvent]("viewer-file-drop")
@@ -249,6 +250,8 @@ func (m *Manager) openViewerTab(server Server, launch *jumpServerLaunch) error {
 	}
 	page := view.Page()
 	page.OnContextMenu(filterViewerContextMenu)
+	// A tab can finish loading after another desktop has already been selected.
+	page.OnDOMReady(func() { desktopForeground.EmitPage(page, m.viewer.front == page) })
 	m.viewer.mu.Lock()
 	m.viewer.sessions[page] = &viewerSession{launch: launch, desktop: &Desktop{}, server: server, store: m.store}
 	m.viewer.mu.Unlock()
@@ -434,6 +437,26 @@ func (m *Manager) tabBarVisible(fullScreen bool) bool {
 	return len(m.tabs) > 1 || fullScreen
 }
 
+func (m *Manager) setFront(page *mygo.Page) {
+	previous := m.viewer.front
+	if previous == page {
+		return
+	}
+	m.viewer.front = page
+	if previous != nil {
+		networkStatus.EmitPage(previous, -1)
+		desktopForeground.EmitPage(previous, false)
+	}
+	if page == nil {
+		return
+	}
+	if m.selected == 0 {
+		libraryShown.EmitPage(page, true)
+	} else {
+		desktopForeground.EmitPage(page, true)
+	}
+}
+
 func (m *Manager) drawWorkspace(c *ui.Context) {
 	if len(m.tabs) == 0 {
 		return
@@ -450,15 +473,7 @@ func (m *Manager) drawWorkspace(c *ui.Context) {
 			libraryTitleBar.EmitPage(m.tabs[0].view.Page(), bar)
 		}
 		current := m.tabs[m.selected].view
-		if m.viewer.front != current.Page() {
-			if m.viewer.front != nil {
-				networkStatus.EmitPage(m.viewer.front, -1)
-			}
-			if m.selected == 0 {
-				libraryShown.EmitPage(current.Page(), true)
-			}
-		}
-		m.viewer.front = current.Page()
+		m.setFront(current.Page())
 		ui.WebView(c, current).Grow(1)
 	})
 }

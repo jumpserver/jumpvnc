@@ -41,6 +41,15 @@ const soundDialog = $('sound-dialog');
 const setSoundDesktop = soundControls($('sound-toggle'), soundDialog);
 
 let client;
+let foreground = false;
+let foregroundRevision = 0;
+window.mygo.on('desktop-foreground', active => {
+  if (foreground === active) return;
+  foreground = active;
+  foregroundRevision++;
+  client?.setForeground(active);
+});
+
 let connected = false;
 const fileService = backgroundFiles(id => call('OpenFiles', id), showFileService);
 let connecting = false;
@@ -211,9 +220,13 @@ function startPerformance(rfb, id, transport) {
   let timer;
   stopPerformance = () => { stopped = true; clearTimeout(timer); };
   const active = () => !stopped && client === rfb && connected;
+  let lastRevision = foregroundRevision;
   const millis = (value) => value === null ? '—' : value.toFixed(2) + ' ms';
   async function tick() {
     if (!active()) return;
+    // Only feed complete foreground sampling windows into adaptive quality.
+    const canAdapt = foreground && lastRevision === foregroundRevision;
+    lastRevision = foregroundRevision;
     const sample = rfb.performanceSnapshot();
     if (sample) {
       $('diag-encoding').textContent = sample.encodings.length
@@ -255,7 +268,7 @@ function startPerformance(rfb, id, transport) {
     } finally {
       if (active()) {
         const name = $('quality-profile').value, fps = Number($('frame-rate').value);
-        if (sample && name !== 'sharp' && (name === 'auto' || !fps) &&
+        if (canAdapt && lastRevision === foregroundRevision && sample && name !== 'sharp' && (name === 'auto' || !fps) &&
             adaptiveQuality.update(sample, rttMillis, receiveMbps, rfb.videoMbps, rfb.videoFps)) {
           applyQuality(rfb, name, fps, adaptiveQuality.tier);
         }
@@ -501,6 +514,7 @@ function attachDesktop(profile, connection) {
     credentials: connection.password ? { username: profile.vncUsername, password: connection.password } : {},
   });
   client = rfb;
+  rfb.setForeground(foreground);
   const current = () => client === rfb;
   let desktopName = '';
   const updateEndpoint = () => {
