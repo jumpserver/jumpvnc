@@ -1,0 +1,47 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Portable regression checks. Synthetic observations only; no OS login attempts.
+#include "lock_screen_probe.h"
+#include <cstdio>
+
+using namespace lock_probe;
+
+static_assert(sessionState(true, true, 0) == "locked");
+static_assert(sessionState(true, true, 1) == "unlocked");
+static_assert(sessionState(true, false, 0) == "no-user");
+static_assert(sessionState(true, false, 1) == "no-user");
+static_assert(sessionState(false, true, 0) == "unknown");
+static_assert(sessionState(true, true, 0xffffffff) == "unknown");
+
+static_assert(Focus{true, true, true, true, true}.protectedEdit());
+static_assert(!Focus{false, true, true, true, true}.protectedEdit());
+static_assert(!Focus{true, false, true, true, true}.protectedEdit());
+static_assert(!Focus{true, true, false, true, true}.protectedEdit());
+static_assert(!Focus{true, true, true, false, true}.protectedEdit());
+static_assert(!Focus{true, true, true, true, false}.protectedEdit());
+
+// Two different sign-in methods can both be masked edit controls.
+static_assert(protectedFieldLabel(L"PIN") == "pin-label");
+static_assert(protectedFieldLabel(L"PIN \u7801") == "pin-label");
+static_assert(protectedFieldLabel(L"Password") == "password-label");
+static_assert(protectedFieldLabel(L"\u5bc6\u7801") == "password-label");
+static_assert(protectedFieldLabel(L"\u5bc6\u78bc") == "password-label");
+static_assert(protectedFieldLabel(L"") == "protected-unknown");
+static_assert(protectedFieldLabel(L"Password or PIN") == "protected-unknown");
+static_assert(protectedFieldLabel(L"New Password") == "protected-unknown");
+
+int main() {
+    for (Label initial : {"unknown", "no-user", "unlocked"}) {
+        int calls = 0;
+        const auto result = observe([&] { return initial; }, [&] { ++calls; return "password-label"; });
+        if (calls || result.state != initial || result.field != "not-checked")
+            return 1;
+    }
+    for (Label after : {"unknown", "no-user", "unlocked", "locked"}) {
+        int reads = 0;
+        const auto result = observe([&]() -> Label { return ++reads == 1 ? "locked" : after; },
+                                    [] { return "password-label"; });
+        if (reads != 2 || result.field != (after == "locked" ? "password-label" : "changed"))
+            return 2;
+    }
+    std::puts("PASS: session state, protected controls, labels, and session changes during focus checks");
+}

@@ -42,6 +42,22 @@ cmake --build build --config Release --target input-smoke cursor-smoke
 
 通过回环 SSH 隧道验证实际 Alpha 协商和回退：设置 `SVNC_RFB_ALPHA_ADDRESS`、`SVNC_RFB_PASSWORD_FILE`，运行 `go test ./tests/integration -run TestLibVNCAlphaCursor -v -count=1`。该检查只读，不移动鼠标、不注入按键、不改写剪贴板。
 
+### 锁屏识别验证（Windows 10 / 11）
+
+```powershell
+cmake --build build --config Release --target lock-screen-smoke lock-screen-probe svnc-desktop-probe
+.\build\Release\lock-screen-smoke.exe
+.\build\Release\lock-screen-probe.exe
+```
+
+`lock-screen-smoke` 使用合成的会话和焦点状态。`lock-screen-probe` 在当前物理控制台观察 90 秒，只输出状态变化。从其他会话（例如 SSH 或 RDP）运行时，只查询物理控制台状态，跳过焦点检查并以退出码 2 结束。探针不请求提权、不读取输入值、不发送按键。测试目标不随服务安装。
+
+要验证服务模式，在隔离的测试部署中将后端配置指向 `svnc-desktop-probe.exe`。保留现有服务启动方式，测试后端会在启动后 90 秒内通过独立线程观测，在桌面日志中记录 `lock.probe`。它仍提供原有的远程桌面功能。正式 `svnc-desktop.exe` 不包含探针。
+
+以上命令使用 Visual Studio 的 Release 输出目录。在已获授权的测试控制台中依次核对已解锁、锁屏壁纸、PIN 输入、密码输入、切换用户和手动解锁。普通桌面启动的进程只适合测会话状态和访问限制。`input-desktop-unavailable` 表示无法访问输入桌面，`thread-not-winlogon` 表示检测线程不在登录桌面。只有与服务桌面后端处于相同的会话和安全桌面时，才有条件验证登录控件。
+
+`pin-label` 和 `password-label` 仅表示受保护输入框的辅助功能标签匹配，不能确认选中的账户。未知标签记为 `protected-unknown`，两次采样的锁定状态或焦点不一致记为 `changed`。缺少已解锁或任一标签的样本会输出 `INCONCLUSIVE`（退出码 3）。`OBSERVED` 也需对照实际操作逐项确认，任何结果都不会触发自动输入。
+
 ## 配置与部署
 
 Windows 安装程序默认创建使用单密码的系统服务。首次连接见[快速开始](../../readmes/README.zh-hans.md#快速开始)。手动部署使用的示例配置默认关闭 SFTP，启用时必须指定独立于服务账户 HOME 的文件目录，例如 `root: 'C:\Users\alice'`，并显式设置 `sftp.mode`。文件操作使用 Agent 的服务账户权限，由 `os.Root` 限定在配置的目录内；系统服务不自动跟随当前登录用户切换文件根目录。Agent 配置、主机私钥、凭据和桌面后端需放在 SFTP 根目录之外，例如 `C:\ProgramData\SVNC`。右侧文件栏显示实际上传位置，进入子目录后上传到当前目录。
