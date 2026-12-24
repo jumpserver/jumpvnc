@@ -131,10 +131,21 @@ export function nativeRFB(BaseRFB) {
         else this._nativeControls.delete(code);
       }
       const paste = down && code === 'KeyV' && this._nativeControls.size && this.beforePaste;
+      // Ctrl+Shift+V is a terminal shortcut. Preserve its text-only behavior.
+      const plain = paste && !Object.keys(this._keyboard?._keyDownList || {}).some(key => /^(Shift|Alt)/.test(key));
       const forward = () => super._handleKeyEvent(keysym, code, down, ...locks);
-      if (paste || this._nativeKeyQueue) {
+      if (paste || this._nativeKeyQueue || (code === 'KeyV' && this._consumedV)) {
         const next = (this._nativeKeyQueue || Promise.resolve()).then(async () => {
-          if (paste) await this.beforePaste();
+          if (code === 'KeyV' && this._consumedV) {
+            if (!down) this._consumedV = false;
+            return;
+          }
+          if (paste && await this.beforePaste(plain)) {
+            this._consumedV = true;
+            // The confirmation moves focus off the canvas before keyup.
+            this._keyboard?._allKeysUp();
+            return;
+          }
           forward();
         }).catch(error => this.onClipboardError?.(error));
         this._nativeKeyQueue = next;

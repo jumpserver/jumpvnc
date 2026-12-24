@@ -24,12 +24,21 @@ type FileLocation struct {
 	Home           bool             `json:"home"`
 	Permissions    *FilePermissions `json:"permissions,omitempty"`
 	MaxUploadBytes int64            `json:"maxUploadBytes,omitempty"`
+	MaxPasteBytes  int64            `json:"maxPasteBytes,omitempty"`
+}
+
+func (l FileLocation) uploadLimit(paste bool) int64 {
+	if paste && l.MaxPasteBytes > 0 && (l.MaxUploadBytes == 0 || l.MaxPasteBytes < l.MaxUploadBytes) {
+		return l.MaxPasteBytes
+	}
+	return l.MaxUploadBytes
 }
 
 type FilePermissions struct {
 	Upload   bool  `json:"upload"`
 	Download bool  `json:"download"`
 	List     *bool `json:"list,omitempty"` // Older proxies only advertise upload and download.
+	Paste    *bool `json:"paste,omitempty"`
 }
 
 func readFileLocation(client *ssh.Client) *FileLocation {
@@ -51,9 +60,10 @@ func parseFileLocation(data []byte) *FileLocation {
 		Home        bool
 		Permissions *struct {
 			Upload, Download bool
-			List             any
+			List, Paste      any
 		}
 		MaxUploadBytes json.RawMessage
+		MaxPasteBytes  json.RawMessage
 	}
 	if json.Unmarshal(data, &payload) != nil {
 		return nil
@@ -64,9 +74,18 @@ func parseFileLocation(data []byte) *FileLocation {
 		if list, ok := p.List.(bool); ok {
 			location.Permissions.List = &list
 		}
+		if paste, ok := p.Paste.(bool); ok {
+			location.Permissions.Paste = &paste
+		}
 	}
 	if len(payload.MaxUploadBytes) > 0 && (json.Unmarshal(payload.MaxUploadBytes, &location.MaxUploadBytes) != nil || location.MaxUploadBytes < 0) {
 		location.MaxUploadBytes = 0
+	}
+	if len(payload.MaxPasteBytes) > 0 && (json.Unmarshal(payload.MaxPasteBytes, &location.MaxPasteBytes) != nil || location.MaxPasteBytes < 0) {
+		location.MaxPasteBytes = 0
+		if p := location.Permissions; p != nil {
+			p.Paste = new(bool)
+		}
 	}
 	// A proxy can publish permissions and limits without exposing the asset path.
 	if location.Root == "" || len(location.Root) > 4096 || strings.ContainsAny(location.Root, "\x00\r\n") {
@@ -164,6 +183,7 @@ type transferBatch struct {
 	paths       []string
 	destination string
 	upload      bool
+	paste       *clipboardSelection
 	count       int
 	skipped     int
 	retryID     string
@@ -281,8 +301,8 @@ func (s *session) runTransfer(ctx context.Context, batch *transferBatch, retryID
 	lastFile := -1
 	// Check the entire pending batch before the first remote write. Other
 	// local errors still go through upload so normal retries remain available.
+	limit := s.fileLocation().uploadLimit(batch.paste != nil)
 	if batch.upload {
-		limit := s.fileLocation().MaxUploadBytes
 		for i, item := range pending {
 			result.Name = item.name()
 			if err := ctx.Err(); err != nil {
@@ -342,7 +362,7 @@ func (s *session) runTransfer(ctx context.Context, batch *transferBatch, retryID
 		case batch.upload && item.rel != "":
 			err = batch.uploadItem(ctx, s, item, &local, created, resolve, emit)
 		case batch.upload:
-			err = s.upload(ctx, item.source, batch.destination, resolve, emit)
+			err = s.upload(ctx, item.source, batch.destination, batch.paste, resolve, emit)
 		case local.root != nil:
 			err = batch.downloadItem(ctx, s, item, local.root, emit)
 		default:
@@ -365,7 +385,7 @@ func (s *session) runTransfer(ctx context.Context, batch *transferBatch, retryID
 	return result, nil
 }
 
-func (s *session) upload(ctx context.Context, local, directory string, resolve func(string) (uploadChoice, error), report func(Progress)) (err error) {
+func (s *session) upload(ctx context.Context, local, directory string, paste *clipboardSelection, resolve func(string) (uploadChoice, error), report func(Progress)) (err error) {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -376,10 +396,10 @@ func (s *session) upload(ctx context.Context, local, directory string, resolve f
 	if !filepath.IsAbs(local) {
 		return errors.New("本地文件路径无效")
 	}
-	return s.uploadFrom(ctx, nil, local, directory, resolve, report)
+	return s.uploadFrom(ctx, nil, local, directory, paste, resolve, report)
 }
 
-func (s *session) uploadFrom(ctx context.Context, root *os.Root, local, directory string, resolve func(string) (uploadChoice, error), report func(Progress)) (err error) {
+func (s *session) uploadFrom(ctx context.Context, root *os.Root, local, directory string, paste *clipboardSelection, resolve func(string) (uploadChoice, error), report func(Progress)) (err error) {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -407,8 +427,11 @@ func (s *session) uploadFrom(ctx context.Context, root *os.Root, local, director
 	if !info.Mode().IsRegular() || !os.SameFile(candidate, info) {
 		return errUnsupportedEntry
 	}
+	if paste != nil && !os.SameFile(paste.original[local], info) {
+		return errSelectionChanged
+	}
 	// The file may have changed since the batch was checked.
-	if limit := s.fileLocation().MaxUploadBytes; limit > 0 && info.Size() > limit {
+	if limit := s.fileLocation().uploadLimit(paste != nil); limit > 0 && info.Size() > limit {
 		return uploadLimitError(limit)
 	}
 	target := path.Join(directory, name)

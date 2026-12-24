@@ -55,7 +55,10 @@ let foregroundRevision = 0;
 window.mygo.on('desktop-foreground', active => {
   if (foreground === active) return;
   foreground = active;
-  if (!active) toolbar.close();
+  if (!active) {
+    toolbar.close();
+    cancelPaste();
+  }
   foregroundRevision++;
   client?.setForeground(active);
   unlock.setForeground(active);
@@ -79,6 +82,7 @@ let fileLocation;
 let listRequest = 0;
 let connectionRevision = 0;
 let pendingDrop;
+let pendingPaste;
 let stopPerformance;
 let activePanel = null;
 let serverName = '';
@@ -123,7 +127,29 @@ function startClipboard(rfb, id) {
     report: clipboardStatus,
   });
   rfb.commandAsControl = /Mac|iPhone|iPad/.test(navigator.platform);
-  rfb.beforePaste = () => sync.sync(true);
+  rfb.beforePaste = async plain => {
+    const revision = foregroundRevision;
+    const current = () => clipboard === sync && foreground && foregroundRevision === revision &&
+      connected && !rfb.viewOnly && !document.querySelector('dialog[open]');
+    if (!current()) return true;
+    if (!plain && !canSyncClipboard()) return false;
+    const discard = token => call('CancelClipboardFiles', id, token).catch(() => {});
+    try {
+      return await sync.paste(includeText => call('PasteClipboard', id, includeText, plain), current, selection => {
+        if (transfers.busy || !fileService.ready) {
+          discard(selection.id);
+          throw new Error(t('viewer.files.pasteBusy'));
+        }
+        previewPaste(id, selection);
+      }, discard);
+    } catch (error) {
+      if (current()) {
+        if (fileService.available && !fileService.ready) showPanel('files');
+        else window.alert(errorMessage(error));
+      }
+      return true;
+    }
+  };
   rfb.onClipboardError = clipboardError;
   async function tick() {
     if (clipboard !== sync) return;
@@ -143,6 +169,7 @@ function syncClipboardMode() {
 }
 
 function showPanel(name) {
+  if (name !== 'files') cancelPaste();
   if (!name && filesPanel.contains(document.activeElement)) display.focus();
   activePanel = name;
   showUploadMenu(null);
@@ -349,13 +376,14 @@ function syncFileActions() {
   const count = files.selected.length;
   const ready = files.ready || fileLocation?.permissions?.list === false;
   const actions = fileActions(fileLocation, connected && fileService.ready && ready && !transfers.busy, count);
-  $('upload').disabled = !actions.upload;
-  uploadOptions.disabled = !actions.upload;
-  if (!actions.upload) showUploadMenu(null);
-  $('download').disabled = !actions.download;
+  $('paste-confirm').disabled = !pendingPaste || !actions.upload;
+  $('upload').disabled = !!pendingPaste || !actions.upload;
+  uploadOptions.disabled = $('upload').disabled;
+  if ($('upload').disabled) showUploadMenu(null);
+  $('download').disabled = !!pendingPaste || !actions.download;
   $('download-label').textContent = count ? t('viewer.files.downloadCount', { count }) : t('viewer.files.download');
   $('mkdir').disabled = !actions.upload;
-  $('drop-target').hidden = !actions.upload;
+  $('drop-target').hidden = !!pendingPaste || !actions.upload;
 }
 
 function showFileService(state, location) {
@@ -706,12 +734,14 @@ function updateFileLocation() {
   $('file-location').hidden = !fileService.ready;
   const noList = fileLocation?.permissions?.list === false;
   $('breadcrumbs').hidden = directory === '/' || noList;
-  const { access, label, note, limit } = fileLocationInfo(fileLocation);
+  const { access, label, note, limit } = fileLocationInfo(fileLocation, !!pendingPaste);
   $('file-location').dataset.access = access;
   $('file-access').hidden = !label;
   $('file-access-label').textContent = label;
   $('file-location').title = noList ? '' : note;
-  $('file-location-path').textContent = fileLocationPath(fileLocation, directory) || t('viewer.files.serverPath');
+  $('file-location-path').textContent = fileLocationPath(fileLocation, directory) ||
+    (pendingPaste ? directory : t('viewer.files.serverPath'));
+  $('paste-limit').textContent = limit ? t('viewer.files.uploadLimit') + ' ' + limit : '';
   $('file-upload-limit').hidden = !limit;
   $('file-upload-size').textContent = limit;
   $('file-location-note').hidden = !noList;
@@ -760,7 +790,7 @@ async function readDirectory(target) {
   syncFileActions();
   try {
     const entries = await call('List', target);
-    if (request === listRequest) files.show(entries, fileLocation?.permissions?.download !== false);
+    if (request === listRequest) files.show(entries, !pendingPaste && fileLocation?.permissions?.download !== false);
   } catch (err) {
     if (request === listRequest) files.reset(errorMessage(err), false);
   } finally {
@@ -774,9 +804,64 @@ const transfers = fileTransfers($, call, formatSize, syncControls, target => {
 window.mygo.on('transfer-progress', transfers.progress);
 
 function download(names) {
-  if (!connected || !fileService.ready || !names.length || fileLocation?.permissions?.download === false) return;
+  if (pendingPaste || !connected || !fileService.ready || !names.length || fileLocation?.permissions?.download === false) return;
   transfers.start('Download', [names.map(name => join(directory, name))], directory);
 }
+
+function previewPaste(id, selection) {
+  pendingPaste = { id, token: selection.id };
+  $('paste-count').textContent = t('viewer.files.pasteCount', { count: selection.names.length });
+  const names = document.createDocumentFragment();
+  for (const name of selection.names) {
+    const item = document.createElement('li');
+    item.textContent = name;
+    names.append(item);
+  }
+  $('paste-files').replaceChildren(names);
+  $('paste-preview').hidden = false;
+  filesPanel.classList.add('pasting');
+  showPanel('files');
+  updateFileLocation();
+  syncFileActions();
+  $('paste-cancel').focus();
+}
+
+function closePaste() {
+  pendingPaste = undefined;
+  $('paste-preview').hidden = true;
+  $('paste-files').replaceChildren();
+  filesPanel.classList.remove('pasting');
+  files.allowDownload(fileLocation?.permissions?.download !== false);
+  updateFileLocation();
+  syncFileActions();
+}
+
+function cancelPaste() {
+  if (!pendingPaste) return;
+  call('CancelClipboardFiles', pendingPaste.id, pendingPaste.token).catch(() => {});
+  closePaste();
+}
+
+$('paste-cancel').addEventListener('click', () => {
+  cancelPaste();
+  display.focus();
+});
+$('paste-confirm').addEventListener('click', () => {
+  if (!pendingPaste || !foreground || $('paste-confirm').disabled) return;
+  const { id, token } = pendingPaste;
+  closePaste();
+  transfers.start('UploadClipboard', [id, token, directory], directory);
+  display.focus();
+});
+// On the desktop, noVNC owns key events. When browsing remote folders, a
+// local input (notably Search) must still handle its own text paste.
+filesPanel.addEventListener('keydown', event => {
+  if (event.isComposing || event.repeat || event.code !== 'KeyV' || event.altKey || event.shiftKey ||
+      !(event.ctrlKey || (client?.commandAsControl && event.metaKey)) ||
+      event.target.matches('input, textarea, [contenteditable]')) return;
+  event.preventDefault();
+  client?.beforePaste?.(true);
+});
 
 bindFileDrop(filesPanel, () => {
   if (!filesPanel.hidden && !$('upload').disabled && !$('drop-dialog').open) return directory;

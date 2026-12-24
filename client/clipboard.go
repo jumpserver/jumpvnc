@@ -2,8 +2,12 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"errors"
+	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -42,10 +46,20 @@ func (v *Viewer) ProtectUnlockClipboard(ctx context.Context, id string) {
 	}
 }
 
-type ClipboardText struct {
-	Focused bool   `json:"focused"`
-	HasText bool   `json:"hasText"`
-	Text    string `json:"text"`
+type ClipboardContent struct {
+	Focused bool                `json:"focused"`
+	HasText bool                `json:"hasText"`
+	Text    string              `json:"text"`
+	Files   *clipboardSelection `json:"files,omitempty"`
+}
+
+// Only the names and one-use ID cross the page bridge. Confirmation never
+// re-reads a clipboard that may now belong to a different application.
+type clipboardSelection struct {
+	ID       string   `json:"id"`
+	Names    []string `json:"names"`
+	paths    []string
+	original map[string]os.FileInfo
 }
 
 // Keep native clipboard access scoped to the current connection and foreground
@@ -78,8 +92,17 @@ func validClipboardText(text string) error {
 	return nil
 }
 
-func (v *Viewer) ReadClipboard(ctx context.Context, id string) (ClipboardText, error) {
-	var result ClipboardText
+func (v *Viewer) ReadClipboard(ctx context.Context, id string) (ClipboardContent, error) {
+	return v.readClipboard(ctx, id, false, true, false)
+}
+
+func (v *Viewer) PasteClipboard(ctx context.Context, id string, includeText, includeFiles bool) (ClipboardContent, error) {
+	return v.readClipboard(ctx, id, true, includeText, includeFiles)
+}
+
+func (v *Viewer) readClipboard(ctx context.Context, id string, paste, includeText, includeFiles bool) (ClipboardContent, error) {
+	var result ClipboardContent
+	var paths []string
 	var err error
 	mygo.RunOnMain(func() {
 		var win *mygo.Window
@@ -88,6 +111,25 @@ func (v *Viewer) ReadClipboard(ctx context.Context, id string) (ClipboardText, e
 			return
 		}
 		result.Focused = true
+		// File managers may also advertise the selection as text. Polling
+		// must neither fetch file URLs nor send their text aliases over RFB.
+		if slices.Contains(mygo.Clipboard.Formats(), transfer.FileList) {
+			if !paste {
+				return
+			}
+			var data transfer.Data
+			data, err = mygo.Clipboard.Read(transfer.FileList)
+			if err == nil {
+				paths, err = data.Files()
+			}
+			if err != nil || len(paths) != 0 {
+				return
+			}
+			// GTK also uses URI lists for ordinary web links.
+		}
+		if !includeText {
+			return
+		}
 		var data []byte
 		data, err = mygo.Clipboard.ReadFormat(transfer.Text)
 		if errors.Is(err, transfer.ErrFormat) {
@@ -100,7 +142,106 @@ func (v *Viewer) ReadClipboard(ctx context.Context, id string) (ClipboardText, e
 			result.HasText = err == nil
 		}
 	})
+	if err != nil || !includeFiles || len(paths) == 0 {
+		return result, err
+	}
+	s, err := v.pasteSession(ctx, id)
+	if err != nil {
+		return result, err
+	}
+	result.Files, err = s.previewPaste(ctx, paths)
 	return result, err
+}
+
+func (v *Viewer) pasteSession(ctx context.Context, id string) (*session, error) {
+	page, err := v.caller(ctx)
+	if err != nil {
+		return nil, err
+	}
+	s, err := page.desktop.sessionByID(id)
+	if err != nil {
+		return nil, err
+	}
+	// Opening SFTP holds filesMu. Never stall desktop input behind it.
+	if !s.filesMu.TryLock() {
+		return nil, errors.New("文件服务正在连接，请稍后再粘贴")
+	}
+	defer s.filesMu.Unlock()
+	if s.files == nil {
+		return nil, errors.New("文件传输不可用，桌面连接不受影响")
+	}
+	p := s.fileLocation().Permissions
+	if p != nil && !p.Upload {
+		return nil, errors.New("无权上传文件")
+	}
+	managed := page.launch != nil || page.server.FromJumpServer || page.server.FromJumpServerFile
+	if p != nil && p.Paste != nil {
+		if !*p.Paste {
+			return nil, errors.New("当前连接不允许粘贴文件")
+		}
+	} else if managed {
+		return nil, errors.New("未获得粘贴授权，请使用文件传输上传")
+	}
+	return s, nil
+}
+
+func (s *session) previewPaste(ctx context.Context, paths []string) (*clipboardSelection, error) {
+	selection := &clipboardSelection{ID: rand.Text(), paths: paths, original: make(map[string]os.FileInfo, len(paths))}
+	for _, path := range paths {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if !filepath.IsAbs(path) || filepath.Clean(path) != path || strings.HasPrefix(filepath.ToSlash(path), "//") {
+			return nil, errors.New("本地文件路径无效")
+		}
+		name := filepath.Base(path)
+		if err := validEntryName(name); err != nil {
+			return nil, err
+		}
+		info, err := os.Lstat(path)
+		if err != nil {
+			return nil, errors.New("无法读取本机文件，请重新复制")
+		}
+		if !info.Mode().IsRegular() {
+			return nil, errors.New("只能粘贴普通文件，文件夹请使用「上传文件夹」")
+		}
+		selection.Names = append(selection.Names, name)
+		selection.original[path] = info
+	}
+	s.paste.Store(selection)
+	return selection, nil
+}
+
+func (s *session) takePaste(token string) *clipboardSelection {
+	selection := s.paste.Load()
+	if selection == nil || selection.ID != token || !s.paste.CompareAndSwap(selection, nil) {
+		return nil
+	}
+	return selection
+}
+
+func (v *Viewer) CancelClipboardFiles(ctx context.Context, id, token string) {
+	if s, err := v.callerSession(ctx, id); err == nil {
+		s.takePaste(token)
+	}
+}
+
+func (v *Viewer) UploadClipboard(ctx context.Context, id, token, directory, locale string) (TransferResult, error) {
+	s, err := v.pasteSession(ctx, id)
+	if err != nil {
+		return TransferResult{}, err
+	}
+	var selection *clipboardSelection
+	mygo.RunOnMain(func() {
+		if win, err := v.clipboardCaller(ctx, id); err == nil && win != nil && win.IsFocused() {
+			selection = s.takePaste(token)
+		}
+	})
+	if selection == nil {
+		return TransferResult{}, errors.New("粘贴已失效，请重新复制文件")
+	}
+	batch := &transferBatch{paths: selection.paths, destination: directory, upload: true, paste: selection}
+	return transferFiles(ctx, s, batch, "", locale)
 }
 
 func (v *Viewer) WriteClipboard(ctx context.Context, id, text string) (bool, error) {

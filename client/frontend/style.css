@@ -385,6 +385,22 @@ label.file-row, .file-main input:enabled { cursor: pointer; }
 #file-list[hidden] + .drop-target #file-upload-limit { margin-left: 0; }
 #file-list[hidden] ~ #transfer-area { margin-top: auto; }
 #files-panel.dropping .drop-target { color: var(--accent); background: #f3faf7; }
+#files-panel.pasting :is(#upload-actions, #download, #upload-warning, #transfer-area) { display: none; }
+#files-panel.pasting .file-actions:has(#mkdir[hidden]) { display: none; }
+#paste-preview {
+  flex: none; margin-top: auto; padding: 12px 16px 16px; border-top: 1px solid #dce3e2;
+  color: #233132; font-size: 13px; line-height: 1.45;
+}
+#paste-preview .transfer-details { flex-wrap: wrap; gap: 4px 8px; }
+#paste-count { font-weight: 600; }
+#paste-limit { color: #59676a; font-size: 12px; }
+#paste-files { margin: 8px 0 0; padding: 0; list-style: none; max-height: 108px; overflow: auto; }
+#paste-files li { padding: 4px 0; overflow-wrap: anywhere; unicode-bidi: isolate; }
+#paste-preview .dialog-buttons { margin-top: 12px; flex-wrap: wrap; }
+#paste-preview button { min-height: 30px; padding: 4px 12px; font-weight: 500; border-color: #dce3e2; }
+#paste-preview button:focus-visible { outline-color: #117863; }
+#paste-preview .primary { background: #117863; border-color: transparent; }
+#paste-preview .primary:hover:enabled { background: #0c6754; }
 #transfer-area {
   flex: none; display: grid; gap: 8px; padding: 14px 18px; border-top: 1px solid var(--border);
   font-size: 12px; line-height: 1.5; font-variant-numeric: tabular-nums; overflow-wrap: anywhere;

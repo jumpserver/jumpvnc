@@ -2,6 +2,15 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { backgroundFiles, bindFileDrop, fileActions, fileLocationPath, fileLocationInfo, formatUploadLimit } from './file-location.js';
 
+test('paste displays the lower active limit without changing regular uploads', () => {
+  const location = { maxPasteBytes: 1024, maxUploadBytes: 4096 };
+  assert.equal(fileLocationInfo(location, true).limit, '1 KB');
+  assert.equal(fileLocationInfo(location).limit, '4 KB');
+  location.maxUploadBytes = 512;
+  assert.equal(fileLocationInfo(location, true).limit, '512 B');
+  assert.equal(fileLocationInfo({ maxPasteBytes: 1024 }, true).limit, '1 KB');
+});
+
 test('only a failed or timed out file service can retry, using the same desktop', async () => {
   const calls = [], changes = [];
   const location = { permissions: { upload: false, download: true } };
