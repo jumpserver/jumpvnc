@@ -16,6 +16,7 @@ import (
 // UnlockState is the only information about a saved Windows login sent to a page.
 type UnlockState struct {
 	Supported bool   `json:"supported"`
+	Retryable bool   `json:"retryable,omitempty"`
 	Locked    bool   `json:"locked"`
 	Saved     bool   `json:"saved"`
 	Account   string `json:"account"`
@@ -167,11 +168,15 @@ func (v *Viewer) UnlockStatus(ctx context.Context, id string) UnlockState {
 	if u.settings.Account == "" {
 		account := s.consoleOwner()
 		if account == "" {
-			return UnlockState{}
+			// A second viewer can temporarily prevent exclusive console
+			// discovery. Only retry status, never a login or a hung request.
+			u.autoConsumed.Store(true)
+			return UnlockState{Retryable: !u.disabled && !u.closing.Load() && s.ctx.Err() == nil}
 		}
 		settings, err := page.store.unlockSettings(page.server.ID, u.target, u.fingerprint)
 		if err != nil {
-			return UnlockState{}
+			u.autoConsumed.Store(true)
+			return UnlockState{Retryable: true}
 		}
 		if settings.Account != account {
 			settings = unlockSettings{Account: account}

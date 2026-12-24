@@ -91,9 +91,9 @@ export function unlockControls($, call, prepareDialog, pauseClipboard) {
       !timeout.open && !session.busy && !pending;
   }
 
-  function schedule() {
+  function schedule(delay = 2000) {
     clearTimeout(timer);
-    if (canPoll()) timer = setTimeout(poll, 2000);
+    if (canPoll()) timer = setTimeout(poll, delay);
   }
 
   async function poll(retry = false) {
@@ -103,10 +103,20 @@ export function unlockControls($, call, prepareDialog, pauseClipboard) {
     const state = await request.catch(() => null);
     if (request !== pending) return;
     pending = undefined;
-    if (!state?.supported) return unavailable();
     const first = session.first;
     const previous = session.state;
     session.first = false;
+    if (!state || state.retryable) {
+      // Keep the session, but never reuse a stale account or replay a login.
+      // Older agents can reject discovery indefinitely, so back off.
+      session.state = { lock: previous?.lock };
+      render();
+      session.retryDelay = Math.min((session.retryDelay || 1000) * 2, 30000);
+      schedule(session.retryDelay);
+      return;
+    }
+    if (!state.supported) return unavailable();
+    session.retryDelay = 0;
     session.state = state;
     if (!state.locked) message('unlock-message');
     // Never auto-unlock on a later lock, retry, tab activation or reconnect.

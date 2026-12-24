@@ -52,6 +52,53 @@ test('only a foreground standalone SVNC session probes Windows support', async t
   assert.equal($('unlock-shortcut').hidden, true);
 });
 
+test('a temporary status rejection restores both controls without a late automatic unlock', async t => {
+  let busy = true;
+  const { $, calls, connect, state, tick } = fixture(t, () => busy && { supported: false, retryable: true });
+  state.auto = true;
+  await connect();
+  assert.ok($('unlock-toggle').hidden && $('unlock-shortcut').hidden);
+  busy = false;
+  await tick();
+  assert.equal($('unlock-toggle').hidden, false);
+  assert.equal($('unlock-shortcut').hidden, false);
+  await tick();
+  assert.deepEqual(calls.map(([name]) => name), ['UnlockStatus', 'UnlockStatus', 'UnlockStatus']);
+});
+
+test('status retries back off, pause in the background and stop on disconnect', async t => {
+  const { calls, connect, tick, ui } = fixture(t, () => ({ supported: false, retryable: true }));
+  await connect();
+  await tick();
+  await tick();
+  assert.equal(calls.length, 2);
+  await tick();
+  assert.equal(calls.length, 3);
+  ui.setForeground(false);
+  t.mock.timers.tick(60000);
+  await flush();
+  assert.equal(calls.length, 3);
+  await ui.setForeground(true);
+  assert.equal(calls.length, 4);
+  ui.reset();
+  t.mock.timers.tick(60000);
+  await flush();
+  assert.equal(calls.length, 4);
+});
+
+test('a failed status RPC hides stale lock controls until the next successful check', async t => {
+  let offline = false;
+  const { $, calls, connect, tick } = fixture(t, () => offline && Promise.reject(new Error('offline')));
+  await connect();
+  offline = true;
+  await tick();
+  assert.ok($('unlock-toggle').hidden && $('unlock-shortcut').hidden);
+  offline = false;
+  await tick();
+  assert.equal($('unlock-shortcut').hidden, false);
+  assert.equal(calls.length, 3);
+});
+
 test('only an initially locked manual connection tries automatic unlock, once even on failure', async t => {
   const { $, calls, ui, connect, tick, state } = fixture(t, method =>
     method === 'UnlockWindows' && { ...state, problem: 'manual' });

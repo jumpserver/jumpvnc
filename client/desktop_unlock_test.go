@@ -12,12 +12,12 @@ import (
 
 type unlockChannel struct {
 	ssh.Channel
-	owner                 string
-	unlock                *desktopUnlock
-	locked, refuse        bool
-	unlockErr             error
-	calls, submits, locks int
-	onRequest             func(string)
+	owner                  string
+	unlock                 *desktopUnlock
+	locked, refuse, shared bool
+	unlockErr              error
+	calls, submits, locks  int
+	onRequest              func(string)
 }
 
 func (c *unlockChannel) SendRequest(name string, wantReply bool, data []byte) (bool, error) {
@@ -30,6 +30,9 @@ func (c *unlockChannel) SendRequest(name string, wantReply bool, data []byte) (b
 	}
 	switch name {
 	case "windows-unlock-supported@jumpvnc":
+		if c.shared {
+			return false, nil
+		}
 		return c.unlock.acceptOwner(ssh.Marshal(consoleAccount{c.owner})), nil
 	case "windows-locked@jumpvnc":
 		return c.locked, nil
@@ -189,6 +192,23 @@ func TestViewerUnlockSettings(t *testing.T) {
 	v.LockBeforeDisconnect(ctx, s.id)
 	if remote.locks != 0 {
 		t.Fatal("locked after forget")
+	}
+}
+
+func TestUnlockStatusRecoversAfterExclusiveAccessReturns(t *testing.T) {
+	v, s, remote := unlockViewer(t, true, false)
+	ctx := t.Context()
+	remote.shared = true
+	if got := v.UnlockStatus(ctx, s.id); got != (UnlockState{Retryable: true}) {
+		t.Fatalf("unexpected shared desktop status: %+v", got)
+	}
+	remote.shared = false
+	if got := v.UnlockStatus(ctx, s.id); !got.Supported || !got.Locked || !got.Auto || got.Retryable {
+		t.Fatalf("did not recover verified status: %+v", got)
+	}
+	v.UnlockWindows(ctx, s.id, true)
+	if remote.submits != 0 {
+		t.Fatal("a delayed status check allowed automatic login")
 	}
 }
 
@@ -414,7 +434,7 @@ func TestUnlockProbeTimeoutKeepsDesktop(t *testing.T) {
 		release := make(chan struct{})
 		defer close(release)
 		remote.onRequest = func(string) { <-release }
-		if v.UnlockStatus(t.Context(), s.id).Supported || s.ctx.Err() != nil || !s.unlock.disabled {
+		if got := v.UnlockStatus(t.Context(), s.id); got.Supported || got.Retryable || s.ctx.Err() != nil || !s.unlock.disabled {
 			t.Fatal("optional request timeout affected the session")
 		}
 	})
