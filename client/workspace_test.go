@@ -49,6 +49,23 @@ func TestTabBarAfterLastDesktopCloses(t *testing.T) {
 	}
 }
 
+func TestFullScreenUsesToolbarOnlyOnConnectedDesktop(t *testing.T) {
+	desktop := &workspaceTab{online: true}
+	m := Manager{tabs: []*workspaceTab{{}, desktop}, selected: 1}
+	if m.tabBarVisible(true) || !m.tabBarVisible(false) {
+		t.Fatal("connected desktop should hide the tab bar only in full screen")
+	}
+	desktop.online = false
+	if !m.tabBarVisible(true) {
+		t.Fatal("disconnecting should restore the native full-screen exit")
+	}
+	desktop.online = true
+	m.selected = 0
+	if !m.tabBarVisible(true) {
+		t.Fatal("a background desktop must not hide the library's full-screen exit")
+	}
+}
+
 func TestClosingTabPreservesOtherDesktop(t *testing.T) {
 	newSession := func() *session {
 		ctx, cancel := context.WithCancel(t.Context())

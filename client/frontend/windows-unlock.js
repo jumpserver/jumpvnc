@@ -158,10 +158,17 @@ export function unlockControls($, call, prepareDialog, pauseClipboard) {
   function open() {
     if (!foreground || !session?.state?.supported || session.busy || dialog.open || prompt.open || timeout.open) return;
     stopPolling();
-    prepareDialog();
     message('unlock-error');
     $('unlock-owner').textContent = session.state.account;
-    dialog.showModal();
+    // Share the settings and validation with the lock-screen shortcut.
+    const controls = $('control-center');
+    if (controls.open) {
+      controls.querySelector('[data-section="security"]').append(dialog);
+      dialog.show();
+    } else {
+      prepareDialog();
+      dialog.showModal();
+    }
     tool.ariaExpanded = gear.ariaExpanded = 'true';
   }
 
@@ -260,6 +267,7 @@ export function unlockControls($, call, prepareDialog, pauseClipboard) {
   });
   dialog.addEventListener('close', () => {
     if (dialog.open) return;
+    if (dialog.parentElement !== prompt.parentElement) prompt.before(dialog);
     $('unlock-owner').textContent = '';
     tool.ariaExpanded = gear.ariaExpanded = 'false';
     poll();
@@ -287,6 +295,7 @@ export function unlockControls($, call, prepareDialog, pauseClipboard) {
       if (!id) return true;
       return call('LockBeforeDisconnect', id).catch(() => !lock);
     },
+    open,
     close,
     reset,
   };

@@ -23,8 +23,6 @@ type Manager struct {
 	libraryBar     ui.TitleBar
 	libraryLabel   string
 	closeLabel     string
-	controlLabel   string
-	filesLabel     string
 	networkLabel   string
 	importsMu      sync.Mutex
 	pendingImports []string
@@ -128,9 +126,14 @@ func (v *Viewer) Defaults(ctx context.Context) (Server, error) {
 		return Server{}, err
 	}
 	// noVNC can still be awaiting codec detection at DOMContentLoaded.
-	// Defaults runs after the page subscribes to foreground changes.
+	// Defaults runs after the page subscribes to window state changes.
 	page := mygo.CallerPage(ctx)
-	mygo.RunOnMain(func() { desktopForeground.EmitPage(page, v.front == page) })
+	mygo.RunOnMain(func() {
+		desktopForeground.EmitPage(page, v.front == page)
+		if win := mygo.CallerWindow(ctx); win != nil {
+			desktopFullScreen.EmitPage(page, win.IsFullScreen())
+		}
+	})
 	if state.launch != nil {
 		return state.server, nil
 	}
