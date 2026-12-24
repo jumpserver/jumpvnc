@@ -5,6 +5,8 @@
 #define NOMINMAX
 #include <windows.h>
 #include <wtsapi32.h>
+// WIN32_LEAN_AND_MEAN omits the COM declarations required by the Windows SDK's UIAutomationCore.h.
+#include <ole2.h>
 #include <uiautomation.h>
 #include <wrl/client.h>
 #include <atomic>

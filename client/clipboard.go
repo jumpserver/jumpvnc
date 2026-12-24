@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -204,6 +205,20 @@ func (s *session) previewPaste(ctx context.Context, paths []string) (*clipboardS
 		}
 		if !info.Mode().IsRegular() {
 			return nil, errors.New("只能粘贴普通文件，文件夹请使用「上传文件夹」")
+		}
+		if runtime.GOOS == "windows" {
+			// Windows Lstat can defer reading the file ID until SameFile.
+			// Capture it from a handle before the user confirms the selection.
+			file, err := os.Open(path)
+			if err != nil {
+				return nil, errors.New("无法读取本机文件，请重新复制")
+			}
+			snapshot, err := file.Stat()
+			file.Close()
+			if err != nil || !snapshot.Mode().IsRegular() || !os.SameFile(info, snapshot) {
+				return nil, errSelectionChanged
+			}
+			info = snapshot
 		}
 		selection.Names = append(selection.Names, name)
 		selection.original[path] = info
