@@ -837,10 +837,18 @@ window.addEventListener('storage', event => {
     toolbar.refresh();
   }
 });
-$('files-toggle').addEventListener('click', () => {
+function toggleFilePanel() {
   if (!connected || !fileService.available) return;
   showPanel(activePanel === 'files' ? null : 'files');
   display.focus();
+}
+$('files-toggle').addEventListener('click', toggleFilePanel);
+window.mygo.on('toggle-file-transfer', () => {
+  if (!foreground) return;
+  toolbar.close();
+  if (diagnostics.open) diagnostics.close();
+  // The inline security pane closes asynchronously with the toolbar.
+  if (!document.querySelector('dialog[open]:not(#control-center dialog)')) toggleFilePanel();
 });
 $('send-secure-attention').addEventListener('click', () => {
   if (!connected || !client) return;

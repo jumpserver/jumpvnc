@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
 )
 
 func TestViewerSuppressesLocalMenuOnFiles(t *testing.T) {
@@ -64,6 +65,29 @@ func TestFullScreenUsesToolbarOnlyOnConnectedDesktop(t *testing.T) {
 	if !m.tabBarVisible(true) {
 		t.Fatal("a background desktop must not hide the library's full-screen exit")
 	}
+}
+
+func TestTabFilesFollowsSelectedDesktop(t *testing.T) {
+	desktop := &workspaceTab{online: true, filesAvailable: true}
+	m := Manager{filesLabel: "File transfer", tabs: []*workspaceTab{{}, desktop, {online: true}}}
+	view := ui.NewTester(m.drawTabFiles, 240, tabBarHeight)
+	check := func(selected int, visible, open bool) {
+		t.Helper()
+		m.selected = selected
+		view.Frame()
+		button, ok := view.AccessByRole(ui.RoleButton, m.filesLabel)
+		if ok != visible || ok && (button.Expanded != open || button.Disabled || !button.Focusable) {
+			t.Fatalf("tab %d: visible=%t, expanded=%t, disabled=%t, focusable=%t", selected, ok, button.Expanded, button.Disabled, button.Focusable)
+		}
+	}
+	check(0, false, false)
+	check(1, true, false)
+	desktop.filesOpen, desktop.transferring = true, true
+	check(1, true, true)
+	check(2, false, false)
+	check(1, true, true)
+	desktop.online = false
+	check(1, false, false)
 }
 
 func TestClosingTabPreservesOtherDesktop(t *testing.T) {

@@ -24,6 +24,7 @@ type Manager struct {
 	libraryLabel   string
 	closeLabel     string
 	networkLabel   string
+	filesLabel     string
 	importsMu      sync.Mutex
 	pendingImports []string
 }
