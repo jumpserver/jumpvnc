@@ -4,4 +4,4 @@
 #include <string>
 
 void serveConsoleUnlock(DWORD session, DWORD parentPid, const std::wstring& sasEvent,
-                        const std::atomic<bool>& running);
+                        HANDLE sasRequest, const std::atomic<bool>& running);

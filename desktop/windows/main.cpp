@@ -688,7 +688,7 @@ int wmain(int argc, wchar_t **argv) {
     std::thread control;
     if (consoleCapture && !viewOnly)
         control = std::thread(serveConsoleUnlock, options.consoleSession, options.parentPid, options.sasEvent,
-                              std::cref(running));
+                              sasRequest, std::cref(running));
 #endif
     while (running && rfbIsActive(s)) {
         if (parent && WaitForSingleObject(parent, 0) != WAIT_TIMEOUT)

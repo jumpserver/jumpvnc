@@ -65,7 +65,13 @@ bool tap(WORD key) {
     return SendInput(2, events, sizeof(INPUT)) == 2;
 }
 
-bool unlock(HANDLE pipe, DWORD session, IUIAutomation* ui, const wchar_t* account,
+// Fixed stage names only. Never log request data or UI Automation values.
+bool unlockStopped(const char* stage) {
+    std::fprintf(stderr, "console.unlock_stopped stage=%s\n", stage);
+    return false;
+}
+
+bool unlock(HANDLE pipe, DWORD session, HANDLE sasRequest, IUIAutomation* ui, const wchar_t* account,
             LONGLONG logon, std::string_view password) {
     const auto start = GetTickCount64();
     auto stillLocked = [&] {
@@ -74,26 +80,37 @@ bool unlock(HANDLE pipe, DWORD session, IUIAutomation* ui, const wchar_t* accoun
                desktopState() == "winlogon" && GetTickCount64() - start < 3500;
     };
     if (!ui || !stillLocked())
-        return false;
+        return unlockStopped("session");
     ComPtr<IUIAutomationElement> edit;
     auto field = readFocus(session, ui, &edit);
     if (field == "no-focused-protected-edit" && stillLocked()) {
         if (!tap(VK_UP))
-            return false;
+            return unlockStopped("wake");
+        const auto wake = GetTickCount64();
+        bool sasSent = false;
         while (GetTickCount64() - start < 2200 && stillLocked()) {
             Sleep(100);
             field = readFocus(session, ui, &edit);
             if (field == "password-label" || field == "pin-label" || field == "protected-unknown")
                 break;
+            // Same service event as the Viewer's Ctrl+Alt+Del. A signaled
+            // event never substitutes for checking the resulting form.
+            if (needsSecureAttention(field, GetTickCount64() - wake, sasSent)) {
+                if (!sasRequest || !stillLocked() || !SetEvent(sasRequest))
+                    return unlockStopped("secure_attention");
+                sasSent = true;
+            }
         }
     }
-    if (field != "password-label" || !edit || !stillLocked() || !accountHeading(ui, edit.Get(), account))
-        return false;
+    if (field != "password-label" || !edit || !stillLocked())
+        return unlockStopped("sign_in_field");
+    if (!accountHeading(ui, edit.Get(), account))
+        return unlockStopped("account_heading");
     ComPtr<IUIAutomationValuePattern> value;
     BOOL readOnly = TRUE;
     if (FAILED(edit->GetCurrentPatternAs(UIA_ValuePatternId, IID_PPV_ARGS(&value))) || !value ||
         FAILED(value->get_CurrentIsReadOnly(&readOnly)) || readOnly)
-        return false;
+        return unlockStopped("field_support");
     auto sameField = [&] {
         ComPtr<IUIAutomationElement> current;
         BOOL same = FALSE;
@@ -101,23 +118,23 @@ bool unlock(HANDLE pipe, DWORD session, IUIAutomation* ui, const wchar_t* accoun
                SUCCEEDED(ui->CompareElements(edit.Get(), current.Get(), &same)) && same && stillLocked();
     };
     if (!sameField())
-        return false;
+        return unlockStopped("focus");
     const int length = static_cast<int>(password.size());
     const int n = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, password.data(), length, nullptr, 0);
     BSTR secret = n > 0 ? SysAllocStringLen(nullptr, n) : nullptr;
     if (!secret)
-        return false;
+        return unlockStopped("prepare");
     const bool filled = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, password.data(), length, secret, n) == n &&
                         value->SetValue(secret) == S_OK;
     SecureZeroMemory(secret, n * sizeof(wchar_t));
     SysFreeString(secret);
     if (!filled)
-        return false;
+        return unlockStopped("field_write");
     if (!sameField() || !accountHeading(ui, edit.Get(), account) || !sameField() || !tap(VK_RETURN)) {
         BSTR empty = SysAllocString(L"");
         value->SetValue(empty);
         SysFreeString(empty);
-        return false;
+        return unlockStopped("submit");
     }
     // The OS verifies the password. A successful UI call is not an unlock.
     for (int i = 0; i < 38 && alive(pipe); ++i) {
@@ -129,7 +146,7 @@ bool unlock(HANDLE pipe, DWORD session, IUIAutomation* ui, const wchar_t* accoun
         if (state == "unlocked")
             return true;
     }
-    return false;
+    return unlockStopped("confirmation");
 }
 
 bool relock(HANDLE pipe, DWORD session, LONGLONG logon) {
@@ -162,7 +179,7 @@ bool relock(HANDLE pipe, DWORD session, LONGLONG logon) {
     return false;
 }
 
-bool handle(HANDLE pipe, DWORD session, IUIAutomation* ui, const Request& request, Ownership& owner) {
+bool handle(HANDLE pipe, DWORD session, HANDLE sasRequest, IUIAutomation* ui, const Request& request, Ownership& owner) {
     wchar_t user[1025]{};
     if (!request.account.empty() &&
         !MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, request.account.data(),
@@ -183,7 +200,8 @@ bool handle(HANDLE pipe, DWORD session, IUIAutomation* ui, const Request& reques
     case Account:
         return *account != 0;
     case Unlock:
-        if (*account && logon && state == "locked" && unlock(pipe, session, ui, account, logon, request.password)) {
+        if (*account && logon && state == "locked" &&
+            unlock(pipe, session, sasRequest, ui, account, logon, request.password)) {
             owner = {request.token, logon};
             return true;
         }
@@ -199,7 +217,7 @@ bool handle(HANDLE pipe, DWORD session, IUIAutomation* ui, const Request& reques
 } // namespace
 
 void serveConsoleUnlock(DWORD session, DWORD parentPid, const std::wstring& sasEvent,
-                        const std::atomic<bool>& running) {
+                        HANDLE sasRequest, const std::atomic<bool>& running) {
     if (sasEvent.rfind(L"Global\\JumpVNC-SAS-", 0) != 0)
         return;
     const auto path = L"\\\\.\\pipe\\" + sasEvent.substr(7) + L"-unlock";
@@ -243,7 +261,8 @@ void serveConsoleUnlock(DWORD session, DWORD parentPid, const std::wstring& sasE
             for (int i = 0; i < 50 && running; ++i) {
                 if (ReadFile(pipe, frame, sizeof(frame), &size, nullptr)) {
                     Request request;
-                    const BYTE reply = request.parse(frame, size) && handle(pipe, session, ui.Get(), request, owner);
+                    const BYTE reply = request.parse(frame, size) &&
+                                       handle(pipe, session, sasRequest, ui.Get(), request, owner);
                     SecureZeroMemory(frame, sizeof(frame));
                     DWORD sent = 0;
                     if (WriteFile(pipe, &reply, 1, &sent, nullptr) && sent == 1)

@@ -10,6 +10,11 @@ enum Operation : unsigned char { Supported = 1, Locked, Account, Unlock, Lock };
 using Token = std::array<unsigned char, 16>;
 constexpr size_t maxFrame = 1 + Token{}.size() + 2 * (4 + 1024);
 
+// Give the ordinary wake key a chance to reveal the sign-in field first.
+constexpr bool needsSecureAttention(std::string_view field, uint64_t elapsedMs, bool sent) {
+    return !sent && elapsedMs >= 400 && field == "no-focused-protected-edit";
+}
+
 // One message per pipe instance. Strings borrow the buffer, which is wiped
 // immediately after processing. The opaque token belongs to one SSH channel.
 struct Request {

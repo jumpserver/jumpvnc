@@ -30,6 +30,16 @@ static_assert(protectedFieldLabel(L"") == "protected-unknown");
 static_assert(protectedFieldLabel(L"Password or PIN") == "protected-unknown");
 static_assert(protectedFieldLabel(L"New Password") == "protected-unknown");
 
+using console_unlock::needsSecureAttention;
+static_assert(!needsSecureAttention("no-focused-protected-edit", 399, false));
+static_assert(needsSecureAttention("no-focused-protected-edit", 400, false));
+static_assert(!needsSecureAttention("no-focused-protected-edit", 900, true));
+static_assert(!needsSecureAttention("password-label", 500, false));
+static_assert(!needsSecureAttention("pin-label", 500, false));
+static_assert(!needsSecureAttention("protected-unknown", 500, false));
+static_assert(!needsSecureAttention("changed", 500, false));
+static_assert(!needsSecureAttention("not-confirmed-logon-ui", 500, false));
+
 int main() {
     for (Label initial : {"unknown", "no-user", "unlocked"}) {
         int calls = 0;
