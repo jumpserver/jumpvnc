@@ -253,8 +253,6 @@ func (m *Manager) openViewerTab(server Server, launch *jumpServerLaunch) error {
 	}
 	page := view.Page()
 	page.OnContextMenu(filterViewerContextMenu)
-	// A tab can finish loading after another desktop has already been selected.
-	page.OnDOMReady(func() { desktopForeground.EmitPage(page, m.viewer.front == page) })
 	m.viewer.mu.Lock()
 	m.viewer.sessions[page] = &viewerSession{launch: launch, desktop: &Desktop{}, server: server, store: m.store}
 	m.viewer.mu.Unlock()

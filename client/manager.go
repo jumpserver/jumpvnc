@@ -127,6 +127,10 @@ func (v *Viewer) Defaults(ctx context.Context) (Server, error) {
 	if err != nil {
 		return Server{}, err
 	}
+	// noVNC can still be awaiting codec detection at DOMContentLoaded.
+	// Defaults runs after the page subscribes to foreground changes.
+	page := mygo.CallerPage(ctx)
+	mygo.RunOnMain(func() { desktopForeground.EmitPage(page, v.front == page) })
 	if state.launch != nil {
 		return state.server, nil
 	}
