@@ -10,6 +10,7 @@ const localizedFiles = [
   'index.html',
   'viewer.html',
   'app.js',
+  'floating-toolbar.js',
   'manager.js',
   'auth.js',
   'catalog.js',
@@ -21,6 +22,7 @@ const localizedFiles = [
   'transport.js',
   'ultravnc.js',
   'windows-recovery.js',
+  'windows-unlock.js',
 ];
 
 test('both catalogs expose the same complete keys', () => {

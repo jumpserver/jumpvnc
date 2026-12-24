@@ -81,6 +81,7 @@ func denyRequests(requests <-chan *ssh.Request, done <-chan struct{}, log *slog.
 }
 
 func rejectRequest(req *ssh.Request, log *slog.Logger) {
+	clear(req.Payload)
 	if req.WantReply {
 		req.Reply(false, nil)
 	}
@@ -100,8 +101,5 @@ func (s *Server) vncSubsystem(ctx context.Context, channel ssh.Channel, requests
 	if req.WantReply && req.Reply(true, nil) != nil {
 		return
 	}
-	done := make(chan struct{})
-	defer close(done)
-	go denyRequests(requests, done, log)
-	s.relayVNC(ctx, channel, backend.TCPConn, log)
+	s.relayVNC(ctx, channel, backend, requests, log)
 }

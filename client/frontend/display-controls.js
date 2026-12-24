@@ -46,6 +46,17 @@ export function displayControls($) {
     larger.disabled = percent >= maxZoom;
     pan.disabled = !desktop.canPan;
     if (pan.disabled) stopPan();
+
+    // noVNC centres a fitted canvas inside its scrollable viewport.
+    // Keep the shortcut and modal dialogs above the letterbox and scrollbar.
+    const canvas = screen.querySelector('canvas');
+    if (!canvas) return;
+    const viewport = canvas.parentElement;
+    const visibleHeight = Math.min(canvas.clientHeight, viewport.clientHeight);
+    const inset = screen.clientHeight - viewport.clientHeight + (viewport.clientHeight - visibleHeight) / 2;
+    const gap = Math.max(24, Math.min(76, visibleHeight / 10));
+    document.body.style.setProperty('--unlock-bottom', (inset + gap) + 'px');
+    document.body.style.setProperty('--unlock-right', (screen.clientWidth - viewport.clientWidth) + 'px');
   }
 
   function setZoom(percent) {

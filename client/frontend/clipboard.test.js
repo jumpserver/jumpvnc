@@ -56,6 +56,20 @@ test('manual send updates the local clipboard so polling cannot undo it', async 
   assert.deepEqual(written, ['手动文本']);
 });
 
+test('editing unlock credentials pauses local and remote clipboard updates', async () => {
+  const { sent, local, sync, written } = fixture();
+  sync.pause(true);
+  local.text = 'local only';
+  await sync.sync(true);
+  await sync.receive('remote');
+  assert.deepEqual(written, []);
+  assert.deepEqual(sent, []);
+  sync.pause(false);
+  local.text = 'new copy';
+  await sync.sync();
+  assert.deepEqual(sent, ['new copy']);
+});
+
 test('disconnect cancels reads and queued writes from the previous connection', async () => {
   let finishRead;
   const sent = [], written = [];

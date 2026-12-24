@@ -9,8 +9,9 @@ import (
 var errPasswordNotFound = errors.New("未保存密码")
 
 type savedPasswords struct {
-	VNC string `json:"vnc,omitempty"`
-	SSH string `json:"ssh,omitempty"`
+	VNC    string `json:"vnc,omitempty"`
+	SSH    string `json:"ssh,omitempty"`
+	Unlock string `json:"unlock,omitempty"`
 }
 
 type passwordStore interface {

@@ -10,7 +10,9 @@ import { measureRFB } from './rfb-performance.js';
 import { nativeRFB } from './native-rfb.js';
 import { audioRFB } from './system-audio.js';
 import { soundControls } from './sound-controls.js';
+import { floatingToolbar } from './floating-toolbar.js';
 import { displayControls } from './display-controls.js';
+import { unlockControls } from './windows-unlock.js';
 import { videoRFB } from './video-rfb.js';
 import { backgroundFiles, fileLocationPath, fileLocationInfo, fileActions, bindFileDrop } from './file-location.js';
 import { automaticClipboard, cursorPreference, displayPreference, writePreference } from './preferences.js';
@@ -35,10 +37,17 @@ const list = $('file-list');
 const uploadOptions = $('upload-options');
 const uploadMenu = $('upload-menu');
 const diagnostics = $('session-diagnostics');
-const controls = $('control-center');
 const display = displayControls($);
-const soundDialog = $('sound-dialog');
-const setSoundDesktop = soundControls($('sound-toggle'), soundDialog);
+const unlock = unlockControls($, call, () => {
+  display.stopPan();
+  showPanel(null);
+}, (paused, id) => {
+  clipboard?.pause(paused);
+  if (paused) call('ProtectUnlockClipboard', id).catch(() => {});
+});
+const toolbar = floatingToolbar($, unlock, display.focus);
+const setSoundDesktop = soundControls($('sound-toggle'), $('sound-controls'));
+const confirmDisconnect = $('disconnect-confirm');
 
 let client;
 let foreground = false;
@@ -46,8 +55,10 @@ let foregroundRevision = 0;
 window.mygo.on('desktop-foreground', active => {
   if (foreground === active) return;
   foreground = active;
+  if (!active) toolbar.close();
   foregroundRevision++;
   client?.setForeground(active);
+  unlock.setForeground(active);
 });
 
 let connected = false;
@@ -136,9 +147,7 @@ function showPanel(name) {
   activePanel = name;
   showUploadMenu(null);
   filesPanel.hidden = name !== 'files';
-  $('settings-panel').hidden = name !== 'settings';
   syncTabFiles();
-  $('settings-toggle').setAttribute('aria-expanded', String(name === 'settings'));
   if (name === 'files' && connected && fileService.ready) readDirectory(directory);
 }
 
@@ -158,7 +167,8 @@ function showVideoTarget(sample) {
   $('quality-settings').textContent = note;
   $('quality-settings').hidden = !note;
   $('diag-video-target').parentElement.hidden = !target;
-  $('diag-video-target').textContent = target ? target.mbps + ' Mbps · ' + target.fps + ' fps' : '—';
+  $('info-target').parentElement.hidden = !target;
+  $('info-target').textContent = $('diag-video-target').textContent = target ? target.mbps + ' Mbps · ' + target.fps + ' fps' : '—';
 }
 
 function selectQuality(save = false) {
@@ -167,6 +177,7 @@ function selectQuality(save = false) {
   adaptiveQuality = new AdaptiveQuality();
   if (client) applyQuality(client, pref.name, pref.fps);
   showVideoTarget(null);
+  toolbar.refresh();
   if (save && qualityKey) {
     try { localStorage.setItem(qualityKey, JSON.stringify(pref)); } catch { /* Session preference still applies. */ }
   }
@@ -288,7 +299,7 @@ function startPerformance(rfb, id, transport) {
         $('overlay-receive').textContent = value;
         $('overlay-rate-unit').textContent = unit ? unit + ' ' : '';
         $('overlay-rtt').textContent = rtt;
-        $('diag-resolution').textContent = $('overlay-resolution').textContent = sample?.width && sample.height ? sample.width + '×' + sample.height : '—';
+        $('info-resolution').textContent = $('diag-resolution').textContent = $('overlay-resolution').textContent = sample?.width && sample.height ? sample.width + '×' + sample.height : '—';
         overlay.hidden = !$('overlay-enabled').checked;
         timer = setTimeout(tick, 1000);
       }
@@ -311,6 +322,10 @@ function showConnectionError(message, detail = '') {
 }
 
 function syncTabFiles() {
+  const button = $('files-toggle');
+  button.hidden = !connected || !fileService.available;
+  button.setAttribute('aria-expanded', String(activePanel === 'files'));
+  button.classList.toggle('transferring', transfers.busy);
   window.mygo.call('Manager.SetTabFiles', connected && fileService.available, activePanel === 'files', transfers.busy).catch(console.error);
 }
 
@@ -327,7 +342,7 @@ function syncControls() {
   syncTabFiles();
   $('clipboard-toggle').disabled = !connected;
   $('send-secure-attention').disabled = !connected;
-  $('settings-offline').hidden = connected || connecting;
+  toolbar.setConnected(connected);
 }
 
 function syncFileActions() {
@@ -544,6 +559,7 @@ function attachDesktop(profile, connection) {
   });
   const showDesktop = () => {
     if (!current()) return;
+    const reconnecting = reconnect.active;
     reconnect.stop();
     rfb.viewOnly = false;
     screen.hidden = false;
@@ -571,6 +587,7 @@ function attachDesktop(profile, connection) {
     startPerformance(rfb, connection.id, profile.transport);
     startClipboard(rfb, connection.id);
     setSoundDesktop(rfb);
+    unlock.connect(connection.id, { transport: profile.transport, fromJumpServer, fromJumpServerFile, reconnecting });
   };
   rfb.addEventListener('securityfailure', () => {
     if (!current()) return;
@@ -606,6 +623,9 @@ function attachDesktop(profile, connection) {
 }
 
 function resetDesktop(message = '', detail = '') {
+  toolbar.setConnected(false);
+  if (confirmDisconnect.open) confirmDisconnect.close('cancel');
+  unlock.reset();
   display.attach(null);
   const state = desktopDisconnectState({ connected, fromJumpServer, fromJumpServerFile, message });
   setSoundDesktop(undefined);
@@ -639,11 +659,15 @@ function resetDesktop(message = '', detail = '') {
   showConnectionError(state.error, detail);
 }
 
-async function disconnect(message = '', detail = '', { profile, timedOut } = {}) {
+async function disconnect(message = '', detail = '', { profile, timedOut, manual } = {}) {
   if (disconnecting) return;
   disconnecting = true;
   connectionRevision++;
   const pending = profile ? undefined : reconnect.stop();
+  if (manual && connected) {
+    $('disconnect').disabled = true;
+    if (!await unlock.beforeDisconnect()) message = t('viewer.unlock.lockUnconfirmed');
+  }
   resetDesktop(message, detail);
   let retry = false;
   try {
@@ -803,22 +827,29 @@ $('cursor-mode').addEventListener('change', event => {
   const mode = event.target.value;
   if (client) client.cursorMode = mode;
   writePreference('cursorMode', mode);
+  toolbar.refresh();
 });
 window.addEventListener('storage', event => {
   if (event.key === 'sshvnc.autoClipboard') syncClipboardMode();
   if (event.key === 'sshvnc.cursorMode') {
     $('cursor-mode').value = cursorPreference();
     if (client) client.cursorMode = $('cursor-mode').value;
+    toolbar.refresh();
   }
 });
-window.mygo.on('toggle-file-transfer', () => {
+function toggleFilePanel() {
   if (!connected || !fileService.available) return;
-  if (soundDialog.open) soundDialog.close();
+  showPanel(activePanel === 'files' ? null : 'files');
+  display.focus();
+}
+$('files-toggle').addEventListener('click', toggleFilePanel);
+window.mygo.on('toggle-file-transfer', () => {
+  if (!foreground) return;
+  toolbar.close();
   if (diagnostics.open) diagnostics.close();
-  if (controls.open) controls.close();
-  if (!document.querySelector('dialog[open]')) showPanel(activePanel === 'files' ? null : 'files');
+  // The inline security pane closes asynchronously with the toolbar.
+  if (!document.querySelector('dialog[open]:not(#control-center dialog)')) toggleFilePanel();
 });
-$('settings-toggle').addEventListener('click', () => showPanel(activePanel === 'settings' ? null : 'settings'));
 $('send-secure-attention').addEventListener('click', () => {
   if (!connected || !client) return;
   client.sendCtrlAltDel();
@@ -826,34 +857,38 @@ $('send-secure-attention').addEventListener('click', () => {
   display.focus();
 });
 $('files-close').addEventListener('click', () => showPanel(null));
-$('settings-close').addEventListener('click', () => showPanel(null));
-window.mygo.on('toggle-desktop-controls', () => {
-  if (soundDialog.open) soundDialog.close();
-  if (diagnostics.open) diagnostics.close();
-  if (controls.open) controls.close();
-  else if (!document.querySelector('dialog[open]')) {
-    controls.showModal();
-  }
+window.mygo.on('desktop-fullscreen', active => {
+  $('exit-fullscreen').hidden = !active;
+  const toggle = $('toggle-fullscreen');
+  toggle.classList.toggle('fullscreen', active);
+  toggle.querySelector('span').textContent = active ? t('viewer.toolbar.exitFull') : t('viewer.toolbar.enterFull');
 });
-window.mygo.on('tab-network-status', x => {
+for (const id of ['toggle-fullscreen', 'exit-fullscreen']) {
+  $(id).addEventListener('click', () => {
+    toolbar.close();
+    window.mygo.call('Manager.ToggleFullScreen').catch(console.error);
+  });
+}
+function showDiagnostics(x) {
   if (diagnostics.open) { diagnostics.close(); return; }
   if (x < 0 || !connected) return;
-  if (soundDialog.open) soundDialog.close();
-  if (controls.open) controls.close();
+  unlock.close();
+  toolbar.close();
   if (document.querySelector('dialog[open]')) return;
   diagnostics.style.setProperty('--monitor-x', x + 'px');
   diagnostics.showModal();
-});
+}
+window.mygo.on('tab-network-status', showDiagnostics);
+$('show-diagnostics').addEventListener('click', () => showDiagnostics(innerWidth));
 $('diagnostics-close').addEventListener('click', () => diagnostics.close());
-for (const dialog of [controls, diagnostics, soundDialog]) {
+for (const dialog of [diagnostics, $('unlock-dialog'), $('unlock-prompt'), $('unlock-timeout')]) {
   dialog.addEventListener('click', event => {
-    if (dialog === controls && event.target.closest('.toolbar button')) { controls.close(); return; }
-    if (event.target !== dialog) return;
+    if (event.target !== dialog || dialog.ariaBusy === 'true') return;
     const rect = dialog.getBoundingClientRect();
     if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) dialog.close();
   }, true);
   dialog.addEventListener('close', () => {
-    if (!activePanel) display.focus();
+    if (!activePanel && !document.querySelector('dialog[open]')) display.focus();
   });
 }
 document.addEventListener('keydown', (event) => {
@@ -868,7 +903,15 @@ document.addEventListener('keydown', (event) => {
     else showPanel(null);
   }
 }, true);
-$('disconnect').addEventListener('click', () => disconnect());
+$('disconnect').addEventListener('click', () => {
+  toolbar.close();
+  confirmDisconnect.returnValue = 'cancel';
+  confirmDisconnect.showModal();
+});
+confirmDisconnect.addEventListener('close', () => {
+  if (confirmDisconnect.returnValue === 'disconnect' && connected) disconnect('', '', { manual: true });
+  else display.focus();
+});
 $('cancel-reconnect').addEventListener('click', () => disconnect());
 $('refresh').addEventListener('click', () => readDirectory(directory));
 

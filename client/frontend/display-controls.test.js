@@ -9,7 +9,10 @@ function fixture(t) {
   const dialog = $('control-center');
   dialog.close = () => { dialog.open = false; };
   const original = globalThis.document;
-  globalThis.document = { querySelector: () => dialog.open ? dialog : null };
+  globalThis.document = {
+    querySelector: () => dialog.open ? dialog : null,
+    body: { style: { setProperty(name, value) { this[name] = value; } } },
+  };
   t.after(() => {
     if (original === undefined) delete globalThis.document;
     else globalThis.document = original;
@@ -25,6 +28,7 @@ function fixture(t) {
     });
   }
   const screen = Object.assign($('vnc-screen'), {
+    querySelector: () => screen.canvas,
     classList: { add(name) { this[name] = true; }, remove(name) { delete this[name]; } },
     setPointerCapture(id) { this.capture = id; },
     hasPointerCapture(id) { return this.capture === id; },
@@ -47,6 +51,26 @@ function fixture(t) {
   display.attach(desktop);
   return { $, click, pointer, screen, display, desktop, moves, focus, zoom, slider };
 }
+
+test('unlock controls follow the visible desktop across fit, zoom and resize', t => {
+  const { screen, desktop } = fixture(t);
+  function bottom(height, canvasHeight, scrollbar = 0) {
+    screen.clientHeight = height;
+    screen.clientWidth = 1180;
+    screen.canvas = {
+      clientHeight: canvasHeight,
+      parentElement: { clientHeight: height - scrollbar, clientWidth: screen.clientWidth - scrollbar },
+    };
+    desktop.onViewportChange();
+    return document.body.style['--unlock-bottom'];
+  }
+  assert.equal(bottom(748, 664), '108.4px');
+  assert.equal(bottom(600, 900, 15), '73.5px');
+  assert.equal(document.body.style['--unlock-right'], '15px');
+  assert.equal(bottom(600, 200), '224px');
+  assert.equal(document.body.style['--unlock-right'], '0px');
+  assert.equal(bottom(1080, 1080), '76px');
+});
 
 test('only local pan captures drags and keeps focus off the remote desktop', t => {
   const { $, click, pointer, screen, display, moves, focus } = fixture(t);

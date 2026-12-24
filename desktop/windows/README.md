@@ -42,6 +42,24 @@ cmake --build build --config Release --target input-smoke cursor-smoke
 
 通过回环 SSH 隧道验证实际 Alpha 协商和回退：设置 `SVNC_RFB_ALPHA_ADDRESS`、`SVNC_RFB_PASSWORD_FILE`，运行 `go test ./tests/integration -run TestLibVNCAlphaCursor -v -count=1`。该检查只读，不移动鼠标、不注入按键、不改写剪贴板。
 
+### 锁屏识别验证（Windows 10 / 11）
+
+```powershell
+cmake --build build --config Release --target lock-screen-smoke lock-screen-probe svnc-desktop-probe
+.\build\Release\lock-screen-smoke.exe
+.\build\Release\lock-screen-probe.exe
+```
+
+`lock-screen-smoke` 使用合成的会话和焦点状态。`lock-screen-probe` 在当前物理控制台观察 90 秒，只输出状态变化。从其他会话（例如 SSH 或 RDP）运行时，只查询物理控制台状态，跳过焦点检查并以退出码 2 结束。探针不请求提权、不读取输入值、不发送按键。测试目标不随服务安装。
+
+要验证服务模式，在隔离的测试部署中将后端配置指向 `svnc-desktop-probe.exe`。保留现有服务启动方式，测试后端会在启动后 90 秒内通过独立线程观测，在桌面日志中记录 `lock.probe`。它仍提供原有的远程桌面功能。正式 `svnc-desktop.exe` 不包含探针。
+
+以上命令使用 Visual Studio 的 Release 输出目录。在已获授权的测试控制台中依次核对已解锁、锁屏壁纸、PIN 输入、密码输入、切换用户和手动解锁。普通桌面启动的进程只适合测会话状态和访问限制。`input-desktop-unavailable` 表示无法访问输入桌面，`thread-not-winlogon` 表示检测线程不在登录桌面。只有与服务桌面后端处于相同的会话和安全桌面时，才有条件验证登录控件。
+
+`pin-label` 和 `password-label` 仅表示受保护输入框的辅助功能标签匹配，不能确认选中的账户。未知标签记为 `protected-unknown`。两次采样的锁定状态或焦点不一致时，保留复查时的会话状态并将该次控件记为 `field=changed`。`password_seen` 和 `pin_seen` 单独报告是否见过稳定的标签，不要求完成整轮解锁。
+
+`cycles` 统计从已解锁到锁定、再回到已解锁的完整次数。会话状态不明或中途注销会中断当前计数。`with_password_label` 和 `with_pin_label` 分别统计其中观察到密码和 PIN 标签的次数，同一轮重复采样只计一次。控制台切换或任一标签未覆盖时输出 `INCONCLUSIVE`（退出码 3）。只有密码选项时单独核对密码结果，PIN 记为未覆盖。`OBSERVED` 也需对照实际操作逐项确认，任何结果都不会触发自动输入。
+
 ## 配置与部署
 
 Windows 安装程序默认创建使用单密码的系统服务。首次连接见[快速开始](../../readmes/README.zh-hans.md#快速开始)。手动部署使用的示例配置默认关闭 SFTP，启用时必须指定独立于服务账户 HOME 的文件目录，例如 `root: 'C:\Users\alice'`，并显式设置 `sftp.mode`。文件操作使用 Agent 的服务账户权限，由 `os.Root` 限定在配置的目录内；系统服务不自动跟随当前登录用户切换文件根目录。Agent 配置、主机私钥、凭据和桌面后端需放在 SFTP 根目录之外，例如 `C:\ProgramData\SVNC`。右侧文件栏显示实际上传位置，进入子目录后上传到当前目录。
@@ -101,9 +119,19 @@ Windows 服务名和显示名均为 `JumpVNC`，默认安装目录为 `%ProgramF
 Get-Service JumpVNC
 ```
 
-用 SVNC 连接。Windows 停留在登录或锁屏界面时，在原生界面输入 Windows 凭据。若目标要求 `Ctrl+Alt+Del`，使用 Viewer「设置」中的「发送 Ctrl+Alt+Del」，并在 Windows 组策略的「Windows 登录选项」里允许服务发送软件安全注意序列。服务通过 Windows `SendSAS` API 请求该操作，由 Windows 执行组策略。Agent 和抓屏日志分别写入 `service.yaml.service.log` 与 `service.yaml.desktop.log`。
+用 SVNC 连接。Windows 停留在登录或锁屏界面时，在原生界面输入 Windows 凭据。若目标要求 `Ctrl+Alt+Del`，将鼠标移到 Viewer 的悬浮「工具」按钮上，点击快捷栏中的「Ctrl+Alt+Del」，并在 Windows 组策略的「Windows 登录选项」里允许服务发送软件安全注意序列。服务通过 Windows `SendSAS` API 请求该操作，由 Windows 执行组策略。Agent 和抓屏日志分别写入 `service.yaml.service.log` 与 `service.yaml.desktop.log`。
 
-在目标机断开物理显示器并冷启动，全程不连接 RDP，依次验证登录界面、登录、锁屏与解锁、注销后的重新登录。还需验证崩溃重启与手动停止服务后端口回收。自动填写或保存 Windows 凭据尚未实现。
+在目标机断开物理显示器并冷启动，全程不连接 RDP，依次验证登录界面、登录、锁屏与解锁、注销后的重新登录。还需验证崩溃重启与手动停止服务后端口回收。
+
+### 独立版 Windows 解锁
+
+需要配套更新 Viewer、Go Agent 和 `svnc-desktop.exe`。只支持已有本地账号登录的物理控制台，首次登录和注销后登录仍由用户完成。使用方式见 [Viewer Windows 解锁](../../client/README.md#windows-解锁)。
+
+系统服务核对活动会话、账号 SID 和桌面后端进程。唤醒锁屏后，如果仍在 LogonUI 且没有聚焦的受保护输入框，后端会通过系统服务请求一次 `Ctrl+Alt+Del`，由 Windows 按组策略处理。已有密码框或 PIN 框时跳过这一步。
+
+后端在 Winlogon 桌面复核 LogonUI 的账号、焦点和密码控件，仅通过该控件提交密码。遇到 PIN、未知控件、未出现密码框或控件拒绝写入时，交由用户手动操作。此功能不依赖 Credential Provider。系统确认成功解锁后，才记录本次连接与登录会话的对应关系。
+
+实机验收需核对手动解锁、连接时自动解锁、主动断开回锁和取消设置。另测 PIN、不同账号、多人连接、手动重新锁屏、断网重连和旧服务。只读探针的结果仅用于判断控件识别情况。
 
 开发调试需要以当前用户运行时，可显式使用 `deployments/windows/install-interactive.ps1` 注册交互任务。
 

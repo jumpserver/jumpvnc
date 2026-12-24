@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"strings"
 	"unicode/utf8"
@@ -11,6 +12,35 @@ import (
 )
 
 const clipboardTextLimit = 1024 * 1024
+
+// The next read after editing a password may come from another tab or a
+// reconnected session. Withhold that clipboard value until it changes.
+type unlockClipboardGuard struct {
+	pending bool
+	blocked *[sha256.Size]byte
+}
+
+func (g *unlockClipboardGuard) withhold(data []byte) bool {
+	if !g.pending && g.blocked == nil {
+		return false
+	}
+	hash := sha256.Sum256(data)
+	if g.pending {
+		g.pending = false
+		g.blocked = &hash
+	}
+	if *g.blocked == hash {
+		return true
+	}
+	g.blocked = nil
+	return false
+}
+
+func (v *Viewer) ProtectUnlockClipboard(ctx context.Context, id string) {
+	if _, s := v.unlockSession(ctx, id); s != nil {
+		mygo.RunOnMain(func() { v.clipboardGuard.pending = true })
+	}
+}
 
 type ClipboardText struct {
 	Focused bool   `json:"focused"`
@@ -64,7 +94,7 @@ func (v *Viewer) ReadClipboard(ctx context.Context, id string) (ClipboardText, e
 			err = nil // Files/images are not an empty text clipboard.
 			return
 		}
-		if err == nil {
+		if err == nil && !v.clipboardGuard.withhold(data) {
 			result.Text = string(data)
 			err = validClipboardText(result.Text)
 			result.HasText = err == nil
