@@ -142,7 +142,7 @@ func TestUploadConflict(t *testing.T) {
 		if err := os.WriteFile(name, []byte(content), 0600); err != nil {
 			t.Fatal(err)
 		}
-		return s.upload(t.Context(), name, "/", func(filename string) (uploadChoice, error) {
+		return s.upload(t.Context(), name, "/", nil, func(filename string) (uploadChoice, error) {
 			if content == "original" || filename != "report.txt" {
 				t.Fatalf("unexpected conflict for %q", filename)
 			}

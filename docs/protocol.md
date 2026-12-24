@@ -185,8 +185,11 @@ boolean  TRUE                         # want_reply
 | --- | --- | --- |
 | `root` | string | 授权文件根目录在宿主机上的绝对路径，供 UI 显示 |
 | `home` | boolean | 该根目录是否为 Agent 运行账户的主目录 |
-| `permissions` | object，可选 | 当前会话的有效权限。布尔字段 `upload`、`download` 和 `list` 分别表示允许上传、下载和列目录 |
+| `permissions` | object，可选 | 当前会话的有效权限。布尔字段 `upload`、`download`、`list` 和 `paste` 分别表示允许上传、下载、列目录和从本机粘贴 |
 | `maxUploadBytes` | integer，可选 | 单文件上传上限，单位为字节。允许上传时，Agent 将 `sftp.max_file_size_mib` 换算为字节返回 |
+| `maxPasteBytes` | integer，可选 | 从剪贴板粘贴时的单文件上限，单位为字节。零或缺省表示无额外限制 |
+
+从剪贴板粘贴文件时，Viewer 通过当前会话的 SFTP 上传，沿用原有文件审计。JumpServer 会话要求 NEC 明确返回 `upload: true` 和 `paste: true`。独立连接缺少 `paste` 时沿用上传权限。粘贴批次及重试执行 `maxPasteBytes` 和 `maxUploadBytes` 中较小的正值，普通上传只使用 `maxUploadBytes`。
 
 经 JumpServer 代理时，NEC 应按平台授权和资产限制返回有效权限，可省略宿主机路径。Viewer 按 `upload` 控制上传、拖入文件和新建文件夹，按 `download` 控制下载和双击文件。`list` 明确为 `false` 时跳过目录枚举，允许上传时仍可直接上传。旧版响应如 `{"permissions":{"upload":true,"download":false}}` 未提供 `list`，Viewer 仍尝试列目录。缺少 `permissions` 时沿用旧版交互。
 

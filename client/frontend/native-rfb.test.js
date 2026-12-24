@@ -141,6 +141,25 @@ test('Mac Command maps to Control and paste waits for clipboard sync before key 
     [0x76, 'KeyV', false], [0xffe3, 'ControlLeft', false]]);
 });
 
+test('held Ctrl+V consumes one file selection and repeated V keys, then permits text paste', async () => {
+  const events = [], requests = [];
+  class Base { _handleKeyEvent(...args) { events.push(args); } }
+  const client = new (nativeRFB(Base))();
+  client.beforePaste = async plain => requests.push(plain) === 1;
+  client._handleKeyEvent(0xffe3, 'ControlLeft', true);
+  client._handleKeyEvent(0x76, 'KeyV', true);
+  client._handleKeyEvent(0x76, 'KeyV', true);
+  await client._nativeKeyQueue;
+  client._handleKeyEvent(0x76, 'KeyV', false);
+  client._handleKeyEvent(0x76, 'KeyV', true);
+  client._handleKeyEvent(0x76, 'KeyV', false);
+  client._handleKeyEvent(0xffe3, 'ControlLeft', false);
+  await client._nativeKeyQueue;
+  assert.deepEqual(requests, [true, true]);
+  assert.deepEqual(events, [[0xffe3, 'ControlLeft', true], [0x76, 'KeyV', true],
+    [0x76, 'KeyV', false], [0xffe3, 'ControlLeft', false]]);
+});
+
 test('failed clipboard sync releases modifiers and permits the next paste', async () => {
   const events = [], errors = [];
   class Base { _handleKeyEvent(...args) { events.push(args); } }

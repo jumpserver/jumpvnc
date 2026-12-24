@@ -265,6 +265,12 @@ export function fileList($, { open, download, formatSize, changed }) {
       entries = items;
       sort();
     },
+    allowDownload(allowed) {
+      const hidden = !allowed;
+      if (!ready || all.hidden === hidden) return;
+      all.hidden = hidden;
+      filter();
+    },
     clearSearch() {
       if (document.activeElement !== search || !search.value) return false;
       search.value = '';

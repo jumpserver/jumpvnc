@@ -305,6 +305,17 @@
         <span id="file-location-note" hidden></span>
         <span id="file-upload-limit" hidden><span data-i18n="viewer.files.uploadLimit">单文件上限</span> <strong id="file-upload-size"></strong></span>
       </button>
+      <section id="paste-preview" aria-labelledby="paste-count" hidden>
+        <div class="transfer-details">
+          <strong id="paste-count" role="status"></strong>
+          <span id="paste-limit"></span>
+        </div>
+        <ul id="paste-files"></ul>
+        <div class="dialog-buttons">
+          <button type="button" id="paste-cancel" data-i18n="common.cancel">取消</button>
+          <button type="button" id="paste-confirm" class="primary" data-i18n="viewer.files.pasteHere" aria-describedby="file-location-path" disabled>粘贴到此处</button>
+        </div>
+      </section>
       <footer id="transfer-area" hidden>
         <div class="transfer-details">
           <div role="status">

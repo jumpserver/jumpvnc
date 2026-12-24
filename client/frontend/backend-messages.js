@@ -5,6 +5,12 @@ import { getLocale } from './i18n.js';
 // the web UI can switch languages without changing the Go API.
 const english = new Map(Object.entries({
   '剪贴板连接已过期': 'Clipboard connection expired.',
+  '文件服务正在连接，请稍后再粘贴': 'Connecting to the file service. Try pasting again shortly.',
+  '当前连接不允许粘贴文件': 'This connection does not allow pasting files.',
+  '未获得粘贴授权，请使用文件传输上传': 'File paste permission is unavailable. Upload through File Transfer instead.',
+  '无法读取本机文件，请重新复制': 'Cannot read the local file. Copy it again.',
+  '只能粘贴普通文件，文件夹请使用「上传文件夹」': 'Only regular files can be pasted. Use “Upload folder” for folders.',
+  '粘贴已失效，请重新复制文件': 'This selection has expired. Copy the files again.',
   '剪贴板文本超过 1 MiB': 'Clipboard text exceeds 1 MiB.',
   '剪贴板包含无效文本': 'Clipboard contains invalid text.',
   '远程路径无效': 'Invalid remote path.',

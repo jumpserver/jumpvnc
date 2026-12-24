@@ -94,6 +94,10 @@ func (b *transferBatch) plan(ctx context.Context, s *session, local *localFolder
 		if !info.IsDir() {
 			return errUnsupportedEntry
 		}
+		// A copied file may have been replaced by a directory since preview.
+		if b.paste != nil {
+			return errSelectionChanged
+		}
 		result.Folder = true
 		preparing(result.Name)
 		if err := ctx.Err(); err != nil {
@@ -313,7 +317,7 @@ func (b *transferBatch) uploadItem(ctx context.Context, s *session, i transferIt
 		choose := resolve
 		resolve = func(string) (uploadChoice, error) { return choose(i.name()) }
 	}
-	return s.uploadFrom(ctx, local.root, filepath.FromSlash(i.rel), dir, resolve, report)
+	return s.uploadFrom(ctx, local.root, filepath.FromSlash(i.rel), dir, nil, resolve, report)
 }
 
 func (b *transferBatch) downloadItem(ctx context.Context, s *session, i transferItem, root *os.Root, report func(Progress)) error {

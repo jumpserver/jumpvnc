@@ -60,14 +60,16 @@ export function formatUploadLimit(bytes) {
   return bytes + ' ' + units[i];
 }
 
-export function fileLocationInfo(location) {
+export function fileLocationInfo(location, pasting = false) {
   const p = location?.permissions;
   if (p?.upload === false) {
     return p.download
       ? { access: 'read-only', label: t('viewer.files.readOnly'), note: t('viewer.files.note.readOnly'), limit: '' }
       : { access: 'browse-only', label: t('viewer.files.browseOnly'), note: t('viewer.files.note.browseOnly'), limit: '' };
   }
-  const limit = formatUploadLimit(location?.maxUploadBytes);
+  const upload = location?.maxUploadBytes;
+  const paste = pasting && location?.maxPasteBytes;
+  const limit = formatUploadLimit(paste && (!upload || paste < upload) ? paste : upload);
   let note = '';
   if (p?.list === false) note = t('viewer.files.noListing');
   else if (!limit && !location?.root) note = t('viewer.files.note.noRoot');
