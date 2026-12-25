@@ -51,12 +51,8 @@ func (m *Manager) ShowSelectionMenu(ctx context.Context, x, y int, deleteLabel s
 	menu := mygo.NewMenu([]*mygo.MenuItem{
 		{Label: deleteLabel, Click: func(*mygo.MenuItem, *mygo.Window) { chosen = true }},
 	})
-	mygo.RunOnMain(func() {
-		if m.tabBarVisible(win.IsFullScreen()) {
-			y += tabBarHeight
-		}
-		menu.PopupAt(win, x, y)
-	})
+	// The library now includes the title bar in its own viewport.
+	mygo.RunOnMain(func() { menu.PopupAt(win, x, y) })
 	return chosen
 }
 
