@@ -125,7 +125,7 @@ On macOS, open the DMG for your chip and drag JumpVNC into Applications. On Wind
 #### Standalone Viewer
 
 1. Add a connection, select **SVNC** and enter a connection name, a reachable server address and the configured port (default `5922`). Leave **Advanced settings → SSH username** set to `vncuser`.
-2. Click **Save connection**, double-click the saved connection and enter the full connection password when prompted. On macOS, you can also enter the password when adding the connection and select **Save connection password**.
+2. Click **Save connection**, double-click the saved connection and enter the full connection password when prompted. On Windows and macOS, you can also enter the password when adding the connection and select **Save connection password**.
 3. On first connection, compare the SSH host fingerprint shown in the Viewer with the one on the server. Trust the host only if they match.
 
 #### Through JumpServer

@@ -25,7 +25,7 @@ button.danger { color: #bc4d4d; border-color: #ebdada; background: #fff; width: 
 button.danger:hover:enabled { background: #fff4f4; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
 
-#control-center, #floating-toolbar, #disconnect-confirm {
+#control-center, #floating-toolbar, #disconnect-confirm, #credentials-dialog, #connection-dialog {
   --accent: #117863;
   --muted: #59676a;
   --border: #dce3e2;
@@ -51,7 +51,7 @@ button.danger:hover:enabled { background: #fff4f4; }
 }
 :is(#control-center, #floating-toolbar) button:hover:enabled { background: var(--surface); }
 :is(#control-center, #floating-toolbar) button:enabled:active { background: var(--selected); }
-:is(#control-center, #floating-toolbar, #disconnect-confirm) :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+:is(#control-center, #floating-toolbar, #disconnect-confirm, #credentials-dialog, #connection-dialog) :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 :is(#control-center, #floating-toolbar) svg {
   flex: none; width: 16px; height: 16px; fill: none; stroke: currentColor;
   stroke-linejoin: round; stroke-linecap: round; stroke-width: 1.75;
@@ -211,7 +211,7 @@ body:has(#floating-toolbar.pinned) #end-pan { top: 58px; }
 }
 #connection-overlay small { font: inherit; font-weight: 500; color: rgb(255 255 255 / 82%); }
 #connection-view { position: absolute; inset: 0; display: grid; justify-items: center; align-items: safe center; overflow: auto; padding: 30px; background: #f3f4f6; }
-#connection-dialog { width: min(480px, calc(100vw - 48px)); padding: 26px; }
+#connection-dialog { width: min(480px, calc(100vw - 48px)); }
 #connect-form { width: 100%; }
 .connection-state { max-width: 480px; padding: 28px; font-size: 14px; text-align: center; }
 .connection-state h2 { font-size: 18px; font-weight: 550; color: #626c79; }
@@ -219,7 +219,6 @@ body:has(#floating-toolbar.pinned) #end-pan { top: 58px; }
 #state-error { margin-top: 18px; line-height: 1.6; color: #a43f3f; overflow-wrap: anywhere; }
 #cancel-reconnect { margin-top: 22px; }
 #state-actions { display: flex; justify-content: center; gap: 9px; margin-top: 22px; }
-#connect-form h2 { font-size: 19px; font-weight: 600; margin-bottom: 22px; }
 .fields { display: grid; grid-template-columns: minmax(0, 1.8fr) minmax(0, 1fr); gap: 14px; }
 .identity-field > div { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; margin-top: 6px; }
 .wide { grid-column: 1 / -1; }
@@ -519,7 +518,19 @@ body:has(#unlock-prompt[open]) #unlock-dialog { visibility: hidden; }
 #clipboard-status[data-error="true"] { color: #c43838; }
 #host-key-dialog p { margin: 14px 0; line-height: 1.6; color: #747c87; }
 #host-key-fingerprint { display: block; padding: 12px; border-radius: 6px; background: #f3f4f6; overflow-wrap: anywhere; font-size: 11px; }
-#credentials-dialog { width: min(400px, 90vw); }
-#credentials-dialog h2 { margin-bottom: 14px; }
+#credentials-dialog { width: min(400px, calc(100vw - 32px)); }
+:is(#credentials-dialog, #connection-dialog) { padding: 16px; border-color: var(--border); box-shadow: var(--shadow); }
+:is(#credentials-dialog, #connection-dialog) label { color: var(--muted); }
+:is(#credentials-dialog, #connection-dialog) .checkbox-row { margin-top: 0; font-size: 13px; color: inherit; }
+:is(#credentials-dialog, #connection-dialog) .dialog-buttons { flex-wrap: wrap; margin-top: 16px; }
+:is(#credentials-dialog, #connection-dialog) .dialog-buttons button { min-height: 30px; padding: 0 10px; font-weight: 500; }
+:is(#credentials-dialog, #connection-dialog) .primary { background: var(--accent); border-color: transparent; }
+:is(#credentials-dialog, #connection-dialog) .primary:hover:enabled { background: #0c6754; }
+#credentials-dialog .fields input { height: 30px; padding: 0 8px; border-radius: 6px; border-color: var(--border); color: #233132; }
+#credentials-dialog footer { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 16px; }
+#credentials-dialog .checkbox-row { gap: 8px; cursor: pointer; }
+#credentials-remember { margin: 0; }
+#credentials-dialog .dialog-buttons { margin: 0 0 0 auto; }
 #credentials-message:empty { display: none; }
-#credentials-message { margin-bottom: 18px; color: #747c87; line-height: 1.6; }
+#credentials-message { margin-bottom: 12px; color: var(--muted); }
+#credentials-message[data-error="true"] { color: #b23d38; }
