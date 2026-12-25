@@ -83,6 +83,7 @@ var (
 )
 
 type managementWindow struct {
+	confirmMode, confirmSeconds, confirmSave, confirmHint           uintptr
 	window, status, start, stop, restart, lastError, version        uintptr
 	sshListenInput, sshUserInput, sshSave, fingerprint              uintptr
 	accessInfo, accessUser, accessPassword, accessGrant, accessHint uintptr
@@ -177,6 +178,9 @@ func (t *windowsTray) updatePanel() {
 	setControlEnabled(t.panel.restart, t.service.canStop())
 	setControlEnabled(t.panel.lastError, t.service.currentError() != nil || t.registration != nil)
 	canApply := t.canApplyPanelSettings()
+	if t.panel.confirmSave != 0 {
+		setControlEnabled(t.panel.confirmSave, canApply && t.panel.rootEnabled)
+	}
 	setControlEnabled(t.panel.sshSave, canApply && t.panel.rootEnabled)
 	if canApply {
 		t.panel.updateRootSave()
@@ -284,7 +288,7 @@ func (t *windowsTray) panelProc(hwnd uintptr, message uint32, wParam, lParam uin
 				t.refreshPanelSettings(true)
 			}
 			t.showConnections(false)
-		case idSectionService, idSectionSSH, idSectionPassword, idSectionFiles, idSectionAccess, idSectionAdvanced:
+		case idSectionService, idSectionSSH, idSectionPassword, idSectionFiles, idSectionAccess, idSectionAdvanced, idSectionConfirm:
 			if !t.panel.remote.visible {
 				t.setPanelPage(command)
 			}
@@ -298,6 +302,12 @@ func (t *windowsTray) panelProc(hwnd uintptr, message uint32, wParam, lParam uin
 			if t.panel.rootEnabled {
 				t.browsePanelRoot()
 			}
+		case idConfirmMode:
+			if notification == 1 {
+				t.panel.updateConfirmation()
+			}
+		case idConfirmSave:
+			t.saveConfirmation()
 		case idSSHSave:
 			t.savePanelSSH()
 		case idConnectionCopy, idAccessPassword:

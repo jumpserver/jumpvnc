@@ -173,7 +173,7 @@ func (p *managementWindow) drawItem(d *panelDrawItem) bool {
 		panelFill(d.DC, panelRect{r.Left + 4, r.Bottom - 7, r.Right - 4, r.Bottom - 6}, fg)
 	} else {
 		id := uintptr(d.ID)
-		section := id == idSectionService || id == idSectionFiles || id == idSectionAccess || id == idSectionAdvanced
+		section := id == idSectionService || id == idSectionConfirm || id == idSectionFiles || id == idSectionAccess || id == idSectionAdvanced
 		tab := id == menuConnections || id == idRemoteBack || id == menuAbout
 		selected := id == p.layout.current || (id == idRemoteBack && p.layout.current != menuConnections && p.layout.current != menuAbout)
 		if id == idSectionAdvanced && p.layout.current >= idSectionSSH && p.layout.current <= idSectionPassword {
@@ -195,7 +195,7 @@ func (p *managementWindow) drawItem(d *panelDrawItem) bool {
 		border := bg
 		if !tab && !section {
 			border = panelLine
-			if (id == idSSHSave || id == idPasswordSave || id == idRootSave) && d.State&4 == 0 {
+			if (id == idSSHSave || id == idPasswordSave || id == idRootSave || id == idConfirmSave) && d.State&4 == 0 {
 				bg, border, fg = panelGreen, panelGreen, panelWhite
 			}
 			if id == idCheckUpdate && p.about.download && d.State&4 == 0 {

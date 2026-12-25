@@ -15,6 +15,10 @@ const (
 	idSectionFiles
 	idSectionAccess
 	idSectionAdvanced
+	idSectionConfirm
+	idConfirmMode
+	idConfirmSeconds
+	idConfirmSave
 )
 
 type panelLayout struct {
@@ -123,7 +127,12 @@ func (t *windowsTray) createPanelControls() error {
 	button("JumpServer 接入", idSectionAccess, 12, 116, panelSidebarWidth-24)
 	button("服务", idSectionService, 12, 158, panelSidebarWidth-24)
 	button("文件传输", idSectionFiles, 12, 200, panelSidebarWidth-24)
-	button("高级设置", idSectionAdvanced, 12, 242, panelSidebarWidth-24)
+	if t.registration != nil {
+		button("连接确认", idSectionConfirm, 12, 242, panelSidebarWidth-24)
+		button("高级设置", idSectionAdvanced, 12, 284, panelSidebarWidth-24)
+	} else {
+		button("高级设置", idSectionAdvanced, 12, 242, panelSidebarWidth-24)
+	}
 
 	page = idSectionAccess
 	heading("JumpServer 接入", 0, 268, 77, 460)
@@ -173,6 +182,21 @@ func (t *windowsTray) createPanelControls() error {
 	p.passwordHint = label("", idPasswordHint, 268, 294, 452, 63)
 	p.passwordSave = button("保存并应用", idPasswordSave, 604, 372, 116)
 
+	if t.registration != nil {
+		page = idSectionConfirm
+		heading("连接确认", 0, 268, 77, 460)
+		label("接入方式", 0, 268, 137, 220, 22)
+		p.confirmMode = add("COMBOBOX", "", idConfirmMode, wsTabStop|cbsDropDownList|wsVScroll, 0, 268, 165, 242, 150)
+		label("等待确认时间", 0, 534, 137, 180, 22)
+		p.confirmSeconds = add("COMBOBOX", "", idConfirmSeconds, wsTabStop|cbsDropDownList|wsVScroll, 0, 534, 165, 186, 150)
+		for h, options := range map[uintptr][]string{p.confirmMode: {"无需确认", "始终确认", "仅有人使用时确认"}, p.confirmSeconds: {"15 秒", "30 秒", "60 秒"}} {
+			for _, text := range options {
+				sendMessage.Call(h, cbAddString, 0, uintptr(unsafe.Pointer(windows.StringToUTF16Ptr(text))))
+			}
+		}
+		p.confirmHint = label("", 0, 268, 218, 452, 92)
+		p.confirmSave = button("保存并应用", idConfirmSave, 604, 372, 116)
+	}
 	page = idSectionFiles
 	heading("文件传输", 0, 268, 77, 460)
 	label("访问模式", 0, 268, 137, 180, 22)
