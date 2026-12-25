@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"unsafe"
 
+	"github.com/jumpserver/jumpvnc/internal/updates"
 	"golang.org/x/sys/windows"
 )
 
@@ -57,7 +58,7 @@ func (t *windowsTray) createPanelControls() error {
 		if page != 0 {
 			l.pages[page] = append(l.pages[page], handle)
 		}
-		l.side[handle] = x < panelSidebarWidth && y >= panelHeaderHeight
+		l.side[handle] = page != menuAbout && x < panelSidebarWidth && y >= panelHeaderHeight
 		return handle
 	}
 	label := func(text string, id, x, y, w, h uintptr) uintptr {
@@ -79,11 +80,29 @@ func (t *windowsTray) createPanelControls() error {
 	}
 	heading("JumpVNC", 0, 20, 13, 135)
 	configurable := t.canConfigure()
+	button("当前连接", menuConnections, 174, 12, 84)
+	aboutX := uintptr(266)
 	if configurable {
-		button("当前连接", menuConnections, 174, 12, 84)
 		button("设置", idRemoteBack, 266, 12, 64)
+		aboutX = 338
 	}
+	p.about.tab = button("关于", menuAbout, aboutX, 12, 64)
 	p.status = add("STATIC", "", idPanelStatus, ssNoPrefix|2, 0, 510, 20, 230, 23) // SS_RIGHT
+
+	page = menuAbout
+	heading(productName, 0, 54, 89, 475)
+	if updates.IsStable(t.updates.version) {
+		p.about.version = button(t.updates.version, idUpdateVersion, 50, 119, 1)
+		p.layout.sizeVersionLink(p.about.version, t.updates.version)
+	} else {
+		label(t.updates.version, idUpdateVersion, 54, 126, 490, 24)
+	}
+	p.about.check = button("检查更新", idCheckUpdate, 602, 98, 104)
+	p.about.automatic = add("BUTTON", "自动检查更新", idAutomaticUpdate, wsTabStop|3, 0, 54, 166, 128, 26) // BS_AUTOCHECKBOX
+	p.about.hint = label("", 0, 192, 171, 514, 24)
+	p.about.status = label("", idUpdateStatus, 54, 225, 652, 26)
+	p.about.release = button("", idReleaseVersion, 128, 218, 1)
+	p.about.notes = add("EDIT", "", idUpdateNotes, esReadOnly|esMultiline|wsVScroll|wsTabStop, 0, 54, 257, 652, 160)
 
 	page = menuConnections
 	p.remote.heading = label("桌面连接", idRemoteLabel, 20, 80, 185, 22)
@@ -187,12 +206,13 @@ func (t *windowsTray) setPanelPage(next uintptr) {
 		setControlText(p.version, t.serverVersion())
 	}
 	l.current = next
-	if next != menuConnections {
+	settings := next != menuConnections && next != menuAbout
+	if settings {
 		l.section = next
 	}
 	for page, handles := range l.pages {
 		for _, h := range handles {
-			show := page == next || (page == settingsSidebar && next != menuConnections)
+			show := page == next || (page == settingsSidebar && settings)
 			cmd := uintptr(swHide)
 			if show {
 				cmd = 5
@@ -202,6 +222,18 @@ func (t *windowsTray) setPanelPage(next uintptr) {
 	}
 	// Redraw tab selection and the divider after changing visible controls.
 	user32.NewProc("RedrawWindow").Call(p.window, 0, 0, 0x85) // INVALIDATE | ERASE | ALLCHILDREN
+}
+
+// Keep the clickable area and focus ring close to the actual version text.
+func (l *panelLayout) sizeVersionLink(h uintptr, version string) {
+	dc, _, _ := user32.NewProc("GetDC").Call(h)
+	prev, _, _ := panelSelect.Call(dc, l.bodyFont)
+	var rect panelRect
+	panelDrawText.Call(dc, uintptr(unsafe.Pointer(windows.StringToUTF16Ptr(version))), ^uintptr(0),
+		uintptr(unsafe.Pointer(&rect)), 0x420) // DT_CALCRECT | DT_SINGLELINE
+	panelSelect.Call(dc, prev)
+	user32.NewProc("ReleaseDC").Call(h, dc)
+	user32.NewProc("SetWindowPos").Call(h, 0, 0, 0, uintptr(rect.Right)+8, 32, 0x16) // NOMOVE | NOZORDER | NOACTIVATE
 }
 
 func (l *panelLayout) dispose() {

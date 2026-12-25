@@ -145,6 +145,11 @@ See the [Viewer guide](client/README.md) for more operations. For legacy deploym
 
 ### Upgrades and password changes
 
+JumpVNC Server never installs updates automatically. The service itself does not contact GitHub to check for updates.
+
+- **Windows** — Right-click the JumpVNC tray icon and choose **关于 → 检查更新** (About → Check for updates). On stable releases, the tray checks once a day by default. Each user can turn off **自动检查更新** (Check automatically) in **关于** (About).
+- **Linux** — Run `/opt/jumpvnc/bin/jumpvnc-server --check-update` to check manually.
+
 Run the new Windows installer or run `bash install.sh` from the new Linux package as the original desktop user. The installer keeps the existing host key.
 
 - Single-password installations keep the current password.

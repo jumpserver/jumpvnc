@@ -78,6 +78,9 @@ body.in-settings {
 #settings-sidebar .nav-item { min-height: 34px; margin-bottom: 3px; }
 #settings-sidebar .nav-item.selected { background: #dce4e1; box-shadow: none; }
 #settings-sidebar footer { margin-top: auto; padding-bottom: 0; border: 0; }
+.has-update::after { content: ""; flex: none; width: 6px; height: 6px; border-radius: 50%; background: #b23d38; }
+#manager-settings.has-update { position: relative; }
+#manager-settings.has-update::after { position: absolute; top: 2px; right: 2px; box-shadow: 0 0 0 1px #ecf0f0; }
 #preferences { min-width: 0; overflow: auto; padding: 3px 24px 32px 28px; font-size: 14px; }
 #preferences section { max-width: 652px; scroll-margin-block: 12px; }
 #prefs-desktop { margin-top: 30px; }
@@ -97,9 +100,29 @@ body.in-settings {
 #prefs-about header { display: flex; align-items: center; gap: 14px; }
 #prefs-about header h3 { font-size: 20px; margin: 0 0 2px; }
 #prefs-about .product-intro { margin: 16px 0; color: inherit; font-size: 14px; }
-#prefs-about a { color: #206e60; text-decoration: none; }
-#prefs-about a:hover { text-decoration: underline; }
+#prefs-about a[href] { color: #206e60; text-decoration: none; }
+#prefs-about a[href]:hover { text-decoration: underline; }
+#prefs-about .version-link { color: inherit; overflow-wrap: anywhere; }
+#prefs-about .version-link[href] { color: #117863; text-decoration: underline; text-underline-offset: 3px; }
+#prefs-about .version-link[href]:hover { color: #0e6957; }
+#prefs-about .version-link[href]:active { color: #095a4b; }
 #prefs-about .icon { width: 15px; }
+#check-update {
+  flex: none; min-width: 84px; height: 30px; margin-left: auto; padding: 0 12px;
+  font-size: 13px; font-weight: 500; color: #233132; border-color: #dce3e2;
+}
+#check-update:lang(en) { min-width: 150px; }
+#check-update[aria-disabled="true"] { background: #fff; opacity: .45; cursor: default; }
+#check-update.download { color: white; background: #117863; border-color: transparent; }
+#check-update.download:hover { background: #0e6957; }
+#check-update.download:active { background: #095a4b; }
+#prefs-about :focus-visible, #auto-update:focus-visible { outline: 2px solid #117863; outline-offset: 1px; }
+#prefs-about #update-status { margin-top: 8px; text-align: right; font-size: 13px; color: #59676a; }
+#prefs-about #update-status.error { color: #b23d38; }
+#update-available { margin-top: 16px; padding: 16px 0; border-block: 1px solid #dce3e2; }
+#update-version { margin: 0; color: #233132; font-size: 15px; font-weight: 600; }
+#update-available p { margin-top: 8px; font-size: 13px; color: #59676a; }
+#update-notes { white-space: pre-line; overflow-wrap: anywhere; user-select: text; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 6; overflow: hidden; }
 .toolbar { --app-region: no-drag; display: flex; align-items: center; gap: 5px; flex: none; }
 .toolbar .icon { width: 16px; height: 16px; }
 .toolbar-divider { height: 15px; border-left: 1px solid #e5e9e7; margin: 0 3px; }

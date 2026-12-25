@@ -14,6 +14,7 @@ import (
 type Manager struct {
 	store          *libraryStore
 	viewer         *Viewer
+	managed        bool
 	window         *mygo.Window // The workspace and its tabs belong to the UI thread.
 	tabs           []*workspaceTab
 	selected       int
@@ -28,8 +29,6 @@ type Manager struct {
 	importsMu      sync.Mutex
 	pendingImports []string
 }
-
-func (*Manager) ViewerVersion() string { return mygo.App.Version() }
 
 func (m *Manager) Library() (Library, error)                   { return m.store.read() }
 func (*Manager) Defaults() Profile                             { return defaultProfile() }

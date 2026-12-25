@@ -287,7 +287,7 @@ func main() {
 		return
 	}
 	viewer := &Viewer{sessions: make(map[*mygo.Page]*viewerSession)}
-	manager := &Manager{viewer: viewer, confirmExit: true}
+	manager := &Manager{viewer: viewer, confirmExit: true, managed: launch != nil}
 	mygo.Bind(manager)
 	mygo.Bind(viewer)
 	mygo.App.OnOpenFile(manager.queueImport)
