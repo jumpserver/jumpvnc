@@ -21,6 +21,7 @@ import { desktopDisconnectMessage, desktopDisconnectState } from './windows-reco
 import { fileList } from './file-list.js';
 import { fileTransfers } from './file-transfer.js';
 import { initializeI18n, t } from './i18n.js';
+import { diagnose, renderDiagnosis, renderRows } from './svnc-diagnostics.js';
 import { errorText as errorMessage } from './backend-messages.js';
 import { autoReconnect, reconnectProfile } from './auto-reconnect.js';
 
@@ -69,6 +70,7 @@ const fileService = backgroundFiles(call, showFileService);
 let connecting = false;
 let disconnecting = false;
 let savedProfile;
+let connectionTransport;
 let fromJumpServer = false;
 // A downloaded file supplies its own endpoint and host key. Keep clipboard sharing explicit.
 let fromJumpServerFile = false;
@@ -340,12 +342,50 @@ function status(message) {
   $('state-title').textContent = message;
 }
 
+function diagnosticMessage(id, value) {
+  const diagnosis = diagnose(connectionTransport, value);
+  renderDiagnosis($(id + '-details'), diagnosis, text => call('CopyDiagnostics', text));
+  return diagnosis?.message || value;
+}
+
+const diagnosisToggle = $('state-diagnosis-toggle');
+const diagnosisDetails = $('state-error-details');
+const diagnosisCopy = $('state-diagnosis-copy');
+let connectionDiagnosis;
+
+function expandDiagnosis(expanded) {
+  diagnosisToggle.setAttribute('aria-expanded', String(expanded));
+  diagnosisDetails.hidden = !expanded;
+}
+
+diagnosisToggle.addEventListener('click', () => expandDiagnosis(diagnosisDetails.hidden));
+diagnosisCopy.addEventListener('click', async () => {
+  const current = connectionDiagnosis;
+  if (!current) return;
+  try {
+    await call('CopyDiagnostics', current.text);
+    if (current !== connectionDiagnosis) return;
+    diagnosisCopy.querySelector('span').textContent = t('svnc.Copied');
+    diagnosisDetails.querySelector('p').hidden = true;
+  } catch {
+    if (current === connectionDiagnosis) diagnosisDetails.querySelector('p').hidden = false;
+  }
+});
+
 function showConnectionError(message, detail = '') {
+  connectionDiagnosis = diagnose(connectionTransport, message);
+  $('connection-view').classList.toggle('svnc-error', !!connectionDiagnosis);
+  diagnosisToggle.hidden = !connectionDiagnosis;
+  expandDiagnosis(false);
+  renderRows(diagnosisDetails.querySelector('dl'), connectionDiagnosis);
+  diagnosisCopy.querySelector('span').textContent = t('svnc.CopyShort');
+  diagnosisDetails.querySelector('p').hidden = true;
+  if (connectionDiagnosis) status(connectionDiagnosis.title);
   $('connect-error').title = $('state-error').title = detail;
-  $('connect-error').textContent = message;
+  $('connect-error').textContent = connectionDiagnosis?.message || message;
   $('connect-error').hidden = !message;
-  $('state-error').textContent = message;
-  $('state-error').hidden = !message;
+  $('state-error').textContent = connectionDiagnosis?.hint ?? message;
+  $('state-error').hidden = !$('state-error').textContent;
 }
 
 function syncTabFiles() {
@@ -415,7 +455,10 @@ function showFileService(state, location) {
       timeout: t('viewer.files.serviceTimeout'),
       failed: t('viewer.files.serviceFailed'),
     };
-    $('file-service-message').textContent = blocked ? messages.denied : messages[state];
+    const code = blocked || state === 'denied' ? 'SVNC-4001' : 'SVNC-4002';
+    const value = connectionTransport === 'subsystem' && state !== 'loading'
+      ? code : blocked ? messages.denied : messages[state];
+    $('file-service-message').textContent = diagnosticMessage('file-service-message', value);
   }
   fileLocation = location;
   updateFileLocation();
@@ -444,7 +487,7 @@ function applySavedServer(server) {
   serverName = server.name;
   document.title = serverName + ' · JumpVNC';
   setProfile(form, server.profile);
-  $('state-endpoint').textContent = desktopEndpoint(server.profile);
+  $('state-endpoint').textContent = fromJumpServer ? serverName : desktopEndpoint(server.profile);
 }
 
 async function saveProfile(profile, values) {
@@ -453,7 +496,7 @@ async function saveProfile(profile, values) {
 }
 
 function showConnectionForm() {
-  showConnectionError('');
+  $('connect-error').hidden = true;
   editingSnapshot = profileFromForm(form);
   syncControls();
   $('connection-dialog').showModal();
@@ -468,7 +511,7 @@ function cancelConnectionForm() {
 function promptDesktopCredentials(profile, fields, message = '') {
   const rejected = savedProfile.storedPassword && rejectedVNCRevision === (savedProfile.passwordRef || '');
   if (!message && fields.includes('vncPassword') && rejected) message = t('viewer.status.previousAuthFailed');
-  return promptCredentials(profile, fields, message, fromJumpServer || fromJumpServerFile ? null : saveProfile);
+  return promptCredentials(profile, fields, diagnosticMessage('credentials-message', message), fromJumpServer || fromJumpServerFile ? null : saveProfile);
 }
 
 async function connect({ reloadSaved = false } = {}) {
@@ -499,7 +542,9 @@ async function connect({ reloadSaved = false } = {}) {
       $('connection-dialog').close();
     }
     profile = connectionAttempt(form, savedProfile, rejectedVNCRevision);
-    $('state-endpoint').textContent = desktopEndpoint(profile);
+    // A one-time connection can use a different protocol than the saved profile.
+    connectionTransport = profile.transport;
+    $('state-endpoint').textContent = fromJumpServer ? serverName : desktopEndpoint(profile);
     showPanel(null);
     status(profile.transport === 'subsystem' ? t('viewer.status.connectingSvnc') : t('viewer.status.connectingVnc'));
     const missing = fromJumpServer ? [] : missingCredentials(profile);
@@ -553,7 +598,7 @@ function attachDesktop(profile, connection) {
   let desktopName = '';
   const updateEndpoint = () => {
     if (client !== rfb) return;
-    const endpoint = desktopEndpoint(profile);
+    const endpoint = fromJumpServer ? serverName : desktopEndpoint(profile);
     const host = profile.transport === 'forward' ? profile.vncHost || '127.0.0.1' : profile.host;
     const port = profile.transport === 'forward' ? profile.vncPort : profile.port;
     $('diag-endpoint').textContent = `${host.includes(':') && !host.startsWith('[') ? '[' + host + ']' : host}:${port}`;
@@ -609,7 +654,7 @@ function attachDesktop(profile, connection) {
   rfb.addEventListener('securityfailure', () => {
     if (!current()) return;
     if (savedProfile.storedPassword) rejectedVNCRevision = savedProfile.passwordRef || '';
-    disconnect(t('viewer.status.vncAuthFailed'));
+    disconnect(profile.transport === 'subsystem' ? 'SVNC-3003' : t('viewer.status.vncAuthFailed'));
   });
   rfb.addEventListener('credentialsrequired', async ({ detail }) => {
     if (!current()) return;
@@ -631,6 +676,10 @@ function attachDesktop(profile, connection) {
   rfb.addEventListener('disconnect', (event) => {
     if (!current()) return;
     const target = reconnect.active ? profile : reconnectProfile(profile, { connected, fromJumpServer, fromJumpServerFile });
+    if (!connected && profile.transport === 'subsystem') {
+      disconnect('SVNC-0000', '', { profile: target });
+      return;
+    }
     disconnect(desktopDisconnectMessage(connected, event.detail.clean, rfb.failureReason), rfb.failureReason, { profile: target });
   });
   rfb.addEventListener('connect', showDesktop, { once: true });
@@ -699,6 +748,7 @@ async function disconnect(message = '', detail = '', { profile, timedOut, manual
       showConnectionError('');
       reconnect.schedule(profile);
     } else {
+      connectionTransport = undefined;
       reconnect.stop();
     }
     syncControls();

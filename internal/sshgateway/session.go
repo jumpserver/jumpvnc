@@ -93,8 +93,10 @@ func rejectRequest(req *ssh.Request, log *slog.Logger) {
 func (s *Server) vncSubsystem(ctx context.Context, channel ssh.Channel, requests <-chan *ssh.Request, req *ssh.Request, log *slog.Logger) {
 	backend, err := s.dialVNC(ctx)
 	if err != nil {
+		// Out-of-band, so neither old viewers nor RFB readers see extra bytes.
+		_, _ = channel.SendRequest("svnc-error@jumpvnc", false, []byte("SVNC-3001"))
 		rejectRequest(req, log)
-		log.Info("vnc.subsystem", "result", "failed", "reason", "backend_unavailable")
+		log.Info("vnc.subsystem", "result", "failed", "reason", "backend_unavailable", "svnc_code", "SVNC-3001")
 		return
 	}
 	defer backend.Close()

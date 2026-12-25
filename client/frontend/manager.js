@@ -635,11 +635,68 @@ $('language').addEventListener('change', event => setLocale(event.target.value))
 function syncTabLabels() {
   call('SetTabLabels', t('manager.tabs.library'), t('common.close'), t('viewer.diagnostics.title'), t('viewer.files.title')).catch(console.error);
 }
-window.mygo.on('library-titlebar', ({ Left, Right, Height }) => {
+function desktopTab(id) {
+  const tab = element('div', 'desktop-tab');
+  tab.dataset.id = id;
+  const monitor = element('button', 'icon-button tab-monitor');
+  const name = element('button', 'tab-name');
+  const close = element('button', 'icon-button tab-close');
+  monitor.append(icon('monitor'));
+  close.append(icon('close'));
+  tab.append(monitor, name, close);
+  tab.addEventListener('click', event => {
+    const button = event.target.closest('button');
+    const action = button === close ? 'close' : button === monitor ? 'network' : 'select';
+    const rect = monitor.getBoundingClientRect();
+    call('LibraryTabAction', id, action, rect.left + rect.width / 2).catch(console.error);
+  });
+  return tab;
+}
+
+function syncDesktopTabs(tabs) {
+  const list = $('desktop-tabs');
+  $('workspace-tabs').hidden = !tabs.length;
+  // Keep focus and horizontal scroll as signal strength changes.
+  const existing = new Map([...list.children].map(node => [node.dataset.id, node]));
+  for (const { ID, Title, Online, Color } of tabs) {
+    const tab = existing.get(ID) || desktopTab(ID);
+    existing.delete(ID);
+    const [monitor, name, close] = tab.children;
+    name.textContent = name.title = Title;
+    monitor.style.color = Color;
+    monitor.disabled = !Online;
+    monitor.title = t('viewer.diagnostics.title');
+    monitor.setAttribute('aria-label', monitor.title + ' · ' + Title);
+    close.title = t('common.close') + ' ' + Title;
+    close.setAttribute('aria-label', close.title);
+    if (!tab.parentNode) list.append(tab);
+  }
+  for (const node of existing.values()) node.remove();
+}
+
+$('library-tab').addEventListener('click', () => {
+  if (!$('preferences').hidden) showSettings(false);
+});
+$('workspace-tabs').addEventListener('keydown', event => {
+  if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+  const tabs = [...$('workspace-tabs').querySelectorAll('#library-tab, .tab-name')];
+  const index = tabs.indexOf(event.target);
+  if (index < 0) return;
+  event.preventDefault();
+  const next = index + (event.key === 'ArrowRight' ? 1 : -1);
+  tabs[(next + tabs.length) % tabs.length].focus();
+});
+$('desktop-tabs').addEventListener('wheel', event => {
+  if (event.deltaX || event.ctrlKey || event.metaKey) return;
+  event.currentTarget.scrollLeft += event.deltaY;
+});
+$('library-exit-full').addEventListener('click', () => call('ToggleFullScreen').catch(console.error));
+window.mygo.on('library-titlebar', ({ Insets, FullScreen, Tabs }) => {
   const style = document.documentElement.style;
-  style.setProperty('--library-bar-left', Left + 'px');
-  style.setProperty('--library-bar-right', Right + 'px');
-  style.setProperty('--library-bar-height', Height ? Height + 'px' : '');
+  style.setProperty('--library-bar-left', Insets.Left + 'px');
+  style.setProperty('--library-bar-right', Insets.Right + 'px');
+  $('library-exit-full').hidden = !FullScreen;
+  syncDesktopTabs(Tabs || []);
 });
 function downloadUpdate(url) {
   const link = document.createElement('a');

@@ -30,6 +30,8 @@ type session struct {
 	rttHistory  []rttSample
 	ssh         *ssh.Client
 	pingChannel ssh.Channel
+	requestDone chan struct{}
+	failure     string
 	unlock      *desktopUnlock
 	globalMu    sync.Mutex // SSH global requests requiring replies share a single response queue.
 	filesMu     sync.Mutex
@@ -85,7 +87,11 @@ func openSession(p Profile) (*session, string, error) {
 	rawVNC, err := s.openDesktop(ctx, p)
 	if err != nil {
 		s.close()
-		return nil, "", err
+		code := s.desktopFailure()
+		if code == "" {
+			code = "SVNC-3001"
+		}
+		return nil, "", p.connectionFailure(code, err)
 	}
 	s.pingChannel, _ = rawVNC.(ssh.Channel)
 	url, err := s.startBridge(rawVNC)
@@ -276,7 +282,11 @@ func (s *session) openDesktop(ctx context.Context, p Profile) (io.ReadWriteClose
 	if err != nil {
 		return nil, fmt.Errorf("打开桌面通道: %w", err)
 	}
-	go s.desktopRequests(requests)
+	s.requestDone = make(chan struct{})
+	go func() {
+		defer close(s.requestDone)
+		s.desktopRequests(requests)
+	}()
 	ok, err := channel.SendRequest("subsystem", true, ssh.Marshal(struct{ Name string }{"vnc"}))
 	if !stop() || ctx.Err() != nil {
 		channel.Close()
