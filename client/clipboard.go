@@ -168,8 +168,8 @@ func (v *Viewer) pasteSession(ctx context.Context, id string) (*session, error) 
 		return nil, errors.New("文件服务正在连接，请稍后再粘贴")
 	}
 	defer s.filesMu.Unlock()
-	if s.files == nil {
-		return nil, errors.New("文件传输不可用，桌面连接不受影响")
+	if err := s.fileAccessError(); err != nil {
+		return nil, err
 	}
 	p := s.fileLocation().Permissions
 	if p != nil && !p.Upload {

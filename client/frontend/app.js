@@ -66,7 +66,7 @@ window.mygo.on('desktop-foreground', active => {
 });
 
 let connected = false;
-const fileService = backgroundFiles(id => call('OpenFiles', id), showFileService);
+const fileService = backgroundFiles(call, showFileService);
 let connecting = false;
 let disconnecting = false;
 let savedProfile;
@@ -176,7 +176,7 @@ function showPanel(name) {
   showUploadMenu(null);
   filesPanel.hidden = name !== 'files';
   syncTabFiles();
-  if (name === 'files' && connected && fileService.ready) readDirectory(directory);
+  if (name === 'files' && !list.hasAttribute('aria-busy')) readDirectory(directory);
 }
 
 let qualityKey = '';
@@ -414,6 +414,8 @@ function syncControls() {
 function syncFileActions() {
   const count = files.selected.length;
   const ready = files.ready || fileLocation?.permissions?.list === false;
+  // The proxy advertises permissions before it knows whether the asset accepts SFTP.
+  $('file-access').hidden = !ready || !fileLocation?.permissions;
   const actions = fileActions(fileLocation, connected && fileService.ready && ready && !transfers.busy, count);
   $('paste-confirm').disabled = !pendingPaste || !actions.upload;
   $('upload').disabled = !!pendingPaste || !actions.upload;
@@ -426,11 +428,18 @@ function syncFileActions() {
 }
 
 function showFileService(state, location) {
+  if (state === 'denied') {
+    listRequest++;
+    list.removeAttribute('aria-busy');
+    files.reset('');
+    cancelPaste();
+  }
   const service = $('file-service');
   const noList = location?.permissions?.list === false;
   const blocked = noList && !location.permissions.upload;
   service.hidden = fileService.ready && !blocked;
   service.classList.toggle('loading', state === 'loading');
+  $('file-service-advice').hidden = state !== 'denied' && !blocked;
   $('refresh').hidden = !fileService.ready || noList;
   $('download').hidden = noList;
   $('mkdir').hidden = noList;
@@ -759,7 +768,6 @@ function updateFileLocation() {
   $('breadcrumbs').hidden = directory === '/' || noList;
   const { access, label, note, limit } = fileLocationInfo(fileLocation, !!pendingPaste);
   $('file-location').dataset.access = access;
-  $('file-access').hidden = !label;
   $('file-access-label').textContent = label;
   $('file-location').title = noList ? '' : note;
   $('file-location-path').textContent = fileLocationPath(fileLocation, directory) ||
@@ -812,7 +820,7 @@ async function readDirectory(target) {
   files.reset(t('viewer.files.reading'), changedDirectory);
   syncFileActions();
   try {
-    const entries = await call('List', target);
+    const entries = await fileService.request('List', target);
     if (request === listRequest) files.show(entries, !pendingPaste && fileLocation?.permissions?.download !== false);
   } catch (err) {
     if (request === listRequest) files.reset(errorMessage(err), false);
@@ -821,7 +829,7 @@ async function readDirectory(target) {
   }
 }
 
-const transfers = fileTransfers($, call, formatSize, syncControls, target => {
+const transfers = fileTransfers($, fileService.request, formatSize, syncControls, target => {
   if (connected && directory === target) readDirectory(target);
 });
 window.mygo.on('transfer-progress', transfers.progress);
@@ -1075,11 +1083,12 @@ $('mkdir').addEventListener('click', () => {
 $('folder-dialog').addEventListener('close', async () => {
   if ($('folder-dialog').returnValue !== 'create' || $('mkdir').disabled) return;
   const target = directory;
+  const desktop = client;
   try {
-    await call('Mkdir', target, $('folder-name').value);
-    if (directory === target) readDirectory(target);
+    await fileService.request('Mkdir', target, $('folder-name').value);
+    if (client === desktop && directory === target) readDirectory(target);
   } catch (err) {
-    window.alert(errorMessage(err));
+    if (client === desktop && fileService.ready) window.alert(errorMessage(err));
   }
 });
 

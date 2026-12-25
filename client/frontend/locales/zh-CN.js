@@ -36,7 +36,7 @@ export default {
   'svnc.Hint.SVNC-3002': '请联系管理员检查账号和登录策略。',
   'svnc.SVNC-3003': '桌面认证失败',
   'svnc.Hint.SVNC-3003': '请检查服务端的 VNC 认证配置。',
-  'svnc.SVNC-4001': '文件传输不可用，请检查 SFTP 服务和文件权限。',
+  'svnc.SVNC-4001': '文件传输不可用',
   'svnc.SVNC-4002': '文件服务连接失败，请检查 SFTP 服务后重试。',
 
   'common.uncategorized': '未分类',
@@ -392,7 +392,8 @@ export default {
   'viewer.files.offlineAfterConnect': '打开文件传输后显示远程文件',
   'viewer.files.unavailable': '文件传输不可用',
   'viewer.files.loadingService': '正在连接文件服务…',
-  'viewer.files.serviceDenied': '文件服务未启用或当前账号无权访问',
+  'viewer.files.serviceDenied': '文件传输不可用',
+  'viewer.files.serviceAdvice': '请联系管理员检查文件服务和访问权限。',
   'viewer.files.serviceTimeout': '连接文件服务超时',
   'viewer.files.serviceFailed': '暂时无法连接文件服务',
   'viewer.files.retryService': '重试文件服务',

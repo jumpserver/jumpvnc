@@ -36,7 +36,7 @@ export default {
   'svnc.Hint.SVNC-3002': 'Ask your administrator to check the account and sign-in policy.',
   'svnc.SVNC-3003': 'Desktop authentication failed',
   'svnc.Hint.SVNC-3003': 'Check the VNC authentication settings on the server.',
-  'svnc.SVNC-4001': 'File transfer unavailable. Check the SFTP service and file permissions.',
+  'svnc.SVNC-4001': 'File transfer is unavailable',
   'svnc.SVNC-4002': 'File service connection failed. Check SFTP and try again.',
 
   'common.uncategorized': 'Uncategorized',
@@ -392,7 +392,8 @@ export default {
   'viewer.files.offlineAfterConnect': 'Open File transfer to browse remote files',
   'viewer.files.unavailable': 'File transfer unavailable',
   'viewer.files.loadingService': 'Connecting to the file service…',
-  'viewer.files.serviceDenied': 'File transfer is disabled or your account does not have access.',
+  'viewer.files.serviceDenied': 'File transfer is unavailable',
+  'viewer.files.serviceAdvice': 'Ask your administrator to check the file service and your access permissions.',
   'viewer.files.serviceTimeout': 'The file service connection timed out.',
   'viewer.files.serviceFailed': 'Could not connect to the file service.',
   'viewer.files.retryService': 'Retry file connection',

@@ -311,8 +311,14 @@ input[role="switch"]::before { content: ""; position: absolute; top: 2px; left: 
 input[role="switch"]:checked { background: var(--accent); border-color: var(--accent); }
 input[role="switch"]:checked::before { transform: translateX(13px); }
 #file-service { display: grid; justify-items: center; gap: 16px; padding: 64px 20px 20px; text-align: center; }
-#file-service:not([hidden]) ~ * { display: none; }
+#file-service:not([hidden]) ~ :not(.service-denied) { display: none; }
+#transfer-area.service-denied { margin-top: auto; }
 #file-service-message { color: #495667; font-size: 13px; line-height: 1.6; }
+#file-service:has(#file-service-advice:not([hidden])) { gap: 8px; padding-inline: 16px; }
+#file-service:has(#file-service-advice:not([hidden])) #file-service-message {
+  color: #233132; font-size: 15px; font-weight: 600; line-height: 1.45;
+}
+#file-service-advice { color: #59676a; font-size: 13px; line-height: 1.45; text-wrap: balance; }
 #file-service.loading::before {
   content: ""; width: 18px; height: 18px; border: 2px solid #dce8e4; border-top-color: var(--accent);
   border-radius: 50%; animation: file-loading .9s linear infinite;
