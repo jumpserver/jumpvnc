@@ -167,7 +167,7 @@ func (v *Viewer) Reconnect(ctx context.Context, p Profile) (Connection, error) {
 		return Connection{}, errors.New("请从 JumpServer 重新连接")
 	}
 	p.TrustHost, p.TrustHostKey = "", ""
-	c, err := v.Connect(ctx, p)
+	c, err := v.connect(ctx, p)
 	if c.ID != "" {
 		if s, e := state.desktop.sessionByID(c.ID); e == nil && s.unlock != nil {
 			s.unlock.autoConsumed.Store(true)
@@ -176,10 +176,15 @@ func (v *Viewer) Reconnect(ctx context.Context, p Profile) (Connection, error) {
 	if isNetworkError(err) || errors.Is(err, io.EOF) {
 		return Connection{Retryable: true}, nil
 	}
-	return c, err
+	return c, viewerError(err)
 }
 
 func (v *Viewer) Connect(ctx context.Context, p Profile) (Connection, error) {
+	c, err := v.connect(ctx, p)
+	return c, viewerError(err)
+}
+
+func (v *Viewer) connect(ctx context.Context, p Profile) (Connection, error) {
 	state, err := v.caller(ctx)
 	if err != nil {
 		return Connection{}, err
@@ -233,7 +238,10 @@ func (v *Viewer) Disconnect(ctx context.Context) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	networkLost := state.desktop.disconnect()
+	networkLost, code := state.desktop.finishSession()
+	if code != "" {
+		return false, errors.New(code)
+	}
 	return networkLost && state.launch == nil, nil
 }
 

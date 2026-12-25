@@ -283,3 +283,26 @@ func (v *Viewer) PrepareClipboardText(ctx context.Context, id, text string, copy
 	})
 	return ready, err
 }
+
+// CopyDiagnostics only writes to the local clipboard, including after the
+// remote session has closed. It never needs a live desktop or a clipboard read.
+func (v *Viewer) CopyDiagnostics(ctx context.Context, text string) error {
+	if _, err := v.caller(ctx); err != nil {
+		return err
+	}
+	if len(text) == 0 || len(text) > 1024 || !utf8.ValidString(text) {
+		return errors.New("invalid diagnostic text")
+	}
+	var err error
+	mygo.RunOnMain(func() {
+		v.mu.RLock()
+		defer v.mu.RUnlock()
+		win := mygo.CallerWindow(ctx)
+		if v.front != mygo.CallerPage(ctx) || v.sessions[v.front] == nil || win == nil || !win.IsFocused() {
+			err = errors.New("inactive viewer")
+			return
+		}
+		err = mygo.Clipboard.Write(transfer.TextData(text))
+	})
+	return err
+}

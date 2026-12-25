@@ -65,7 +65,11 @@ func (d *Desktop) Connect(p Profile) (Connection, error) {
 			return Connection{Auth: auth}, nil
 		}
 		if p.launchKey == nil && (p.Transport == "forward" || p.Transport == "subsystem") && strings.Contains(err.Error(), "unable to authenticate") {
-			return Connection{Auth: &AuthChallenge{Fields: []string{"user", "sshPassword"}, Message: "SSH 认证失败，请填写账号和密码"}}, nil
+			message := "SSH 认证失败，请填写账号和密码"
+			if p.Transport == "subsystem" {
+				message = "SVNC-2001"
+			}
+			return Connection{Auth: &AuthChallenge{Fields: []string{"user", "sshPassword"}, Message: message}}, nil
 		}
 		var challenge *HostKeyChallenge
 		if errors.As(err, &challenge) {
@@ -80,15 +84,20 @@ func (d *Desktop) Connect(p Profile) (Connection, error) {
 func (d *Desktop) Disconnect() { d.disconnect() }
 
 func (d *Desktop) disconnect() bool {
+	lost, _ := d.finishSession()
+	return lost
+}
+
+func (d *Desktop) finishSession() (bool, string) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if d.current == nil {
-		return false
+		return false, ""
 	}
 	s := d.current
 	s.close()
 	d.current = nil
-	return s.networkLost
+	return s.networkLost, s.desktopFailure()
 }
 
 func (d *Desktop) active() (*session, error) {
