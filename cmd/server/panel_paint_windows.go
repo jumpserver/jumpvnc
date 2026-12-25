@@ -57,8 +57,12 @@ func panelButtonSurface(dc uintptr, r panelRect, fill, border uintptr) {
 
 func (p *managementWindow) paintBackground(dc uintptr) {
 	panelFill(dc, panelRect{0, 0, managementWidth, managementHeight}, panelWhite)
-	panelFill(dc, panelRect{0, panelHeaderHeight, panelSidebarWidth, managementHeight}, panelSide)
 	panelFill(dc, panelRect{0, panelHeaderHeight - 1, managementWidth, panelHeaderHeight}, panelLine)
+	if p.layout.current == menuAbout {
+		panelFill(dc, panelRect{54, 205, 706, 206}, panelLine)
+		return
+	}
+	panelFill(dc, panelRect{0, panelHeaderHeight, panelSidebarWidth, managementHeight}, panelSide)
 	panelFill(dc, panelRect{panelSidebarWidth - 1, panelHeaderHeight, panelSidebarWidth, managementHeight}, panelLine)
 }
 
@@ -72,6 +76,12 @@ func (p *managementWindow) controlBrush(dc, h uintptr) uintptr {
 	}
 	if h == p.status && controlText(h) == "服务 · 运行中" {
 		fg = panelGreen
+	}
+	if h == p.about.status {
+		fg = panelInk
+		if p.about.failed {
+			fg = 0x383db2
+		}
 	}
 	if h == p.passwordCurrent {
 		bg = panelSide
@@ -153,11 +163,19 @@ func (p *managementWindow) drawItem(d *panelDrawItem) bool {
 		top.Top = r.Top + 30
 		top.Bottom = r.Bottom - 4
 		panelText(d.DC, row.Address, top, panelMuted, 0x24)
+	} else if d.ID == idUpdateVersion || d.ID == idReleaseVersion {
+		fg = 0x637811 // #117863
+		if d.State&1 != 0 {
+			fg = 0x4b5a09
+		}
+		panelFill(d.DC, r, panelWhite)
+		panelText(d.DC, controlText(d.Window), r, fg, 0x25)
+		panelFill(d.DC, panelRect{r.Left + 4, r.Bottom - 7, r.Right - 4, r.Bottom - 6}, fg)
 	} else {
 		id := uintptr(d.ID)
 		section := id == idSectionService || id == idSectionFiles || id == idSectionAccess || id == idSectionAdvanced
-		tab := id == menuConnections || id == idRemoteBack
-		selected := id == p.layout.current || (id == idRemoteBack && p.layout.current != menuConnections)
+		tab := id == menuConnections || id == idRemoteBack || id == menuAbout
+		selected := id == p.layout.current || (id == idRemoteBack && p.layout.current != menuConnections && p.layout.current != menuAbout)
 		if id == idSectionAdvanced && p.layout.current >= idSectionSSH && p.layout.current <= idSectionPassword {
 			selected = true
 		}
@@ -180,6 +198,13 @@ func (p *managementWindow) drawItem(d *panelDrawItem) bool {
 			if (id == idSSHSave || id == idPasswordSave || id == idRootSave) && d.State&4 == 0 {
 				bg, border, fg = panelGreen, panelGreen, panelWhite
 			}
+			if id == idCheckUpdate && p.about.download && d.State&4 == 0 {
+				bg, fg = 0x637811, panelWhite
+				if d.State&1 != 0 {
+					bg = 0x4b5a09
+				}
+				border = bg
+			}
 		}
 		surface := uintptr(panelWhite)
 		if section {
@@ -187,6 +212,9 @@ func (p *managementWindow) drawItem(d *panelDrawItem) bool {
 		}
 		panelFill(d.DC, r, surface)
 		panelButtonSurface(d.DC, r, bg, border)
+		if id == menuAbout && p.about.unread {
+			panelButtonSurface(d.DC, panelRect{r.Right - 12, r.Top + 6, r.Right - 6, r.Top + 12}, 0x383db2, 0x383db2)
+		}
 		if selected && tab {
 			panelFill(d.DC, panelRect{r.Left + 9, r.Bottom - 2, r.Right - 9, r.Bottom}, panelGreen)
 		}
@@ -204,7 +232,7 @@ func (p *managementWindow) drawItem(d *panelDrawItem) bool {
 		r.Right -= 3
 		r.Bottom -= 3
 		outline := uintptr(panelGreen)
-		if bg == panelGreen {
+		if fg == panelWhite {
 			outline = panelWhite
 		}
 		user32.NewProc("FrameRect").Call(d.DC, uintptr(unsafe.Pointer(&r)), panelBrush(d.DC, outline))

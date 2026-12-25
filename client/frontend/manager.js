@@ -3,6 +3,7 @@ import { selectServers } from './catalog.js';
 import { bindConnectionForm, syncTransport, setProfile, profileFromForm, desktopEndpoint } from './transport.js';
 import { getLocale, initializeI18n, setLocale, t } from './i18n.js';
 import { errorText, localizeImportError } from './backend-messages.js';
+import { releaseSummary, watchUpdates } from './updates.js';
 
 import { automaticClipboard, cursorPreference, displayPreference, readPreference, writePreference } from './preferences.js';
 
@@ -508,6 +509,8 @@ $('rename-folder').addEventListener('click', () => showFolder(library.folders.fi
 $('delete-folder').addEventListener('click', () => confirmDelete('folder', folderID, folderName(folderID)));
 const settings = $('manager-settings');
 const sectionButtons = $('settings-sidebar').querySelectorAll('[aria-controls]');
+const aboutButton = $('settings-sidebar').querySelector('[aria-controls="prefs-about"]');
+let updates;
 function markSection(id) {
   for (const button of sectionButtons) {
     const selected = button.getAttribute('aria-controls') === id;
@@ -521,6 +524,7 @@ function showSection(id) {
   $('prefs-general').hidden = about;
   $('prefs-desktop').hidden = about;
   $('prefs-about').hidden = !about;
+  if (about) updates?.refresh();
   const section = $(id);
   section.querySelector('h2').focus({ preventScroll: true });
   section.scrollIntoView({ block: 'nearest' });
@@ -637,14 +641,78 @@ window.mygo.on('library-titlebar', ({ Left, Right, Height }) => {
   style.setProperty('--library-bar-right', Right + 'px');
   style.setProperty('--library-bar-height', Height ? Height + 'px' : '');
 });
-call('ViewerVersion').then(version => {
-  const number = version?.replace(/^v/, '');
+function downloadUpdate(url) {
+  const link = document.createElement('a');
+  link.href = url;
+  link.target = '_blank';
+  link.rel = 'noopener noreferrer';
+  link.click();
+}
+
+function renderVersion(link, version, url) {
+  link.textContent = version;
+  if (url) {
+    link.href = url;
+    link.title = t('prefs.releases', { version });
+    link.setAttribute('aria-label', link.title);
+  } else {
+    link.removeAttribute('href');
+    link.removeAttribute('title');
+    link.removeAttribute('aria-label');
+  }
+}
+
+function renderUpdates({ enabled, busy, status, release, canDownload }) {
+  const failed = status === 'network' || status === 'failed';
+  $('auto-update').checked = enabled;
+  const button = $('check-update');
+  // Keep keyboard focus on the same action while the request is pending.
+  button.setAttribute('aria-disabled', String(busy));
+  button.classList.toggle('download', canDownload);
+  if (busy) button.textContent = t('prefs.checkingUpdate');
+  else if (canDownload) button.textContent = t('prefs.downloadUpdate');
+  else if (failed || status === 'available') button.textContent = t('prefs.retryUpdate');
+  else button.textContent = t('prefs.checkUpdate');
+  const message = $('update-status');
+  message.hidden = busy || (!failed && status !== 'latest');
+  message.classList.toggle('error', failed);
+  message.textContent = status === 'network' ? t('prefs.networkError') : failed ? t('prefs.checkFailed') :
+    status === 'latest' ? t('prefs.latest') : '';
+
+  $('prefs-about').querySelector('.product-intro').hidden = !!release;
+  $('update-available').hidden = !release;
+  renderVersion($('update-release'), release?.version || '', release?.url);
+  if (release) {
+    const version = release.version;
+    $('release-label').textContent = status === 'preview' ? t('prefs.stableVersion') : t('prefs.updateAvailable');
+    $('update-notes').textContent = releaseSummary(release.notes) || t('prefs.noNotes');
+    $('update-no-package').hidden = !!release.downloadURL || status === 'preview';
+    if (!$('preferences').hidden && !$('prefs-about').hidden) savePreference('seenUpdate', version);
+  }
+  const unread = enabled && !!release && release.version !== readPreference('manager.seenUpdate');
+  for (const [button, label] of [[settings, t('manager.toolbar.settings')], [aboutButton, t('prefs.about')]]) {
+    button.classList.toggle('has-update', unread);
+    button.title = unread ? t('prefs.updateNotice', { label }) : label;
+    button.setAttribute('aria-label', button.title);
+  }
+}
+
+call('ViewerInfo', readPreference('manager.updateRelease') || '').then(info => {
+  const number = info.version?.replace(/^v/, '');
   for (const footer of document.querySelectorAll('.sidebar-footer')) footer.textContent = number ? 'JumpVNC v' + number : 'JumpVNC';
-  $('about-version').textContent = number ? 'v' + number : '—';
+  const showVersion = () => renderVersion($('about-version'), number ? 'v' + number : '—', info.releaseURL);
+  showVersion();
+  window.addEventListener('jumpvnc:localechange', showVersion);
+  $('auto-update-row').hidden = !info.automatic;
+  updates = watchUpdates(info, () => call('CheckForUpdates'), renderUpdates, downloadUpdate);
+  $('auto-update').addEventListener('change', event => updates.setEnabled(event.target.checked));
+  $('check-update').addEventListener('click', updates.manual);
+  $('check-update').disabled = false;
 }).catch(console.error);
 syncExitPreference();
 syncTabLabels();
 window.addEventListener('jumpvnc:localechange', () => {
+  updates?.refresh();
   syncExitPreference();
   syncTabLabels();
   if (!ready) $('status-count').textContent = t('manager.status.reading');

@@ -99,6 +99,10 @@
           <span><span id="exit-label" data-i18n="prefs.confirmExit">退出时确认断开连接</span><small id="exit-note" data-i18n="prefs.exitNote">有桌面连接时提示。</small></span>
           <input id="confirm-exit" type="checkbox" role="switch" aria-labelledby="exit-label" aria-describedby="exit-note" checked>
         </label>
+        <label id="auto-update-row" hidden>
+          <span><span id="update-label" data-i18n="prefs.autoUpdate">自动检查更新</span><small id="update-note" data-i18n="prefs.autoUpdateNote">每天检查一次，不会自动安装。</small></span>
+          <input id="auto-update" type="checkbox" role="switch" aria-labelledby="update-label" aria-describedby="update-note" checked>
+        </label>
       </div>
     </section>
     <section id="prefs-desktop" aria-labelledby="prefs-desktop-title">
@@ -124,11 +128,20 @@
     </section>
     <section id="prefs-about" aria-labelledby="prefs-about-title" hidden>
       <h2 id="prefs-about-title" tabindex="-1" data-i18n="prefs.about">关于</h2>
-      <header><img src="./icon.png" alt="" width="64" height="64"><div><h3>JumpVNC</h3><p id="about-version"></p></div></header>
+      <header>
+        <img src="./icon.png" alt="" width="64" height="64">
+        <div><h3>JumpVNC</h3><p><a id="about-version" class="version-link" target="_blank" rel="noopener noreferrer"></a></p></div>
+        <button id="check-update" type="button" data-i18n="prefs.checkUpdate" disabled>检查更新</button>
+      </header>
+      <p id="update-status" role="status" hidden></p>
       <p class="product-intro" data-i18n="prefs.intro">通过 SVNC 或 VNC 连接远程桌面。</p>
+      <div id="update-available" hidden>
+        <h3 id="update-version" aria-live="polite"><span id="release-label"></span> <a id="update-release" class="version-link" target="_blank" rel="noopener noreferrer"></a></h3>
+        <p id="update-notes"></p>
+        <p id="update-no-package" data-i18n="prefs.noPackage" hidden>当前系统暂无对应安装包，请稍后重试。</p>
+      </div>
       <div class="preference-rows">
         <a href="https://github.com/jumpserver/jumpvnc" target="_blank" rel="noopener noreferrer"><span data-i18n="prefs.homepage">项目主页</span><svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></a>
-        <a href="https://github.com/jumpserver/jumpvnc/releases" target="_blank" rel="noopener noreferrer"><span data-i18n="prefs.releases">发行说明</span><svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></a>
         <a href="https://github.com/jumpserver/jumpvnc/blob/main/LICENSE" target="_blank" rel="noopener noreferrer" data-i18n-title="prefs.license"><span>GPLv3</span><svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></a>
       </div>
     </section>
