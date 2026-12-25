@@ -122,7 +122,7 @@ func (d *Desktop) Mkdir(directory, name string) error {
 	if err := fileName(name); err != nil {
 		return err
 	}
-	return s.files.Mkdir(path.Join(directory, name))
+	return s.fileError(s.files.Mkdir(path.Join(directory, name)))
 }
 
 func (d *Desktop) uploadDialog(ctx context.Context, directory, locale string, folder bool) (TransferResult, error) {
@@ -214,7 +214,7 @@ func (d *Desktop) Download(ctx context.Context, remotes []string, locale string)
 	if len(remotes) == 1 {
 		info, err := s.files.Lstat(remotes[0])
 		if err != nil {
-			return TransferResult{}, err
+			return TransferResult{}, s.fileError(err)
 		}
 		batch.folder = info.IsDir()
 		batch.saveFile = !batch.folder
@@ -253,10 +253,10 @@ func (d *Desktop) fileSession() (*session, error) {
 		return nil, err
 	}
 	s.filesMu.Lock()
-	ready := s.files != nil
+	err = s.fileAccessError()
 	s.filesMu.Unlock()
-	if !ready {
-		return nil, errors.New("文件传输不可用，桌面连接不受影响")
+	if err != nil {
+		return nil, err
 	}
 	return s, nil
 }
