@@ -1,13 +1,16 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"io"
 	"net"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
+	"github.com/egoist/mygo"
 	"github.com/pkg/sftp"
 )
 
@@ -107,6 +110,107 @@ func TestCancelUploadBatch(t *testing.T) {
 	}
 }
 
+// Stop the tab after the server has written the first block of the second
+// file, before the client has received the write acknowledgement.
+type interruptUpload struct {
+	sftp.FileWriter
+	writes    int
+	interrupt func()
+}
+
+func (h *interruptUpload) Filewrite(r *sftp.Request) (io.WriterAt, error) {
+	file, err := h.FileWriter.Filewrite(r)
+	h.writes++
+	if err != nil || h.writes != 2 {
+		return file, err
+	}
+	return interruptWriter{file, h.interrupt}, nil
+}
+
+type interruptWriter struct {
+	io.WriterAt
+	interrupt func()
+}
+
+func (w interruptWriter) WriteAt(p []byte, offset int64) (int, error) {
+	n, err := w.WriterAt.WriteAt(p, offset)
+	if offset == 0 {
+		w.interrupt()
+	}
+	return n, err
+}
+
+func TestCloseTabDuringUpload(t *testing.T) {
+	t.Run("remove partial file", func(t *testing.T) { testCloseTabDuringUpload(t, false, false) })
+	t.Run("remove denied", func(t *testing.T) { testCloseTabDuringUpload(t, true, false) })
+	t.Run("page destroyed before disconnect", func(t *testing.T) { testCloseTabDuringUpload(t, true, true) })
+}
+
+func testCloseTabDuringUpload(t *testing.T, deny, pageFirst bool) {
+	handlers := sftp.InMemHandler()
+	// Use a separate connection so we can inspect hidden files after detach.
+	observer := uploadTestSession(t, handlers)
+	const other = uploadPrefix + "other-session"
+	seedTransferFile(t, observer, "/"+other)
+	if deny {
+		handlers.FileCmd = denyCleanup{handlers.FileCmd}
+	}
+	writer := &interruptUpload{FileWriter: handlers.FilePut}
+	handlers.FilePut = writer
+	s := uploadTestSession(t, handlers)
+	s.ctx, s.cancel = context.WithCancel(t.Context())
+	defer s.cancel()
+	page, destroy := context.WithCancel(t.Context())
+	defer destroy()
+	var warned string
+	desktop := &Desktop{current: s, warnUpload: func(name string) { warned = name }}
+	viewer := &Viewer{sessions: map[*mygo.Page]*viewerSession{nil: {desktop: desktop}}}
+	writer.interrupt = func() {
+		if pageFirst {
+			destroy()
+			return
+		}
+		viewer.detach(nil)
+		<-s.ctx.Done()
+	}
+	batch := &transferBatch{upload: true, destination: "/"}
+	dir := t.TempDir()
+	for _, name := range []string{"01.txt", "02.bin", "03.txt"} {
+		p := filepath.Join(dir, name)
+		if err := os.WriteFile(p, make([]byte, 2*sftpBlock), 0600); err != nil {
+			t.Fatal(err)
+		}
+		batch.paths = append(batch.paths, p)
+	}
+	result, err := s.runTransfer(page, batch, "", nil, func(Progress) {})
+	if pageFirst {
+		viewer.detach(nil)
+	}
+	viewer.closing.Wait()
+	if err != nil || result.Count != 1 || result.Canceled == deny || (result.Error != "") != deny {
+		t.Fatalf("unexpected transfer result: %+v, %v", result, err)
+	}
+	entries, listErr := observer.files.ReadDir("/")
+	if listErr != nil {
+		t.Fatal(listErr)
+	}
+	files := make(map[string]int64)
+	for _, entry := range entries {
+		files[entry.Name()] = entry.Size()
+	}
+	if deny {
+		if !strings.HasPrefix(warned, uploadPrefix) || warned == other || files[warned] == 0 {
+			t.Fatalf("warning %q did not identify the leftover: %v", warned, files)
+		}
+		delete(files, warned)
+	} else if warned != "" {
+		t.Fatalf("unexpected warning: %q", warned)
+	}
+	if len(files) != 2 || files[other] != int64(len("/"+other)) || files["01.txt"] != 2*sftpBlock {
+		t.Fatalf("unexpected files after close: %v", files)
+	}
+}
+
 type denyCleanup struct{ sftp.FileCmder }
 
 func (h denyCleanup) Filecmd(r *sftp.Request) error {
@@ -131,6 +235,9 @@ func TestUploadCancelReportsCleanupFailure(t *testing.T) {
 	})
 	if err != nil || result.Error == "" || result.Canceled || result.Count != 0 {
 		t.Fatalf("cleanup failure was not reported: %+v, %v", result, err)
+	}
+	if s.pendingUpload.Load() != nil {
+		t.Fatal("a reported failure should not trigger a second warning at disconnect")
 	}
 }
 

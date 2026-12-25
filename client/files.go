@@ -191,8 +191,17 @@ type transferBatch struct {
 
 type activeTransfer struct {
 	id     string
+	caller context.Context
 	cancel context.CancelFunc
 	transferPacer
+}
+
+// Each session runs one transfer at a time. Only the part that can leave a
+// remote file behind needs the SFTP channel to stay open during disconnect.
+type pendingUpload struct {
+	name          string
+	done          chan struct{}
+	cleanupFailed bool // read after done closes
 }
 
 func (s *session) cancelTransfer(id string) {
@@ -234,15 +243,18 @@ func (limit uploadLimitError) Error() string {
 	return fmt.Sprintf("单个文件不能超过 %d %s，请重新选择文件", limit, units[i])
 }
 
-func (s *session) runTransfer(ctx context.Context, batch *transferBatch, retryID string, prompt uploadPrompt, report func(Progress)) (TransferResult, error) {
+func (s *session) runTransfer(caller context.Context, batch *transferBatch, retryID string, prompt uploadPrompt, report func(Progress)) (TransferResult, error) {
 	var result TransferResult
-	ctx, cancel := context.WithCancel(ctx)
+	ctx, cancel := context.WithCancel(caller)
 	defer cancel()
-	active := &activeTransfer{id: rand.Text(), cancel: cancel}
+	active := &activeTransfer{id: rand.Text(), caller: caller, cancel: cancel}
 	if !s.transfer.CompareAndSwap(nil, active) {
 		return result, errors.New("另一个传输正在进行")
 	}
 	defer s.transfer.Store(nil)
+	if err := s.ctx.Err(); err != nil {
+		return result, err
+	}
 	stop := context.AfterFunc(s.ctx, cancel)
 	defer stop()
 
@@ -456,7 +468,26 @@ func (s *session) uploadFrom(ctx context.Context, root *os.Root, local, director
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	temp := path.Join(directory, uploadPrefix+rand.Text())
+	// Publish before checking the session: shutdown must either see this
+	// upload or prevent it from creating a temporary file in the first place.
+	pending := &pendingUpload{name: uploadPrefix + rand.Text(), done: make(chan struct{})}
+	s.pendingUpload.Store(pending)
+	defer func() {
+		close(pending.done)
+		// A destroyed page cannot show the transfer error. Keep the failed
+		// cleanup for disconnect even if it finishes before SSH shutdown.
+		if pending.cleanupFailed {
+			active := s.transfer.Load()
+			if s.ctx.Err() != nil || (active != nil && active.caller.Err() != nil) {
+				return
+			}
+		}
+		s.pendingUpload.Store(nil)
+	}()
+	if err := s.ctx.Err(); err != nil {
+		return err
+	}
+	temp := path.Join(directory, pending.name)
 	output, err := s.files.OpenFile(temp, os.O_WRONLY|os.O_CREATE|os.O_EXCL)
 	if err != nil {
 		return err
@@ -466,8 +497,11 @@ func (s *session) uploadFrom(ctx context.Context, root *os.Root, local, director
 			return
 		}
 		cleanupErr := s.files.Remove(temp)
-		if cleanupErr != nil && !os.IsNotExist(cleanupErr) && errors.Is(err, context.Canceled) {
-			err = fmt.Errorf("清理未完成的上传文件失败: %w", cleanupErr)
+		if cleanupErr != nil && !os.IsNotExist(cleanupErr) {
+			pending.cleanupFailed = true
+			if errors.Is(err, context.Canceled) {
+				err = fmt.Errorf("清理未完成的上传文件失败: %w", cleanupErr)
+			}
 		}
 	}()
 	err = s.copyFile(ctx, output, input, true, Progress{Name: name, Total: info.Size()}, report)

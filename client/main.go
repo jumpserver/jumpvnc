@@ -22,8 +22,9 @@ var transferProgress = mygo.NewEvent[Progress]("transfer-progress")
 var appIcon []byte
 
 type Desktop struct {
-	mu      sync.Mutex
-	current *session
+	mu         sync.Mutex
+	current    *session
+	warnUpload func(string)
 }
 
 type Connection struct {
@@ -81,13 +82,17 @@ func (d *Desktop) Disconnect() { d.disconnect() }
 
 func (d *Desktop) disconnect() bool {
 	d.mu.Lock()
-	defer d.mu.Unlock()
-	if d.current == nil {
+	s := d.current
+	if s == nil {
+		d.mu.Unlock()
 		return false
 	}
-	s := d.current
 	s.close()
 	d.current = nil
+	d.mu.Unlock()
+	if s.unconfirmedTemp != "" && d.warnUpload != nil {
+		d.warnUpload(s.unconfirmedTemp)
+	}
 	return s.networkLost
 }
 

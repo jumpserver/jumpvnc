@@ -41,9 +41,12 @@ type session struct {
 	cancel      context.CancelFunc
 	closing     sync.Once
 	networkLost bool // Set once during close and read after closing.Do returns.
-	transfer    atomic.Pointer[activeTransfer]
-	paste       atomic.Pointer[clipboardSelection]
-	retry       *transferBatch // Only accessed by the active transfer.
+
+	pendingUpload   atomic.Pointer[pendingUpload]
+	unconfirmedTemp string // Only the generated file name, never the local path.
+	transfer        atomic.Pointer[activeTransfer]
+	paste           atomic.Pointer[clipboardSelection]
+	retry           *transferBatch // Only accessed by the active transfer.
 }
 
 func openSession(p Profile) (*session, string, error) {
@@ -131,10 +134,28 @@ func isNetworkError(err error) bool {
 
 func (s *session) close() { s.closeWithError(nil) }
 
+const uploadCleanupTimeout = 3 * time.Second
+
 func (s *session) closeWithError(err error) {
 	s.closing.Do(func() {
 		s.networkLost = isNetworkError(err)
 		s.cancel()
+		// Cancel synchronously: the session's AfterFunc may not have run yet.
+		if active := s.transfer.Load(); active != nil {
+			active.cancel()
+		}
+		if pending := s.pendingUpload.Load(); pending != nil {
+			// Keep SSH alive until the writer closes its handle and removes
+			// its own temporary file. A stalled peer must not block shutdown.
+			select {
+			case <-pending.done:
+				if pending.cleanupFailed {
+					s.unconfirmedTemp = pending.name
+				}
+			case <-time.After(uploadCleanupTimeout):
+				s.unconfirmedTemp = pending.name
+			}
+		}
 		if s.ssh != nil {
 			s.ssh.Close()
 			// SSH channels can report EOF before the transport publishes its

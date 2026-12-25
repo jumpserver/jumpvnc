@@ -119,6 +119,24 @@ func (c *disconnectSSH) SendRequest(string, bool, []byte) (bool, []byte, error) 
 	return false, nil, io.EOF
 }
 
+func TestUploadCleanupTimeout(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		s := &session{ctx: ctx, cancel: cancel}
+		pending := &pendingUpload{name: uploadPrefix + "stalled", done: make(chan struct{})}
+		s.pendingUpload.Store(pending)
+		var warned string
+		d := &Desktop{current: s, warnUpload: func(name string) { warned = name }}
+		started := time.Now()
+		d.Disconnect()
+		if elapsed := time.Since(started); elapsed != uploadCleanupTimeout || warned != pending.name {
+			t.Fatalf("disconnect took %v, warning %q", elapsed, warned)
+		}
+		close(pending.done)
+	})
+}
+
 func TestSSHDisconnectCause(t *testing.T) {
 	for _, tc := range []struct {
 		name    string

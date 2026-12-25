@@ -254,6 +254,30 @@ func filterViewerContextMenu(e *mygo.ContextMenuEvent) {
 	}
 }
 
+func (m *Manager) uploadCleanupWarning(title string) func(string) {
+	window := m.window
+	return func(temp string) {
+		log.Printf("未确认清理远端上传临时文件 %s", temp)
+		mygo.RunOnMain(func() {
+			if window.IsDestroyed() {
+				return
+			}
+			opts := mygo.MessageOptions{
+				Parent: window, Type: mygo.MessageWarning,
+				Message: fmt.Sprintf("“%s”的上传临时文件可能仍在远端", title),
+				Detail:  "请在上传目录中检查以下文件。\n" + temp,
+				Buttons: []string{"确定"},
+			}
+			if m.locale == "en" {
+				opts.Message = fmt.Sprintf("An unfinished upload may remain on “%s”", title)
+				opts.Detail = "Check the upload folder for this file.\n" + temp
+				opts.Buttons = []string{"OK"}
+			}
+			mygo.Dialog.Message(opts)
+		})
+	}
+}
+
 func (m *Manager) openViewerTab(server Server, launch *jumpServerLaunch) error {
 	for i, tab := range m.tabs {
 		if tab.serverID == server.ID {
@@ -269,8 +293,9 @@ func (m *Manager) openViewerTab(server Server, launch *jumpServerLaunch) error {
 	}
 	page := view.Page()
 	page.OnContextMenu(filterViewerContextMenu)
+	desktop := &Desktop{warnUpload: m.uploadCleanupWarning(server.Name)}
 	m.viewer.mu.Lock()
-	m.viewer.sessions[page] = &viewerSession{launch: launch, desktop: &Desktop{}, server: server, store: m.store}
+	m.viewer.sessions[page] = &viewerSession{launch: launch, desktop: desktop, server: server, store: m.store}
 	m.viewer.mu.Unlock()
 	if err := page.LoadURL("/viewer.html"); err != nil {
 		m.viewer.detach(page)
