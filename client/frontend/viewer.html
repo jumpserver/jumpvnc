@@ -391,13 +391,13 @@
               <label><span data-i18n="viewer.connection.host">服务器地址</span><input name="host" required autocomplete="off" placeholder="IP 地址或主机名" data-i18n-placeholder="viewer.connection.hostPlaceholder"></label>
               <label><span data-i18n="viewer.connection.port">端口</span><input name="port" type="number" min="1" max="65535" placeholder="5922"></label>
                     <label class="wide" data-access-password><span data-i18n="viewer.connection.sshPassword">SSH 密码</span><input name="sshPassword" type="password" autocomplete="off" placeholder="连接时输入" data-i18n-placeholder="viewer.connection.sshPasswordPlaceholder"></label>
-              <label class="checkbox-row wide" data-access-password><input name="storedSSHPassword" type="checkbox"><span data-i18n="viewer.connection.useSavedSsh">使用已保存的 SSH 密码</span></label>
+              <label class="checkbox-row wide" data-access-password><input name="storedSSHPassword" type="checkbox"><span data-i18n="manager.dialog.saveSshPassword">保存连接密码</span></label>
               <details class="wide connection-advanced">
                 <summary data-i18n="viewer.connection.advanced">高级设置</summary>
                 <div class="fields">
                   <label class="wide" data-user><span data-i18n="viewer.connection.sshUser">SSH 用户名</span><input name="user" placeholder="vncuser" autocomplete="off"></label>
                   <label class="wide" data-vnc hidden><span data-i18n="viewer.connection.vncPassword">VNC 密码</span><input name="vncPassword" type="password" autocomplete="off"></label>
-                  <label id="stored-row" class="checkbox-row wide" hidden><input name="storedPassword" type="checkbox"><span data-i18n="viewer.connection.useSavedVnc">使用本机已保存的 VNC 密码</span></label>
+                  <label class="checkbox-row wide" data-vnc hidden><input name="storedPassword" type="checkbox"><span data-i18n="manager.dialog.saveVncPassword">保存 VNC 密码</span></label>
                   <label class="checkbox-row wide" data-vnc hidden><input name="sshTunnel" type="checkbox"><span data-i18n="viewer.connection.sshTunnel">使用 SSH 隧道</span></label>
                   <label data-ssh-tunnel hidden><span data-i18n="viewer.connection.sshHost">SSH 服务器</span><input name="sshHost" autocomplete="off" disabled></label>
                   <label data-ssh-tunnel hidden><span data-i18n="viewer.connection.sshPort">SSH 端口</span><input name="sshPort" type="number" min="1" max="65535" value="22" disabled></label>
@@ -456,7 +456,13 @@
         <label class="wide" data-credential="sshPassword"><span data-i18n="viewer.credentials.sshPassword">SSH 密码</span><input name="sshPassword" type="password" autocomplete="current-password"></label>
         <label class="wide" data-credential="vncUsername"><span data-i18n="viewer.credentials.vncUsername">VNC 用户名</span><input name="vncUsername" autocomplete="username"></label>
       </div>
-      <div class="dialog-buttons"><button id="credentials-cancel" type="button" data-i18n="common.cancel">取消</button><button id="credentials-save" type="button" data-i18n="common.save">保存</button><button value="connect" class="primary" data-i18n="viewer.connection.connect">连接</button></div>
+      <footer>
+        <label class="checkbox-row" hidden><input id="credentials-remember" type="checkbox"><span></span></label>
+        <div class="dialog-buttons">
+          <button id="credentials-cancel" type="button" data-i18n="common.cancel">取消</button>
+          <button type="submit" value="connect" class="primary" data-i18n="viewer.connection.connect">连接</button>
+        </div>
+      </footer>
     </form>
   </dialog>
   <script type="module" src="./app.js"></script>

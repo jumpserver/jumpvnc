@@ -1,4 +1,4 @@
-import { bindConnectionForm, syncTransport, setProfile, profileFromForm, desktopEndpoint } from './transport.js';
+import { bindConnectionForm, syncTransport, setProfile, profileFromForm, connectionAttempt, desktopEndpoint } from './transport.js';
 import { missingCredentials, promptCredentials, cancelCredentials, profileToSave } from './auth.js';
 import RFB from '@novnc/novnc';
 import { encodings } from './node_modules/@novnc/novnc/core/encodings.js';
@@ -427,10 +427,6 @@ function showFilesOffline() {
   syncControls();
 }
 
-function connectOptions() {
-  return profileFromForm(form);
-}
-
 function applySavedServer(server) {
   fromJumpServer = !!server.fromJumpServer;
   fromJumpServerFile = !!server.fromJumpServerFile;
@@ -438,20 +434,18 @@ function applySavedServer(server) {
   savedProfile = server.profile;
   serverName = server.name;
   document.title = serverName + ' · JumpVNC';
-  setProfile(form, server.profile, rejectedVNCRevision);
-  $('stored-row').hidden = server.profile.transport === 'subsystem' || !server.profile.storedPassword;
+  setProfile(form, server.profile);
   $('state-endpoint').textContent = desktopEndpoint(server.profile);
 }
 
-async function saveProfile(profile) {
-  const server = await call('SaveProfile', profileToSave(profile));
+async function saveProfile(profile, values) {
+  const server = await call('SaveProfile', values ? profileToSave(profile, values, savedProfile) : profile);
   applySavedServer(server);
-  return server;
 }
 
 function showConnectionForm() {
   showConnectionError('');
-  editingSnapshot = connectOptions();
+  editingSnapshot = profileFromForm(form);
   syncControls();
   $('connection-dialog').showModal();
 }
@@ -462,20 +456,10 @@ function cancelConnectionForm() {
   $('connection-dialog').close();
 }
 
-function updateCredentialFields(profile) {
-  const user = profile.transport === 'forward' ? form.elements.sshUser : form.elements.user;
-  user.value = profile.user;
-  form.elements.vncPassword.value = profile.vncPassword || '';
-  form.elements.sshPassword.value = profile.sshPassword || '';
-  form.elements.vncUsername.value = profile.vncUsername || '';
-  form.elements.storedPassword.checked = profile.storedPassword;
-  form.elements.storedSSHPassword.checked = profile.storedSSHPassword;
-}
-
-function promptDesktopCredentials(profile, fields) {
+function promptDesktopCredentials(profile, fields, message = '') {
   const rejected = savedProfile.storedPassword && rejectedVNCRevision === (savedProfile.passwordRef || '');
-  const message = fields.includes('vncPassword') && rejected ? t('viewer.status.previousAuthFailed') : '';
-  return promptCredentials(profile, fields, message, saveProfile);
+  if (!message && fields.includes('vncPassword') && rejected) message = t('viewer.status.previousAuthFailed');
+  return promptCredentials(profile, fields, message, fromJumpServer || fromJumpServerFile ? null : saveProfile);
 }
 
 async function connect({ reloadSaved = false } = {}) {
@@ -505,14 +489,13 @@ async function connect({ reloadSaved = false } = {}) {
       editingSnapshot = undefined;
       $('connection-dialog').close();
     }
-    profile = connectOptions();
+    profile = connectionAttempt(form, savedProfile, rejectedVNCRevision);
     $('state-endpoint').textContent = desktopEndpoint(profile);
     showPanel(null);
     status(profile.transport === 'subsystem' ? t('viewer.status.connectingSvnc') : t('viewer.status.connectingVnc'));
     const missing = fromJumpServer ? [] : missingCredentials(profile);
     if (missing.length) {
       if (!await promptDesktopCredentials(profile, missing)) { await disconnect(); return; }
-      updateCredentialFields(profile);
     }
     let connection;
     const confirmedHosts = new Set();
@@ -520,8 +503,7 @@ async function connect({ reloadSaved = false } = {}) {
       connection = await call('Connect', profile);
       if (disconnecting || !connecting || revision !== connectionRevision) return;
       if (connection.auth) {
-        if (!await promptCredentials(profile, connection.auth.fields, connection.auth.message, saveProfile)) { await disconnect(); return; }
-        updateCredentialFields(profile);
+        if (!await promptDesktopCredentials(profile, connection.auth.fields, connection.auth.message)) { await disconnect(); return; }
         continue;
       }
       if (!connection.hostKey) break;
@@ -596,8 +578,6 @@ function attachDesktop(profile, connection) {
     updateEndpoint();
     $('connection-view').hidden = true;
     display.attach(rfb);
-    form.elements.vncPassword.value = '';
-    form.elements.sshPassword.value = '';
     status(t('viewer.status.connected'));
     display.focus();
     if (connection.files) fileService.connect(connection.id);
@@ -620,8 +600,6 @@ function attachDesktop(profile, connection) {
   rfb.addEventListener('securityfailure', () => {
     if (!current()) return;
     if (savedProfile.storedPassword) rejectedVNCRevision = savedProfile.passwordRef || '';
-    form.elements.vncPassword.value = '';
-    form.elements.storedPassword.checked = false;
     disconnect(t('viewer.status.vncAuthFailed'));
   });
   rfb.addEventListener('credentialsrequired', async ({ detail }) => {
@@ -636,7 +614,6 @@ function attachDesktop(profile, connection) {
     const accepted = await promptDesktopCredentials(profile, fields);
     if (client !== rfb) return;
     if (!accepted) { await disconnect(); return; }
-    updateCredentialFields(profile);
     const credentials = {};
     if (fields.includes('vncUsername')) credentials.username = profile.vncUsername;
     if (fields.includes('vncPassword')) credentials.password = profile.vncPassword;
@@ -1076,7 +1053,7 @@ async function init() {
 function changeProtocol() {
   syncTransport(form);
   form.elements.storedPassword.checked = false;
-  $('stored-row').hidden = true;
+  form.elements.storedSSHPassword.checked = false;
 }
 form.elements.protocol.addEventListener('change', changeProtocol);
 form.elements.sshTunnel.addEventListener('change', changeProtocol);
@@ -1093,7 +1070,7 @@ $('save-connection').addEventListener('click', async () => {
   button.disabled = true;
   $('connect').disabled = true;
   try {
-    await saveProfile(connectOptions());
+    await saveProfile(profileFromForm(form));
     editingSnapshot = undefined;
     $('connection-dialog').close();
     status(t('viewer.status.saved'));
