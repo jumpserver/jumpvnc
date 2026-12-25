@@ -70,6 +70,7 @@ const fileService = backgroundFiles(call, showFileService);
 let connecting = false;
 let disconnecting = false;
 let savedProfile;
+let connectionTransport;
 let fromJumpServer = false;
 // A downloaded file supplies its own endpoint and host key. Keep clipboard sharing explicit.
 let fromJumpServerFile = false;
@@ -342,7 +343,7 @@ function status(message) {
 }
 
 function diagnosticMessage(id, value) {
-  const diagnosis = diagnose(value);
+  const diagnosis = diagnose(connectionTransport, value);
   renderDiagnosis($(id + '-details'), diagnosis, text => call('CopyDiagnostics', text));
   return diagnosis?.message || value;
 }
@@ -372,7 +373,7 @@ diagnosisCopy.addEventListener('click', async () => {
 });
 
 function showConnectionError(message, detail = '') {
-  connectionDiagnosis = diagnose(message);
+  connectionDiagnosis = diagnose(connectionTransport, message);
   $('connection-view').classList.toggle('svnc-error', !!connectionDiagnosis);
   diagnosisToggle.hidden = !connectionDiagnosis;
   expandDiagnosis(false);
@@ -455,7 +456,7 @@ function showFileService(state, location) {
       failed: t('viewer.files.serviceFailed'),
     };
     const code = blocked || state === 'denied' ? 'SVNC-4001' : 'SVNC-4002';
-    const value = savedProfile?.transport === 'subsystem' && state !== 'loading'
+    const value = connectionTransport === 'subsystem' && state !== 'loading'
       ? code : blocked ? messages.denied : messages[state];
     $('file-service-message').textContent = diagnosticMessage('file-service-message', value);
   }
@@ -541,6 +542,8 @@ async function connect({ reloadSaved = false } = {}) {
       $('connection-dialog').close();
     }
     profile = connectionAttempt(form, savedProfile, rejectedVNCRevision);
+    // A one-time connection can use a different protocol than the saved profile.
+    connectionTransport = profile.transport;
     $('state-endpoint').textContent = fromJumpServer ? serverName : desktopEndpoint(profile);
     showPanel(null);
     status(profile.transport === 'subsystem' ? t('viewer.status.connectingSvnc') : t('viewer.status.connectingVnc'));
@@ -745,6 +748,7 @@ async function disconnect(message = '', detail = '', { profile, timedOut, manual
       showConnectionError('');
       reconnect.schedule(profile);
     } else {
+      connectionTransport = undefined;
       reconnect.stop();
     }
     syncControls();

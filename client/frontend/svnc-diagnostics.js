@@ -17,8 +17,8 @@ const stages = {
 };
 
 // Never interpolate the SSH error, endpoint, username or launch ticket.
-export function diagnose(code, at = new Date()) {
-  if (typeof code !== 'string' || !Object.hasOwn(stages, code)) return;
+export function diagnose(transport, code, at = new Date()) {
+  if (transport !== 'subsystem' || typeof code !== 'string' || !Object.hasOwn(stages, code)) return;
   const title = t('svnc.' + code);
   const hint = stages[code] === 'Files' ? '' : t('svnc.Hint.' + code);
   const message = [title, hint].filter(Boolean).join('\n');
