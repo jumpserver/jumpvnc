@@ -45,21 +45,26 @@ func (w windowsLogin) Available() bool {
 
 var queryWTS = windows.NewLazySystemDLL("wtsapi32.dll").NewProc("WTSQuerySessionInformationW")
 
-// WTSINFOEXW's level-1 union is aligned to eight bytes on Windows x64.
 func (w windowsLogin) lockState() (uint32, bool) {
+	flag, ok := sessionLockState(w.session)
+	return flag, ok && windows.WTSGetActiveConsoleSessionId() == w.session
+}
+
+// WTSINFOEXW's level-1 union is aligned to eight bytes on Windows x64.
+func sessionLockState(session uint32) (uint32, bool) {
 	var info *byte
 	var length uint32
 	const wtsSessionInfoEx = 25
-	result, _, _ := queryWTS.Call(0, uintptr(w.session), wtsSessionInfoEx, uintptr(unsafe.Pointer(&info)), uintptr(unsafe.Pointer(&length)))
+	result, _, _ := queryWTS.Call(0, uintptr(session), wtsSessionInfoEx, uintptr(unsafe.Pointer(&info)), uintptr(unsafe.Pointer(&length)))
 	if result == 0 || info == nil {
 		return 0, false
 	}
 	defer windows.WTSFreeMemory(uintptr(unsafe.Pointer(info)))
-	if length < 20 || windows.WTSGetActiveConsoleSessionId() != w.session {
+	if length < 20 {
 		return 0, false
 	}
 	p := unsafe.Slice(info, 20)
-	if binary.LittleEndian.Uint32(p) != 1 || binary.LittleEndian.Uint32(p[8:]) != w.session {
+	if binary.LittleEndian.Uint32(p) != 1 || binary.LittleEndian.Uint32(p[8:]) != session {
 		return 0, false
 	}
 	return binary.LittleEndian.Uint32(p[16:]), true
@@ -339,19 +344,23 @@ func loginPasswordFrame(b []byte) ([]byte, error) {
 	return msg, nil
 }
 
-// ConsolePresence reports only definite states. A failed WTS call must not
+// Presence reports only definite states. A failed WTS call must not
 // turn an unknown desktop into an unattended one.
-func ConsolePresence(session uint32) (interactive, known bool) {
-	if session == 0 || session == ^uint32(0) || windows.WTSGetActiveConsoleSessionId() != session {
+func (s DesktopSession) Presence(preferRDP bool) (interactive, known bool) {
+	if s.ID == 0 || s.ID == ^uint32(0) {
 		return false, false
 	}
-	sid, err := consoleUser(session)
-	if err != nil {
+	sid, err := consoleUser(s.ID)
+	if err != nil || (s.RDP && sid == nil) {
 		return false, false
 	}
-	if sid == nil {
-		return false, windows.WTSGetActiveConsoleSessionId() == session
+	if sid != nil {
+		flag, ok := sessionLockState(s.ID)
+		if !ok || flag > 1 {
+			return false, false
+		}
+		interactive = flag == 1
 	}
-	flag, ok := (windowsLogin{session: session}).lockState()
-	return flag == 1, ok && flag <= 1
+	current, err := ActiveDesktopSession(preferRDP)
+	return interactive, err == nil && current == s
 }

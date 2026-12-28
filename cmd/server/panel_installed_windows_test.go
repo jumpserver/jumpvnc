@@ -79,17 +79,17 @@ func TestInstalledManagementWindow(t *testing.T) {
 	}
 	expectVisible(idRemoteList, true)
 	expectVisible(idPasswordInput, false)
-	size := func(proc string, window uintptr) image.Point {
+	bounds := func(proc string, window uintptr) image.Rectangle {
 		t.Helper()
 		var r panelRect
 		if ok, _, err := user32.NewProc(proc).Call(window, uintptr(unsafe.Pointer(&r))); ok == 0 {
 			t.Fatalf("%s: %v", proc, err)
 		}
-		return image.Pt(int(r.Right-r.Left), int(r.Bottom-r.Top))
+		return image.Rect(int(r.Left), int(r.Top), int(r.Right), int(r.Bottom))
 	}
-	clientSize := func() image.Point { return size("GetClientRect", hwnd) }
-	controlSize := func(id uintptr) image.Point { return size("GetWindowRect", installedControl(hwnd, id)) }
-	initial, list := clientSize(), controlSize(idRemoteList)
+	clientSize := func() image.Point { return bounds("GetClientRect", hwnd).Size() }
+	control := func(id uintptr) image.Rectangle { return bounds("GetWindowRect", installedControl(hwnd, id)) }
+	initial, list := clientSize(), control(idRemoteList).Size()
 	if initial != image.Pt(760, 454) {
 		t.Fatalf("default client area = %v, want 760x454", initial)
 	}
@@ -102,6 +102,11 @@ func TestInstalledManagementWindow(t *testing.T) {
 	expectVisible(idRemoteList, false)
 	expectVisible(idAccessPassword, true)
 	expectVisible(idSectionPassword, false)
+	click(idSectionConfirm)
+	expectVisible(idSessionMode, true)
+	if mode, _, _ := sendMessage.Call(installedControl(hwnd, idSessionMode), cbGetCurSel, 0, 0); mode != 0 {
+		t.Fatal("installed server did not default to the physical console")
+	}
 	click(idSectionService)
 	expectVisible(menuStart, true)
 	expectVisible(idServerVersion, true)
@@ -144,20 +149,24 @@ func TestInstalledManagementWindow(t *testing.T) {
 	}
 	click(idSectionFiles)
 	expectVisible(idRootInput, true)
-	rootSize, outer := controlSize(idRootInput), size("GetWindowRect", hwnd)
+	rootSize, outer := control(idRootInput).Size(), bounds("GetWindowRect", hwnd).Size()
 	// Resize the real frame so Windows delivers WM_SIZE with the new client area.
 	if ok, _, err := setWindowPos.Call(hwnd, 0, 0, 0, uintptr(outer.X+64), uintptr(outer.Y+48), 0x16); ok == 0 {
 		t.Fatal(err)
 	}
 	enlarged := clientSize()
 	delta := enlarged.Sub(initial)
-	if got := controlSize(idRootInput); delta.X <= 0 || delta.Y <= 0 || got.X-rootSize.X != delta.X {
+	if got := control(idRootInput).Size(); delta.X <= 0 || delta.Y <= 0 || got.X-rootSize.X != delta.X {
 		t.Fatalf("resize: client %v -> %v, root input %v -> %v", initial, enlarged, rootSize, got)
+	}
+	click(idSectionConfirm)
+	if got, want := control(idSessionMode).Max.X, control(idConfirmSave).Max.X; got != want {
+		t.Fatalf("shared desktop selector right edge = %d, want %d", got, want)
 	}
 	click(menuConnections)
 	expectVisible(idRemoteList, true)
 	expectVisible(idRootInput, false)
-	if got := controlSize(idRemoteList); got.Y-list.Y != delta.Y {
+	if got := control(idRemoteList).Size(); got.Y-list.Y != delta.Y {
 		t.Fatalf("connection list did not grow after switching pages: %v -> %v", list, got)
 	}
 	for _, cmd := range []uintptr{0xf030, 0xf120} { // SC_MAXIMIZE, SC_RESTORE
@@ -167,7 +176,7 @@ func TestInstalledManagementWindow(t *testing.T) {
 		if zoomed, _, _ := user32.NewProc("IsZoomed").Call(hwnd); (zoomed != 0) != (cmd == 0xf030) {
 			t.Fatalf("unexpected maximize state after command %#x", cmd)
 		}
-		if got := controlSize(idRemoteList); got.Y-list.Y != clientSize().Y-initial.Y {
+		if got := control(idRemoteList).Size(); got.Y-list.Y != clientSize().Y-initial.Y {
 			t.Fatalf("connection list height out of sync after command %#x: %v", cmd, got)
 		}
 	}

@@ -1,7 +1,9 @@
 package vnc
 
 import (
+	"context"
 	"crypto/rand"
+	"errors"
 	"io"
 	"net"
 	"os"
@@ -11,6 +13,31 @@ import (
 	"github.com/Microsoft/go-winio"
 	"golang.org/x/sys/windows"
 )
+
+func TestCaptureWorkerReady(t *testing.T) {
+	ready, err := windows.CreateEvent(nil, 0, 0, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer windows.CloseHandle(ready)
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	exited := make(chan error, 1)
+	exited <- errDesktopChanged
+	if err := waitForCapture(ctx, ready, exited); !errors.Is(err, errDesktopChanged) {
+		t.Fatalf("missed worker retirement during startup: %v", err)
+	}
+	if err := windows.SetEvent(ready); err != nil {
+		t.Fatal(err)
+	}
+	if err := waitForCapture(ctx, ready, exited); err != nil {
+		t.Fatal(err)
+	}
+	cancel()
+	if err := waitForCapture(ctx, ready, exited); !errors.Is(err, context.Canceled) {
+		t.Fatalf("missed service cancellation: %v", err)
+	}
+}
 
 func TestConsoleAccountRejectsInactiveSession(t *testing.T) {
 	for _, session := range []uint32{0, ^uint32(0), windows.WTSGetActiveConsoleSessionId() + 1} {
@@ -48,7 +75,7 @@ func TestConsoleControlMessagePipe(t *testing.T) {
 	}
 	defer pipe.Close()
 	control := func(pid uint32) ConsoleControl {
-		return newConsoleControl(windows.WTSGetActiveConsoleSessionId(), pid, "Global\\"+stem)
+		return newConsoleControl(windows.WTSGetActiveConsoleSessionId(), pid, "Global\\"+stem, false)
 	}
 	request := func(c ConsoleControl, op ConsoleOperation, trusted bool) [16]byte {
 		t.Helper()

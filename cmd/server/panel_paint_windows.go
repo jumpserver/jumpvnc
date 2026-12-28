@@ -116,7 +116,7 @@ func (p *managementWindow) paintBackground(dc uintptr) {
 	panelFill(dc, panelRect{0, panelHeaderHeight, panelSidebarWidth, bounds.Bottom}, panelSide)
 	panelFill(dc, panelRect{panelSidebarWidth - 1, panelHeaderHeight, panelSidebarWidth, bounds.Bottom}, panelLine)
 	if p.layout.current == idSectionConfirm {
-		for _, y := range []int32{218, 330} {
+		for _, y := range []int32{206, 290, 374} {
 			panelFill(dc, panelRect{268, y, bounds.Right - 40, y + 1}, serverDivider)
 		}
 	}
@@ -132,7 +132,7 @@ func (p *managementWindow) controlBrush(dc, h uintptr) uintptr {
 	}
 	if p.layout.current == idSectionConfirm && !p.layout.side[h] {
 		fg = serverText
-		if h == p.confirmHint || h == p.confirmWaitHint {
+		if h == p.sessionHint || h == p.confirmHint || h == p.confirmWaitHint {
 			fg = serverSecondary
 		}
 	}

@@ -88,6 +88,7 @@ var (
 
 type managementWindow struct {
 	minTrack                                                        [2]int32
+	sessionMode, sessionHint                                        uintptr
 	confirmMode, confirmSeconds, confirmSave, confirmHint           uintptr
 	confirmWaitHint                                                 uintptr
 	window, status, start, stop, restart, lastError, version        uintptr
@@ -300,8 +301,8 @@ func (t *windowsTray) panelProc(hwnd uintptr, message uint32, wParam, lParam uin
 			t.panel.updateRootSave()
 			return 0
 		}
-		if command == idConfirmMode && notification == cbnSelChange && t.panel.confirmMode != 0 {
-			t.panel.updateConfirmation()
+		if (command == idSessionMode || command == idConfirmMode) && notification == cbnSelChange && t.panel.confirmMode != 0 {
+			t.panel.updateConnectionSettings()
 			return 0
 		}
 		if t.panel.remote.visible && command == idRemoteList && notification == 1 {
@@ -340,7 +341,7 @@ func (t *windowsTray) panelProc(hwnd uintptr, message uint32, wParam, lParam uin
 				t.browsePanelRoot()
 			}
 		case idConfirmSave:
-			t.saveConfirmation()
+			t.saveConnectionSettings()
 		case idSSHSave:
 			t.savePanelSSH()
 		case idConnectionCopy, idAccessPassword:

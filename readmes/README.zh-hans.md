@@ -41,7 +41,7 @@ JumpVNC 仍在早期开发阶段，[SVNC 规范](../docs/protocol.md) 为 v0.1 �
 | **视频编码** | Windows 和 Linux 支持 H.264，优先使用硬件编码，失败时回退软件编码；文字办公可切换清晰模式。 |
 | **远端声音** | Windows 服务端可将默认播放设备的系统声音推送到 Viewer。 |
 
-Linux 支持 X11 与 Wayland（Hyprland/wlroots 原生协议以及 GNOME/KDE Plasma 6 的 xdg-desktop-portal + PipeWire）。Windows 共享物理控制台桌面。多个连接访问同一个桌面。两个平台均不支持选择显示器，Windows 还不支持旋转屏；Linux 暂不支持音频。
+Linux 支持 X11 与 Wayland（Hyprland/wlroots 原生协议以及 GNOME/KDE Plasma 6 的 xdg-desktop-portal + PipeWire）。Windows 默认共享物理控制台，也可优先共享活动 RDP 会话。多个连接访问同一个桌面。两个平台均不支持选择显示器，Windows 还不支持旋转屏；Linux 暂不支持音频。
 
 ## 应用场景
 
@@ -57,7 +57,7 @@ Linux 支持 X11 与 Wayland（Hyprland/wlroots 原生协议以及 GNOME/KDE Pla
 | 客户端 | macOS | 提供 Apple Silicon 和 Intel 两种架构的 DMG 安装包。 |
 | 客户端 | Windows | amd64，需要 Microsoft Edge WebView2 Runtime。 |
 | 客户端 | Linux | amd64 / arm64，需要 GTK 3 和 WebKitGTK。 |
-| 服务端 | Windows | x64，Windows 10 或更高版本，共享物理控制台桌面。 |
+| 服务端 | Windows | x64，Windows 10 或更高版本，可共享控制台或活动 RDP 会话。 |
 | 服务端 | Linux | amd64 / arm64，需要 systemd 用户服务和 X11 或 Wayland 会话。 |
 
 ## 快速开始
@@ -90,11 +90,19 @@ Linux 支持 X11 与 Wayland（Hyprland/wlroots 原生协议以及 GNOME/KDE Pla
 
 默认文件目录为公用文档下的 `JumpVNC Files`。
 
-`JumpVNC` 服务随系统启动。关闭管理窗口、退出托盘、注销或切换用户后，服务继续接受 SSH 和 SFTP 连接。切换物理控制台时，旧桌面连接结束，服务会为当前控制台启动新的抓屏进程。在 Viewer 中重新连接即可访问当前登录界面或已获授权的桌面。卸载会移除服务和防火墙规则，保留用户配置及文件。
+`JumpVNC` 服务随系统启动。关闭管理窗口、退出托盘、注销或切换用户后，服务继续接受 SSH 和 SFTP 连接。卸载会移除服务和防火墙规则，保留用户配置及文件。
+
+#### 共享 RDP 桌面
+
+Windows 安装版默认共享物理控制台。以管理员身份打开 **设置 → 连接设置 → 共享桌面**，选择 **优先使用活动 RDP 会话**，点击「保存并应用」。所有获准的连接都可访问该桌面，包括管理员的 RDP 桌面。需要由桌面用户逐次授权时，请将「确认方式」设为「始终确认」。
+
+多个 RDP 会话同时在线时，服务选择 Windows 列出的最后一个活动 RDP 会话。没有活动 RDP 会话时，服务共享物理控制台，可能显示锁屏。JumpVNC 不会代替用户登录或断开其 RDP 连接。
+
+选择「优先使用活动 RDP 会话」和「无需确认」后，已连接的 SVNC 会自动切换到当前桌面。切换时画面可能短暂变黑，旧桌面待处理的键鼠输入和剪贴板内容会被丢弃。启用任一连接确认模式后，切换桌面需要重新连接，以便在新桌面上重新判断是否允许访问。分辨率改变时，不支持动态调整画面尺寸的客户端仍需重连。
 
 #### Windows 登录
 
-Viewer 共享当前控制台。升级安装时会取消注册旧版 JumpVNC 凭据提供程序，并停用由 JumpVNC 创建的专用本地账号，保留其用户配置和文件。
+升级安装时会取消注册旧版 JumpVNC 凭据提供程序，并停用由 JumpVNC 创建的专用本地账号，保留其用户配置和文件。
 
 #### Linux：运行安装脚本
 

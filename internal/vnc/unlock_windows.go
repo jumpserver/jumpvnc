@@ -33,12 +33,17 @@ func consoleAccount(session uint32) string {
 	return name
 }
 
-func newConsoleControl(session, pid uint32, eventName string) ConsoleControl {
+func newConsoleControl(session, pid uint32, eventName string, preferRDP bool) ConsoleControl {
 	path := "\\\\.\\pipe\\" + strings.TrimPrefix(eventName, "Global\\") + "-unlock"
 	var token [16]byte
 	rand.Read(token[:])
+	// An RDP session can become active without changing the console ID.
+	active := func() bool {
+		current, err := ActiveDesktopSession(preferRDP)
+		return err == nil && !current.RDP && current.ID == session
+	}
 	return func(ctx context.Context, op ConsoleOperation, account string, password []byte) bool {
-		if ctx.Err() != nil || windows.WTSGetActiveConsoleSessionId() != session {
+		if ctx.Err() != nil || !active() {
 			return false
 		}
 		if op == UnlockAccount || op == Unlock || op == Lock {
@@ -55,7 +60,7 @@ func newConsoleControl(session, pid uint32, eventName string) ConsoleControl {
 		ctx, cancel := context.WithTimeout(ctx, timeout)
 		defer cancel()
 		// DialPipeContext uses SECURITY_ANONYMOUS. Never pass credentials to
-		// a pipe unless the server is the same process as the RFB peer.
+		// a pipe unless the server is the original capture process.
 		conn, err := winio.DialPipeContext(ctx, path)
 		if err != nil {
 			return false
@@ -69,7 +74,7 @@ func newConsoleControl(session, pid uint32, eventName string) ConsoleControl {
 		stop := context.AfterFunc(ctx, func() { conn.Close() })
 		defer stop()
 		deadline, _ := ctx.Deadline()
-		if conn.SetDeadline(deadline) != nil || ctx.Err() != nil || windows.WTSGetActiveConsoleSessionId() != session {
+		if conn.SetDeadline(deadline) != nil || ctx.Err() != nil || !active() {
 			return false
 		}
 		// The worker reads exactly one bounded message per connection.
@@ -90,6 +95,6 @@ func newConsoleControl(session, pid uint32, eventName string) ConsoleControl {
 		}
 		var reply [1]byte
 		_, err = io.ReadFull(conn, reply[:])
-		return err == nil && ctx.Err() == nil && reply[0] == 1 && windows.WTSGetActiveConsoleSessionId() == session
+		return err == nil && ctx.Err() == nil && reply[0] == 1 && active()
 	}
 }

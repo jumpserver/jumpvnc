@@ -44,9 +44,16 @@ func validTray(c net.Conn, session uint32) bool {
 	return err == nil && windows.QueryFullProcessImageName(process, 0, &path[0], &size) == nil && strings.EqualFold(exe, windows.UTF16ToString(path[:size]))
 }
 
-func confirmConsole(ctx context.Context, user, addr, mode string, _ int) sshgateway.Decision {
-	session := windows.WTSGetActiveConsoleSessionId()
-	active, known := vnc.ConsolePresence(session)
+func confirmConsole(ctx context.Context, user, addr, mode string, preferRDP bool) (sshgateway.Decision, vnc.DesktopSession) {
+	target, err := vnc.ActiveDesktopSession(preferRDP)
+	if err != nil {
+		return sshgateway.Unavailable, vnc.DesktopSession{}
+	}
+	return confirmSession(ctx, user, addr, mode, target, preferRDP), target
+}
+
+func confirmSession(ctx context.Context, user, addr, mode string, target vnc.DesktopSession, preferRDP bool) sshgateway.Decision {
+	active, known := target.Presence(preferRDP)
 	if decision := consoleDecision(mode, active, known); decision != "" {
 		return decision
 	}
@@ -57,7 +64,7 @@ func confirmConsole(ctx context.Context, user, addr, mode string, _ int) sshgate
 	if err != nil {
 		return sshgateway.Unavailable
 	}
-	// A local-only per-prompt pipe. Only the installed tray in the active console
+	// A local-only per-prompt pipe. Only the installed tray in the shared session
 	// may answer. A stale reply never applies to a subsequent request.
 	listener, err := winio.ListenPipe(confirmPipe, &winio.PipeConfig{SecurityDescriptor: "D:P(A;;GA;;;SY)(A;;0x12019b;;;IU)"})
 	if err != nil {
@@ -77,7 +84,7 @@ func confirmConsole(ctx context.Context, user, addr, mode string, _ int) sshgate
 			case <-ctx.Done():
 				return
 			case <-ticker.C:
-				if ok, known := vnc.ConsolePresence(session); !known || !ok {
+				if ok, known := target.Presence(preferRDP); !known || !ok {
 					cancel()
 					return
 				}
@@ -90,7 +97,7 @@ func confirmConsole(ctx context.Context, user, addr, mode string, _ int) sshgate
 		if err != nil {
 			return sshgateway.Unavailable
 		}
-		if !validTray(conn, session) {
+		if !validTray(conn, target.ID) {
 			conn.Close()
 			continue
 		}
@@ -106,7 +113,7 @@ func confirmConsole(ctx context.Context, user, addr, mode string, _ int) sshgate
 		if !time.Now().Before(until) {
 			return sshgateway.Expired
 		}
-		if ok, known := vnc.ConsolePresence(session); err != nil || !ok || !known || ctx.Err() != nil {
+		if ok, known := target.Presence(preferRDP); err != nil || !ok || !known || ctx.Err() != nil {
 			return sshgateway.Unavailable
 		}
 		return decision

@@ -16,6 +16,8 @@ vnc:
   listen: "127.0.0.1:5900"
   executable: backends/windows/svnc-desktop.exe
   view_only: false
+  # All authorized desktop connections share the selected session, including administrator desktops.
+  connect_to_rdp_session: false
   compatibility:
     enabled: false
 
