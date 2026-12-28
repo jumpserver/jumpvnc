@@ -39,7 +39,7 @@ JumpVNC 仍在早期開發階段，[SVNC 規範](../docs/protocol.md) 為 v0.1 �
 | **視訊編碼** | Windows 和 Linux 支援 H.264，優先使用硬體編碼，失敗時回退軟體編碼；文書辦公可切換清晰模式。 |
 | **遠端聲音** | Windows 伺服器可將預設播放裝置的系統聲音傳送到 Viewer。 |
 
-Linux 目前僅支援 X11，Wayland 工作階段會被拒絕。Windows 預設共用實體主控台，也可優先共用使用中的 RDP 工作階段。多個連線存取同一個桌面。兩個平台均不支援選擇螢幕，Windows 另不支援旋轉螢幕；Linux 暫不支援音訊。
+Linux 支援 X11 與 Wayland（Hyprland/wlroots 原生協定以及 GNOME/KDE Plasma 6 的 xdg-desktop-portal + PipeWire）。Windows 預設共用實體主控台，也可優先共用使用中的 RDP 工作階段。多個連線存取同一個桌面。兩個平台均不支援選擇螢幕，Windows 另不支援旋轉螢幕；Linux 暫不支援音訊。
 
 ## 應用場景
 
@@ -56,7 +56,7 @@ Linux 目前僅支援 X11，Wayland 工作階段會被拒絕。Windows 預設共
 | 用戶端 | Windows | amd64，需要 Microsoft Edge WebView2 Runtime。 |
 | 用戶端 | Linux | amd64 / arm64，需要 GTK 3 和 WebKitGTK。 |
 | 伺服器 | Windows | x64，Windows 10 或更新版本，可共用主控台或使用中的 RDP 工作階段。 |
-| 伺服器 | Linux | amd64 / arm64，需要 systemd 使用者服務和 X11 工作階段。 |
+| 伺服器 | Linux | amd64 / arm64，需要 systemd 使用者服務和 X11 或 Wayland 工作階段。 |
 
 ## 快速開始
 
@@ -104,7 +104,7 @@ Windows 安裝版預設共用實體主控台。以系統管理員身分開啟 **
 
 #### Linux：執行安裝指令碼
 
-下載對應架構的 tar.gz，在已登入的 X11 桌面終端機解壓縮並安裝（以下以 amd64 為例）：
+下載對應架構的 tar.gz，在已登入的 X11 或 Wayland 桌面終端機解壓縮並安裝（以下以 amd64 為例）：
 
 ```bash
 tar -xzf jumpvnc-server-linux-amd64.tar.gz
@@ -114,7 +114,7 @@ bash install.sh
 
 指令碼會視需要請求 sudo 權限、安裝執行階段程式庫，並設定桌面登入時自動啟動。安裝完成後會列出位址、連接埠、使用者名稱和連線密碼檔案路徑。以安裝時的桌面使用者開啟 `connection-password.txt`，複製完整的一行密碼。執行 `bash /opt/jumpvnc/install.sh --info` 可再次查看連線參數和檔案路徑。
 
-首次連線前，在受控端[查看 SSH 主機指紋](../docs/linux-install.md#查看连接信息)。暫時沒有圖形工作階段時，可執行 `bash install.sh --no-start`，服務會在下次登入 X11 桌面時啟動。
+首次連線前，在受控端[查看 SSH 主機指紋](../docs/linux-install.md#查看连接信息)。暫時沒有圖形工作階段時，可執行 `bash install.sh --no-start`，服務會在下次登入桌面時啟動。
 
 目前下載套件基於 Debian 13 建置，支援 amd64 / arm64。其他發行版需要提供相容的 glibc、FFmpeg 及 X11 執行階段程式庫。服務管理與設定見 [Linux 安裝說明](../docs/linux-install.md)，無螢幕部署見 [Xvfb 說明](../deployments/linux/README.md)。
 

@@ -1,15 +1,24 @@
 cmake_minimum_required(VERSION 3.16)
 project(svnc_desktop_linux LANGUAGES C CXX)
 if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
-  message(FATAL_ERROR "This backend requires Linux X11")
+  message(FATAL_ERROR "This backend requires Linux")
 endif()
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
+option(SVNC_ENABLE_WAYLAND "Enable native Wayland desktop backend (ext-image-copy-capture)" ON)
+option(SVNC_ENABLE_PORTAL "Enable Wayland Portal + PipeWire backend (GNOME/KDE Plasma 6)" ON)
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(X11 REQUIRED IMPORTED_TARGET x11 xtst xfixes)
 pkg_check_modules(FFMPEG REQUIRED IMPORTED_TARGET libavcodec>=59 libavutil libswscale)
 find_package(JPEG REQUIRED)
 find_package(ZLIB REQUIRED)
+if(SVNC_ENABLE_WAYLAND)
+  pkg_check_modules(WAYLAND REQUIRED IMPORTED_TARGET wayland-client xkbcommon)
+  find_program(WAYLAND_SCANNER wayland-scanner REQUIRED)
+endif()
+if(SVNC_ENABLE_PORTAL)
+  pkg_check_modules(PORTAL REQUIRED IMPORTED_TARGET libpipewire-0.3 libsystemd)
+endif()
 # The system LibVNCServer does not implement our noVNC encoding-50 framing.
 # Build a pristine, pinned dependency with the same RFB hooks as Windows.
 set(SVNC_DEPENDENCIES "${CMAKE_CURRENT_SOURCE_DIR}" CACHE PATH "Prepared dependency sources")
@@ -24,15 +33,76 @@ endforeach()
 set(WITH_JPEG ON CACHE BOOL "" FORCE)
 set(WITH_ZLIB ON CACHE BOOL "" FORCE)
 set(WITH_THREADS ON CACHE BOOL "" FORCE)
+set(CMAKE_POLICY_VERSION_MINIMUM 3.5)
 add_subdirectory("${SVNC_DEPENDENCIES}/libvncserver" libvncserver)
 include(h264.cmake)
-add_executable(svnc-desktop main.cpp h264_encoder.cpp h264_bridge.cpp)
-target_include_directories(svnc-desktop PRIVATE "${SVNC_DEPENDENCIES}/libvncserver/include" "${CMAKE_CURRENT_BINARY_DIR}/libvncserver/include")
-target_link_libraries(svnc-desktop PRIVATE vncserver PkgConfig::X11 PkgConfig::FFMPEG)
+
+set(SVNC_RFB_INCLUDES "${SVNC_DEPENDENCIES}/libvncserver/include" "${CMAKE_CURRENT_BINARY_DIR}/libvncserver/include")
+add_library(svnc_rfb OBJECT h264_encoder.cpp h264_bridge.cpp)
+target_include_directories(svnc_rfb PUBLIC ${SVNC_RFB_INCLUDES})
+target_link_libraries(svnc_rfb PUBLIC vncserver PkgConfig::FFMPEG)
+target_compile_options(svnc_rfb PRIVATE -Wall -Wextra -Wpedantic)
+add_executable(svnc-desktop main.cpp x11_backend.cpp)
+target_link_libraries(svnc-desktop PRIVATE svnc_rfb PkgConfig::X11)
 target_compile_options(svnc-desktop PRIVATE -Wall -Wextra -Wpedantic)
+
+if(SVNC_ENABLE_WAYLAND OR SVNC_ENABLE_PORTAL)
+  # Use the host's LibVNCServer instance without loading Wayland libraries on X11.
+  set_target_properties(svnc-desktop PROPERTIES ENABLE_EXPORTS ON)
+  target_compile_definitions(svnc-desktop PRIVATE SVNC_HAVE_WAYLAND_MODULE)
+  target_link_libraries(svnc-desktop PRIVATE ${CMAKE_DL_LIBS})
+  add_library(svnc-wayland MODULE wayland_module.cpp)
+  set_target_properties(svnc-wayland PROPERTIES PREFIX "")
+  target_include_directories(svnc-wayland PRIVATE ${SVNC_RFB_INCLUDES})
+  target_compile_options(svnc-wayland PRIVATE -Wall -Wextra -Wpedantic)
+  add_dependencies(svnc-desktop svnc-wayland)
+  install(TARGETS svnc-wayland LIBRARY DESTINATION backends/linux)
+endif()
+if(SVNC_ENABLE_WAYLAND)
+  set(WL_PROTO_DIR "${CMAKE_CURRENT_BINARY_DIR}/protocols")
+  file(MAKE_DIRECTORY "${WL_PROTO_DIR}")
+  set(WL_PROTO_SRCS)
+  set(WL_PROTO_HDRS)
+  foreach(proto
+      ext-foreign-toplevel-list-v1
+      ext-image-capture-source-v1
+      ext-image-copy-capture-v1
+      ext-data-control-v1
+      virtual-keyboard-unstable-v1
+      wlr-virtual-pointer-unstable-v1)
+    set(xml "${CMAKE_CURRENT_SOURCE_DIR}/protocols/${proto}.xml")
+    set(hdr "${WL_PROTO_DIR}/${proto}-client-protocol.h")
+    set(src "${WL_PROTO_DIR}/${proto}-protocol.c")
+    add_custom_command(
+      OUTPUT "${hdr}"
+      COMMAND "${WAYLAND_SCANNER}" client-header "${xml}" "${hdr}"
+      DEPENDS "${xml}"
+      VERBATIM)
+    add_custom_command(
+      OUTPUT "${src}"
+      COMMAND "${WAYLAND_SCANNER}" private-code "${xml}" "${src}"
+      DEPENDS "${xml}"
+      VERBATIM)
+    list(APPEND WL_PROTO_HDRS "${hdr}")
+    list(APPEND WL_PROTO_SRCS "${src}")
+  endforeach()
+  target_sources(svnc-wayland PRIVATE wayland_backend.cpp ${WL_PROTO_SRCS} ${WL_PROTO_HDRS})
+  target_compile_definitions(svnc-wayland PRIVATE SVNC_HAVE_WAYLAND)
+  target_include_directories(svnc-wayland PRIVATE "${WL_PROTO_DIR}")
+  target_link_libraries(svnc-wayland PRIVATE PkgConfig::WAYLAND)
+endif()
+if(SVNC_ENABLE_PORTAL)
+  target_sources(svnc-wayland PRIVATE portal_backend.cpp)
+  target_compile_definitions(svnc-wayland PRIVATE SVNC_HAVE_PORTAL)
+  target_link_libraries(svnc-wayland PRIVATE PkgConfig::PORTAL)
+endif()
+
 add_executable(h264-smoke EXCLUDE_FROM_ALL h264_smoke.cpp h264_encoder.cpp)
 target_compile_definitions(h264-smoke PRIVATE SVNC_H264_TESTING)
 target_link_libraries(h264-smoke PRIVATE PkgConfig::FFMPEG)
 target_compile_options(h264-smoke PRIVATE -Wall -Wextra -Wpedantic)
+add_executable(wayland-smoke EXCLUDE_FROM_ALL wayland_smoke.cpp)
+target_link_libraries(wayland-smoke PRIVATE svnc_rfb)
+target_compile_options(wayland-smoke PRIVATE -Wall -Wextra -Wpedantic)
 install(TARGETS svnc-desktop RUNTIME DESTINATION backends/linux)
 install(FILES ../COPYING DESTINATION licenses/libvncserver)
