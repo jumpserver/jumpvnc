@@ -161,87 +161,185 @@ func readConfirmation(ctx context.Context, instance uintptr) {
 	}
 }
 
-const promptResult = 0x8008
+const (
+	promptResult     = 0x8008
+	idPromptView     = 3
+	idPromptControl  = 4
+	idPromptLabel    = 5
+	idPromptCounter  = 6
+	idPromptProgress = 7
+	windowUserData   = ^uintptr(20) // GWLP_USERDATA
+)
+
+var getWindowLong = user32.NewProc("GetWindowLongW")
 
 var promptProc = windows.NewCallback(func(hwnd, msg, w, l uintptr) uintptr {
-	if msg == wmClose || msg == wmCommand {
-		if msg == wmClose {
-			w = 2
-		}
-		postMessage.Call(hwnd, promptResult, w&65535, 0)
+	switch msg {
+	case wmClose:
+		postMessage.Call(hwnd, promptResult, idCancel, 0)
 		return 0
+	case wmCommand:
+		if w == idCancel || w == idPromptView || w == idPromptControl {
+			postMessage.Call(hwnd, promptResult, w, 0)
+		}
+		return 0
+	case 0x0138: // WM_CTLCOLORSTATIC
+		id, _, _ := user32.NewProc("GetDlgCtrlID").Call(l)
+		fg := uintptr(serverText)
+		if id == idPromptLabel || id == idPromptCounter {
+			fg = serverSecondary
+			if id == idPromptCounter && promptExpiring(hwnd) {
+				fg = serverDanger
+			}
+		}
+		return serverControlBrush(w, fg, panelWhite)
+	case 0x002b: // WM_DRAWITEM
+		d, ok := readPanelDrawItem(l)
+		if !ok {
+			break
+		}
+		if d.ID == idPromptProgress {
+			width, _, _ := getWindowLong.Call(d.Window, windowUserData)
+			panelFill(d.DC, d.Rect, serverDivider)
+			d.Rect.Right = int32(width)
+			color := uintptr(serverPrimary)
+			if promptExpiring(hwnd) {
+				color = serverDanger
+			}
+			panelFill(d.DC, d.Rect, color)
+		} else {
+			drawServerAction(&d, d.ID == idPromptControl, true)
+		}
+		return 1
 	}
 	r, _, _ := defWindowProc.Call(hwnd, msg, w, l)
 	return r
 })
 
+func promptExpiring(hwnd uintptr) bool {
+	seconds, _, _ := getWindowLong.Call(hwnd, windowUserData)
+	return seconds <= 5
+}
+
 func showConfirmation(ctx context.Context, instance uintptr, p prompt) sshgateway.Decision {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
-	cls := windowClass{instance: instance, className: windows.StringToUTF16Ptr("JumpVNC.Confirmation"), callback: promptProc, brush: 6}
+	icon, _, _ := loadIcon.Call(instance, jumpVNCIconID)
+	cursor, _, _ := loadCursor.Call(0, idcArrow)
+	cls := windowClass{instance: instance, className: windows.StringToUTF16Ptr("JumpVNC.Confirmation"),
+		callback: promptProc, brush: 6, icon: icon, smallIcon: icon, cursor: cursor}
 	cls.size = uint32(unsafe.Sizeof(cls))
 	if atom, _, err := registerClass.Call(uintptr(unsafe.Pointer(&cls))); atom == 0 && !errors.Is(err, windows.ERROR_CLASS_ALREADY_EXISTS) {
 		return sshgateway.Unavailable
 	}
+	title, body, caption := panelFont(16, 600), panelFont(14, 400), panelFont(12, 400)
+	for _, font := range []uintptr{title, body, caption} {
+		defer gdi32.NewProc("DeleteObject").Call(font)
+	}
+	// Allow long identities to use more room without widening ordinary prompts.
+	valueWidth := max(panelTextWidth(0, body, p.User), panelTextWidth(0, body, p.Address))
+	content := min(max(valueWidth+92, 384), 560)
+	const style, topmost = wsCaption | wsSysMenu | wsClipChildren, 8
+	rect := panelRect{Right: int32(content + 48), Bottom: 264}
+	if ok, _, _ := adjustWindowRectEx.Call(uintptr(unsafe.Pointer(&rect)), style, 0, topmost); ok == 0 {
+		return sshgateway.Unavailable
+	}
+	width, height := uintptr(rect.Right-rect.Left), uintptr(rect.Bottom-rect.Top)
 	metric := func(i uintptr) uintptr { n, _, _ := user32.NewProc("GetSystemMetrics").Call(i); return n }
-	h, _, _ := createWindow.Call(8, uintptr(unsafe.Pointer(cls.className)), uintptr(unsafe.Pointer(windows.StringToUTF16Ptr("JumpVNC"))), wsCaption|wsSysMenu, (metric(0)-448)/2, (metric(1)-276)/2, 448, 276, 0, 0, instance, 0)
+	h, _, _ := createWindow.Call(topmost, uintptr(unsafe.Pointer(cls.className)), uintptr(unsafe.Pointer(windows.StringToUTF16Ptr("JumpVNC"))), style,
+		(metric(0)-width)/2, (metric(1)-height)/2, width, height, 0, 0, instance, 0)
 	if h == 0 {
 		return sshgateway.Unavailable
 	}
 	defer destroyWindow.Call(h)
-	font, _, _ := gdi32.NewProc("CreateFontW").Call(^uintptr(13), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, uintptr(unsafe.Pointer(windows.StringToUTF16Ptr("Microsoft YaHei UI"))))
-	defer gdi32.NewProc("DeleteObject").Call(font)
-	add := func(class, text string, id, x, y, width, height uintptr) uintptr {
-		style := uintptr(wsChild | wsVisible)
-		if id != 0 {
-			style |= wsTabStop
-		} else {
-			style |= 0x80
+	failed := false
+	add := func(class, text string, id, style, font, x, y, width, height uintptr) uintptr {
+		child, _, _ := createWindow.Call(0, uintptr(unsafe.Pointer(windows.StringToUTF16Ptr(class))), uintptr(unsafe.Pointer(windows.StringToUTF16Ptr(text))),
+			wsChild|wsVisible|style, x, y, width, height, h, id, instance, 0)
+		if child == 0 {
+			failed = true
+			return 0
 		}
-		child, _, _ := createWindow.Call(0, uintptr(unsafe.Pointer(windows.StringToUTF16Ptr(class))), uintptr(unsafe.Pointer(windows.StringToUTF16Ptr(text))), style, x, y, width, height, h, id, instance, 0)
-		sendMessage.Call(child, wmSetFont, font, 1)
+		sendMessage.Call(child, wmSetFont, font, 0)
 		return child
 	}
-	add("STATIC", "有人请求远程访问你的电脑", 0, 20, 16, 390, 25)
-	add("STATIC", "连接账号    "+p.User+"\r\n来源地址    "+p.Address, 0, 20, 52, 394, 49)
-	add("STATIC", "允许控制后，对方可在已有权限内操作电脑。", 0, 20, 105, 392, 24)
-	counter := add("STATIC", "", 0, 20, 134, 392, 24)
-	deny := add("BUTTON", "拒绝", 2, 100, 174, 96, 32)
-	add("BUTTON", "仅查看", 3, 206, 174, 96, 32)
-	add("BUTTON", "允许控制", 4, 312, 174, 100, 32)
+	add("STATIC", "远程连接请求", 0, ssNoPrefix, title, 24, 18, content, 26)
+	row := func(label, value string, y uintptr) {
+		add("STATIC", label, idPromptLabel, ssNoPrefix, body, 24, y, 80, 24)
+		add("STATIC", value, 0, ssNoPrefix|0x4000, body, 112, y, content-88, 24) // SS_ENDELLIPSIS
+	}
+	row("连接账号", p.User, 60)
+	row("来源地址", p.Address, 90)
+	add("STATIC", "允许控制后，对方可在已有权限内操作你的电脑。", idPromptLabel, ssNoPrefix, caption, 24, 126, content, 22)
+	bar := add("STATIC", "", idPromptProgress, 0x0d, 0, 24, 158, content, 4) // SS_OWNERDRAW
+	counter := add("STATIC", "", idPromptCounter, ssNoPrefix, caption, 24, 170, content, 22)
+	const buttonStyle = wsTabStop | 0x0b // BS_OWNERDRAW
+	deny := add("BUTTON", "拒绝", idCancel, buttonStyle, body, 24, 208, 88, 32)
+	view := add("BUTTON", "仅查看", idPromptView, buttonStyle, body, content-176, 208, 88, 32)
+	control := add("BUTTON", "允许控制", idPromptControl, buttonStyle, body, content-80, 208, 104, 32)
+	if failed {
+		return sshgateway.Unavailable
+	}
 	if timer, _, _ := setTimer.Call(h, 1, 200, 0); timer == 0 {
 		return sshgateway.Unavailable
 	}
 	defer killTimer.Call(h, 1)
-	showWindow.Call(h, 5)
-	setForegroundWindow.Call(h)
-	user32.NewProc("SetFocus").Call(deny)
-	var msg windowMessage
+	total := time.Until(p.Until)
+	if total <= 0 {
+		return sshgateway.Expired
+	}
 	last := 0
-	for ctx.Err() == nil {
-		seconds := int((time.Until(p.Until) + time.Second - 1) / time.Second)
-		if seconds <= 0 {
-			return sshgateway.Expired
-		}
+	setData := user32.NewProc("SetWindowLongW")
+	invalidate := user32.NewProc("InvalidateRect")
+	update := func(left time.Duration) {
+		seconds := int((left + time.Second - 1) / time.Second)
 		if seconds != last {
+			setData.Call(h, windowUserData, uintptr(seconds))
 			setControlText(counter, fmt.Sprintf("%d 秒后自动拒绝", seconds))
 			last = seconds
 		}
+		setData.Call(bar, windowUserData, uintptr(min(left, total)*time.Duration(content)/total))
+		invalidate.Call(bar, 0, 0)
+	}
+	update(total)
+	showServerWindow(h)
+	user32.NewProc("SetFocus").Call(deny)
+	var msg windowMessage
+	for ctx.Err() == nil {
 		r, _, _ := getMessage.Call(uintptr(unsafe.Pointer(&msg)), 0, 0, 0)
-		if int32(r) <= 0 {
+		if int32(r) <= 0 || ctx.Err() != nil {
 			return sshgateway.Unavailable
+		}
+		left := time.Until(p.Until)
+		if left <= 0 {
+			return sshgateway.Expired
+		}
+		if msg.window == h && msg.message == wmTimer {
+			update(left)
+			continue
 		}
 		if msg.window == h && msg.message == promptResult {
 			switch msg.wParam {
-			case 3:
+			case idPromptView:
 				return sshgateway.View
-			case 4:
+			case idPromptControl:
 				return sshgateway.Control
 			}
 			return sshgateway.Rejected
 		}
-		if msg.message == 0x100 && msg.wParam == 27 {
-			return sshgateway.Rejected
+		if msg.message == 0x100 { // WM_KEYDOWN
+			switch msg.wParam {
+			case 27: // Escape
+				return sshgateway.Rejected
+			case 13: // Enter activates only the focused action, defaulting to refusal.
+				switch msg.window {
+				case view:
+					return sshgateway.View
+				case control:
+					return sshgateway.Control
+				}
+				return sshgateway.Rejected
+			}
 		}
 		if handled, _, _ := isDialogMessage.Call(h, uintptr(unsafe.Pointer(&msg))); handled == 0 {
 			translateMessage.Call(uintptr(unsafe.Pointer(&msg)))

@@ -44,6 +44,11 @@ func (t *windowsTray) refreshPanelSettings(keepDraft bool) {
 		setControlText(p.rootLabel, "根目录")
 		hint := "请打开 YAML 配置检查文件内容。"
 		setControlText(p.rootHint, hint)
+		if p.confirmMode != 0 {
+			setControlText(p.confirmHint, "无法读取配置文件。请检查 YAML 配置。")
+			setControlText(p.confirmWaitHint, "")
+			setControlEnabled(p.confirmSeconds, false)
+		}
 		setControlText(p.passwordHint, hint)
 		setControlText(p.accessInfo, hint)
 		setControlText(p.accessUser, "")
@@ -76,6 +81,10 @@ func (t *windowsTray) refreshPanelSettings(keepDraft bool) {
 			setControlText(p.rootInput, p.savedRoot)
 		}
 		setControlText(p.rootHint, "")
+	}
+	if p.confirmMode != 0 {
+		setControlEnabled(p.confirmMode, err == nil)
+		setControlEnabled(p.confirmSave, err == nil && t.canApplyPanelSettings())
 	}
 	setControlEnabled(p.accessPassword, err == nil && connectionPasswordFile(t.configPath, cfg) != "")
 	setControlEnabled(p.rootInput, p.rootEnabled)
@@ -316,9 +325,18 @@ func (t *windowsTray) browsePanelRoot() {
 
 func (p *managementWindow) updateConfirmation() {
 	i, _, _ := sendMessage.Call(p.confirmMode, cbGetCurSel, 0, 0)
-	hints := []string{"通过身份验证后即可连接。", "每次连接都需本机用户确认。锁屏、未登录或超时将拒绝连接。", "锁屏或未登录时可直接连接。桌面解锁时需本机确认，超时将拒绝连接。"}
+	hints := []string{
+		"通过身份验证后可直接连接，无需本机用户确认。",
+		"每次连接都需本机用户确认。锁屏或未登录时拒绝连接。",
+		"桌面解锁时需本机用户确认。锁屏或未登录时可直接连接。",
+	}
 	if i < uintptr(len(hints)) {
 		setControlText(p.confirmHint, hints[i])
+		waitHint := "超过等待时间未响应，自动拒绝本次连接。"
+		if i == 0 {
+			waitHint = "仅在需要本机确认时生效。"
+		}
+		setControlText(p.confirmWaitHint, waitHint)
 		setControlEnabled(p.confirmSeconds, i != 0)
 	}
 }
