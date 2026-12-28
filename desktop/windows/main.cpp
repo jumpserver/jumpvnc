@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <atomic>
 #include <functional>
+#include <iterator>
 #include <thread>
 #ifdef SVNC_LOCK_SCREEN_PROBE
 int observeLockScreen(const std::atomic<bool>& running);
@@ -32,6 +33,7 @@ using Microsoft::WRL::ComPtr;
 #include "system_audio.h"
 #include "keyboard_input.h"
 struct ClientInput {
+    unsigned id = 0;
     std::set<WORD> keys;
     int buttons = 0;
     int captureEncoding = 0;
@@ -39,6 +41,8 @@ struct ClientInput {
     ULONGLONG created = GetTickCount64();
 };
 enum class CaptureMethod : unsigned char { Unavailable = 0, DXGI = 1, GDI = 2 };
+#include "handoff.h"
+#include "handoff_media_impl.h"
 static CaptureMethod captureMethod = CaptureMethod::Unavailable;
 extern "C" unsigned svncMaxVideoFps(void) { return captureMethod == CaptureMethod::DXGI ? 60 : 30; }
 static CursorPresentation cursorPresentation = CursorPresentation::Unknown;
@@ -146,10 +150,7 @@ static void keyInput(WORD key, bool down, bool unicode = false) {
     INPUT i = keyboardInput(key, down, unicode);
     injectInput(i, "keyboard");
 }
-static void keyboard(rfbBool down, rfbKeySym sym, rfbClientPtr cl) {
-    if (!inputAllowed(cl, "keyboard"))
-        return;
-    auto &state = *static_cast<ClientInput *>(cl->clientData);
+static void applyKey(rfbBool down, rfbKeySym sym, ClientInput &state, rfbClientPtr cl) {
     WORD vk = virtualKeyForKeysym(sym);
     if (consoleCapture && vk == VK_DELETE && (state.keys.count(VK_LCONTROL) || state.keys.count(VK_RCONTROL)) &&
         (state.keys.count(VK_LMENU) || state.keys.count(VK_RMENU))) {
@@ -157,7 +158,7 @@ static void keyboard(rfbBool down, rfbKeySym sym, rfbClientPtr cl) {
             sasCapture.client = cl;
             sasCapture.start = GetTickCount64();
             sasCapture.nextSample = sasCapture.start + 1000;
-            logSasCapture("before");
+            if (cl) logSasCapture("before");
             const BOOL signaled = SetEvent(sasRequest);
             const DWORD error = signaled ? ERROR_SUCCESS : GetLastError();
             SYSTEMTIME now;
@@ -193,11 +194,11 @@ static void keyboard(rfbBool down, rfbKeySym sym, rfbClientPtr cl) {
         }
     }
 }
-static void pointer(int mask, int x, int y, rfbClientPtr cl) {
-    if (!inputAllowed(cl, "pointer") || x < 0 || y < 0 ||
-        x >= cl->screen->width || y >= cl->screen->height)
-        return;
-    auto &state = *static_cast<ClientInput *>(cl->clientData);
+static void keyboard(rfbBool down, rfbKeySym sym, rfbClientPtr cl) {
+    if (inputAllowed(cl, "keyboard"))
+        applyKey(down, sym, *static_cast<ClientInput *>(cl->clientData), cl);
+}
+static void applyPointer(int mask, int x, int y, ClientInput &state) {
     int buttons = state.buttons;
     INPUT i{};
     i.type = INPUT_MOUSE;
@@ -230,10 +231,12 @@ static void pointer(int mask, int x, int y, rfbClientPtr cl) {
     state.buttons = mask;
     // pollCursor publishes the position Windows accepted, including any ClipCursor limits.
 }
-static void releaseKeys(rfbClientPtr cl) {
-    if (!cl || !cl->clientData)
-        return;
-    auto &state = *static_cast<ClientInput *>(cl->clientData);
+static void pointer(int mask, int x, int y, rfbClientPtr cl) {
+    if (inputAllowed(cl, "pointer") && x >= 0 && y >= 0 &&
+        x < cl->screen->width && y < cl->screen->height)
+        applyPointer(mask, x, y, *static_cast<ClientInput *>(cl->clientData));
+}
+static void releaseInput(ClientInput &state) {
     const bool active = onActiveDesktop();
     for (WORD key : state.keys) {
         if (--keyOwners[key] == 0) {
@@ -252,6 +255,22 @@ static void releaseKeys(rfbClientPtr cl) {
             injectInput(i, "button_release");
         }
     state.buttons = 0;
+}
+static void releaseKeys(rfbClientPtr cl) {
+    if (!cl || !cl->clientData) return;
+    auto &state = *static_cast<ClientInput *>(cl->clientData);
+    if (state.id)
+        desktopLink.send({state.id, InputKind::Release, 0, 0, 0});
+    else
+        releaseInput(state);
+}
+static void hostKeyboard(rfbBool down, rfbKeySym sym, rfbClientPtr cl) {
+    if (!viewOnly && !cl->viewOnly && desktopAvailable && cl->clientData)
+        desktopLink.send({static_cast<ClientInput *>(cl->clientData)->id, InputKind::Key, sym, down != 0, 0});
+}
+static void hostPointer(int mask, int x, int y, rfbClientPtr cl) {
+    if (!viewOnly && !cl->viewOnly && desktopAvailable && cl->clientData)
+        desktopLink.send({static_cast<ClientInput *>(cl->clientData)->id, InputKind::Pointer, unsigned(mask), x, y});
 }
 static void disconnected(rfbClientPtr cl) {
     if (sasCapture.client == cl) {
@@ -303,14 +322,20 @@ extern "C" rfbBool svncScreenOnly(rfbClientPtr cl) {
     return confirmationEnabled && cl->viewOnly;
 }
 static enum rfbNewClientAction connected(rfbClientPtr cl) {
-    if (clientCount >= 16 || (consoleCapture && !fromConsoleAgent(cl)))
+    if (clientCount >= 16 || (consoleAgentPid && !fromConsoleAgent(cl)))
         return RFB_CLIENT_REFUSE;
     // This byte precedes the RFB client version on the local socket only.
     char access = 'C';
     if (confirmationEnabled && (!consoleCapture || rfbReadExact(cl, &access, 1) <= 0 ||
                                 (access != 'C' && access != 'V')))
         return RFB_CLIENT_REFUSE;
-    cl->clientData = new ClientInput();
+    auto input = new ClientInput();
+    if (cl->screen->kbdAddEvent == hostKeyboard) {
+        static unsigned nextID = 0;
+        if (!++nextID) ++nextID;
+        input->id = nextID;
+    }
+    cl->clientData = input;
     cl->clientGoneHook = disconnected;
     cl->viewOnly = (viewOnly || access == 'V') ? TRUE : FALSE;
     ++clientCount;
@@ -463,8 +488,7 @@ struct Capture {
         if (gdi.pixels) {
             if (!gdi.update())
                 return -1;
-            updatePixels(screen, static_cast<const char *>(gdi.pixels), (size_t)width * 4);
-            return 1;
+            return updatePixels(screen, static_cast<const char *>(gdi.pixels), (size_t)width * 4);
         }
         DXGI_OUTDUPL_FRAME_INFO info{};
         ComPtr<IDXGIResource> resource;
@@ -493,12 +517,15 @@ struct Capture {
             duplication->ReleaseFrame();
             return -1;
         }
-        updatePixels(screen, static_cast<const char *>(map.pData), map.RowPitch);
+        int result = updatePixels(screen, static_cast<const char *>(map.pData), map.RowPitch);
         context->Unmap(staging.Get(), 0);
         duplication->ReleaseFrame();
-        return 1;
+        return result;
     }
-    void updatePixels(rfbScreenInfoPtr screen, const char *pixels, size_t pitch) const {
+    int updatePixels(rfbScreenInfoPtr screen, const char *pixels, size_t pitch) const {
+        if (!screen)
+            return desktopLink.publish(pixels, pitch, width, height,
+                                       gdi.pixels ? CaptureMethod::GDI : CaptureMethod::DXGI) ? 1 : -1;
         // Coalesce changed 64x64 tiles into horizontal runs. Never send unchanged pixels.
         bool frameChanged = false;
         for (int y = 0; y < height; y += 64) {
@@ -528,6 +555,7 @@ struct Capture {
         ++sasCapture.frames;
         if (frameChanged)
             ++sasCapture.changedFrames;
+        return 1;
     }
 };
 static void serverFormat(rfbScreenInfoPtr screen) {
@@ -585,69 +613,16 @@ struct ConsoleDesktop {
         return true;
     }
 };
-int wmain(int argc, wchar_t **argv) {
-    SetProcessDPIAware();
-    setvbuf(stdout, nullptr, _IONBF, 0);
-    setvbuf(stderr, nullptr, _IONBF, 0);
-    Options options;
-    if (!parseOptions(argc, argv, options)) {
-        fprintf(stderr, "Usage: svnc-desktop --listen 127.0.0.1:PORT --password-file PATH [--view-only] "
-                        "[--parent-pid PID] [--console-session ID [--rdp-session] --log-file PATH --sas-event NAME]\n");
-        return 1;
-    }
-    consoleCapture = options.consoleSession != 0;
-    const bool physicalConsole = consoleCapture && !options.rdpSession;
-    if (consoleCapture) {
-        consoleAgentPid = options.parentPid;
-        if (!_wfreopen(options.logFile.c_str(), L"a", stderr))
-            return 1;
-        setvbuf(stderr, nullptr, _IONBF, 0);
-        DWORD session = 0;
-        if (!ProcessIdToSessionId(GetCurrentProcessId(), &session) || session != options.consoleSession) {
-            fprintf(stderr, "Desktop process must run in its designated session.\n");
-            return 1;
-        }
-    }
-    if (physicalConsole) {
-        sasRequest = OpenEventW(EVENT_MODIFY_STATE, FALSE, options.sasEvent.c_str());
-        if (!sasRequest) {
-            fprintf(stderr, "Cannot open console SAS event: %lu\n", GetLastError());
-            return 1;
-        }
-    }
-    FILE *statusLog = consoleCapture ? stderr : stdout;
-    viewOnly = options.viewOnly;
-    confirmationEnabled = options.confirm;
-    std::string password;
-    if (!readPassword(options.passwordFile, password)) {
-        fprintf(stderr, "Password file must contain 1-8 printable ASCII bytes and an optional newline.\n");
-        return 1;
-    }
-    HANDLE parent = nullptr;
-    if (options.parentPid) {
-        parent = OpenProcess(SYNCHRONIZE, FALSE, options.parentPid);
-        if (!parent) {
-            fprintf(stderr, "Cannot monitor Agent parent process.\n");
-            return 1;
-        }
-    }
-    Capture capture;
-    ConsoleDesktop desktop;
-    bool captureReady = (!consoleCapture || desktop.follow(statusLog)) && capture.init(consoleCapture);
-    if (!captureReady && !consoleCapture) {
-        fprintf(stderr, "Cannot capture current interactive user desktop.\n");
-        return 2;
-    }
-    desktopAvailable = captureReady && !consoleCapture;
-    int width = captureReady ? capture.width : 1024, height = captureReady ? capture.height : 768;
+static rfbScreenInfoPtr createServer(const Options &options, int width, int height,
+                                     std::vector<char> &pixels, char **passwords) {
     // Do not pass application arguments to LibVNCServer's permissive argument parser.
     int rfbArgc = 1;
     char name[] = "svnc-desktop";
     char *rfbArgv[] = {name, nullptr};
     rfbScreenInfoPtr s = rfbGetScreen(&rfbArgc, rfbArgv, width, height, 8, 3, 4);
     if (!s)
-        return 3;
-    std::vector<char> pixels((size_t)width * height * 4);
+        return nullptr;
+    pixels.resize((size_t)width * height * 4);
     s->frameBuffer = pixels.data();
     serverFormat(s);
     s->desktopName = "JumpVNC Server / LibVNCServer / Windows";
@@ -662,15 +637,14 @@ int wmain(int argc, wchar_t **argv) {
     s->alwaysShared = TRUE;
     // Both legacy UltraVNC file transfer and optional TightVNC extensions stay disabled.
     s->permitFileTransfer = FALSE;
-    char *passwords[] = {password.data(), nullptr};
     s->authPasswdData = passwords;
     s->passwordCheck = rfbCheckPasswordByList;
-    s->kbdAddEvent = keyboard;
-    s->ptrAddEvent = pointer;
+    s->kbdAddEvent = options.rfbHost ? hostKeyboard : keyboard;
+    s->ptrAddEvent = options.rfbHost ? hostPointer : pointer;
     s->kbdReleaseAllKeys = releaseKeys;
     s->newClientHook = connected;
-    s->setXCutText = cutText;
-    s->setXCutTextUTF8 = cutTextUTF8;
+    s->setXCutText = options.rfbHost ? hostCutText : cutText;
+    s->setXCutTextUTF8 = options.rfbHost ? hostCutTextUTF8 : cutTextUTF8;
     s->deferUpdateTime = 5;
     s->deferPtrUpdateTime = 0;
     s->handleEventsEagerly = TRUE;
@@ -678,25 +652,188 @@ int wmain(int argc, wchar_t **argv) {
     rfbInitServer(s);
     if (s->listenSock == RFB_INVALID_SOCKET) {
         rfbScreenCleanup(s);
-        return 4;
+        return nullptr;
     }
-    if (!consoleCapture && !openClipboardOwner()) {
+    return s;
+}
+
+static void resizeScreen(rfbScreenInfoPtr s, std::vector<char> &pixels, int width, int height) {
+    if (width != s->width || height != s->height) {
+        std::vector<char> resized((size_t)width * height * 4);
+        // Clients unable to negotiate resize must reconnect instead of interpreting stale
+        // dimensions.
+        auto it = rfbGetClientIterator(s);
+        while (auto cl = rfbClientIteratorNext(it))
+            if (!cl->useNewFBSize)
+                rfbCloseClient(cl);
+        rfbReleaseClientIterator(it);
+        rfbNewFramebuffer(s, resized.data(), width, height, 8, 3, 4);
+        pixels.swap(resized);
+        serverFormat(s);
+    }
+}
+
+static void updateStatus(rfbScreenInfoPtr s, CaptureMethod method, CursorPresentation nextCursor) {
+    if (method != captureMethod || nextCursor != cursorPresentation) {
+        const bool redraw = (nextCursor == CursorPresentation::Embedded) !=
+                            (cursorPresentation == CursorPresentation::Embedded);
+        captureMethod = method;
+        cursorPresentation = nextCursor;
+        rfbMarkRectAsModified(s, 0, 0, redraw ? s->width : 1, redraw ? s->height : 1);
+    }
+}
+
+struct WorkerInput {
+    std::map<unsigned, ClientInput> owners;
+    std::vector<DesktopInput> events;
+    void clear() {
+        for (auto &entry : owners) releaseInput(entry.second);
+        owners.clear();
+    }
+    bool poll(bool &clients, int width, int height) {
+        bool releaseAll = false;
+        if (!desktopLink.receive(events, clients, releaseAll)) return false;
+        if (releaseAll) clear();
+        for (const auto &e : events) {
+            if (e.kind == InputKind::Release) {
+                auto it = owners.find(e.client);
+                if (it != owners.end()) {
+                    releaseInput(it->second);
+                    owners.erase(it);
+                }
+            } else if (desktopAvailable && !viewOnly && onActiveDesktop()) {
+                if (e.kind == InputKind::Key)
+                    applyKey(e.x != 0, e.value, owners[e.client], nullptr);
+                else if (e.kind == InputKind::Pointer && e.x >= 0 && e.x < width && e.y >= 0 && e.y < height)
+                    applyPointer(e.value, e.x, e.y, owners[e.client]);
+            }
+        }
+        return true;
+    }
+};
+
+// Run only in Session 0. RFB authentication, encoders and negotiated extensions
+// outlive the interactive process. Resize and all network I/O stay outside IPC.
+static bool pollHost(rfbScreenInfoPtr s, std::vector<char> &pixels, Capture &capture) {
+    bool changed = false, received = false;
+    CaptureMethod method = captureMethod;
+    if (!desktopLink.poll(s->clientHead != nullptr, changed,
+        [&](const char *src, int width, int height, CaptureMethod source) {
+            if (!validSize(width, height)) return false;
+            capture.width = width;
+            capture.height = height;
+            if (s->width != width || s->height != height) return false;
+            capture.updatePixels(s, src, size_t(width) * 4);
+            method = source;
+            received = true;
+            return true;
+        })) return false;
+    if (changed || (capture.width && (capture.width != s->width || capture.height != s->height))) {
+        if (capture.width) resizeScreen(s, pixels, capture.width, capture.height);
+        if (!received) {
+            std::fill(pixels.begin(), pixels.end(), 0);
+            method = CaptureMethod::Unavailable;
+        }
+        desktopAvailable = received;
+        rfbMarkRectAsModified(s, 0, 0, s->width, s->height);
+    }
+    if (received) desktopAvailable = true;
+    updateStatus(s, method, hostMedia(s, desktopAvailable, changed));
+    return true;
+}
+
+int wmain(int argc, wchar_t **argv) {
+    SetProcessDPIAware();
+    setvbuf(stdout, nullptr, _IONBF, 0);
+    setvbuf(stderr, nullptr, _IONBF, 0);
+    Options options;
+    if (!parseOptions(argc, argv, options)) {
+        fprintf(stderr, "Usage: svnc-desktop --listen 127.0.0.1:PORT --password-file PATH [--view-only] "
+                        "[--parent-pid PID] [--console-session ID [--rdp-session] --log-file PATH --sas-event NAME]\n");
+        return 1;
+    }
+    consoleCapture = options.consoleSession != 0;
+    const bool physicalConsole = consoleCapture && !options.rdpSession;
+    const bool host = options.rfbHost;
+    const bool worker = !host && !options.handoff.empty();
+    if (consoleCapture || host) {
+        consoleAgentPid = options.parentPid;
+        if (!_wfreopen(options.logFile.c_str(), L"a", stderr))
+            return 1;
+        setvbuf(stderr, nullptr, _IONBF, 0);
+        DWORD session = 0;
+        if (!ProcessIdToSessionId(GetCurrentProcessId(), &session) || session != options.consoleSession) {
+            fprintf(stderr, "Desktop process must run in its designated session.\n");
+            return 1;
+        }
+    }
+    if (!options.handoff.empty() && !desktopLink.open(options)) {
+        fprintf(stderr, "handoff.open_failed win32=%lu\n", GetLastError());
+        return 1;
+    }
+    if (physicalConsole) {
+        sasRequest = OpenEventW(EVENT_MODIFY_STATE, FALSE, options.sasEvent.c_str());
+        if (!sasRequest) {
+            fprintf(stderr, "Cannot open console SAS event: %lu\n", GetLastError());
+            return 1;
+        }
+    }
+    FILE *statusLog = consoleCapture || host ? stderr : stdout;
+    viewOnly = options.viewOnly;
+    confirmationEnabled = options.confirm;
+    std::string password;
+    if (!worker && !readPassword(options.passwordFile, password)) {
+        fprintf(stderr, "Password file must contain 1-8 printable ASCII bytes and an optional newline.\n");
+        return 1;
+    }
+    HANDLE parent = nullptr;
+    if (options.parentPid) {
+        parent = OpenProcess(SYNCHRONIZE, FALSE, options.parentPid);
+        if (!parent) {
+            fprintf(stderr, "Cannot monitor Agent parent process.\n");
+            return 1;
+        }
+    }
+    Capture capture;
+    ConsoleDesktop desktop;
+    bool captureReady = !host && (!consoleCapture || desktop.follow(statusLog)) && capture.init(consoleCapture);
+    if (!host && !captureReady && !consoleCapture) {
+        fprintf(stderr, "Cannot capture current interactive user desktop.\n");
+        return 2;
+    }
+    desktopAvailable = captureReady && !consoleCapture;
+    int width = captureReady ? capture.width : 1024, height = captureReady ? capture.height : 768;
+    std::vector<char> pixels;
+    char *passwords[] = {password.data(), nullptr};
+    auto s = worker ? nullptr : createServer(options, width, height, pixels, passwords);
+    if (!worker && !s) return 4;
+    if (!host && !consoleCapture && !openClipboardOwner()) {
         fprintf(stderr, "Cannot initialize clipboard owner.\n");
         rfbShutdownServer(s, TRUE);
         rfbScreenCleanup(s);
         return 6;
     }
     SetConsoleCtrlHandler(control, TRUE);
-    fprintf(statusLog, "READY backend=libvncserver version=%s primary=%dx%d listen=127.0.0.1:%d view_only=%d "
+    if (worker)
+        fprintf(statusLog, "capture.worker session=%lu pid=%lu\n", options.consoleSession, GetCurrentProcessId());
+    else
+        fprintf(statusLog, "READY backend=libvncserver version=%s primary=%dx%d listen=127.0.0.1:%d view_only=%d "
                        "console_session=%lu capture=%s\n",
             LIBVNCSERVER_PACKAGE_VERSION, width, height, options.port, (int)viewOnly, options.consoleSession,
             captureReady ? (capture.gdi.pixels ? "gdi" : "dxgi") : "pending");
     ULONGLONG nextCapture = 0, nextClipboard = 0, nextRecovery = 0;
     ULONGLONG firstFrameDeadline = GetTickCount64() + 2000;
     bool tryGdi = false;
+    WorkerInput workerInput;
     auto loseCapture = [&] {
         captureReady = desktopAvailable = false;
         capture.reset();
+        if (worker) {
+            workerInput.clear();
+            desktopLink.invalidate(false);
+            workerMedia(false, false, 0, 0);
+            return;
+        }
         auto it = rfbGetClientIterator(s);
         while (auto cl = rfbClientIteratorNext(it))
             releaseKeys(cl);
@@ -715,9 +852,10 @@ int wmain(int argc, wchar_t **argv) {
         control = std::thread(serveConsoleUnlock, options.consoleSession, options.parentPid, options.sasEvent,
                               sasRequest, std::cref(running));
 #endif
-    while (running && rfbIsActive(s)) {
+    while (running && (worker || rfbIsActive(s))) {
         if (parent && WaitForSingleObject(parent, 0) != WAIT_TIMEOUT)
             break;
+        if (worker && desktopLink.stopped()) break;
         // The Agent monitors RDP state. Stop immediately if the session switches to or from the console.
         if (consoleCapture && (WTSGetActiveConsoleSessionId() == options.consoleSession) != physicalConsole) {
             fprintf(stderr, "console.changed: closing the capture process for the previous session\n");
@@ -729,19 +867,30 @@ int wmain(int argc, wchar_t **argv) {
             DispatchMessageW(&message);
         }
         ULONGLONG now = GetTickCount64();
-        // Release keys/buttons held when the prompt opened. Their remote
-        // key-up events would otherwise be discarded until a decision.
-        const bool releaseHeld = confirmationEnabled &&
-            (!keyOwners.empty() || buttonOwners[0] || buttonOwners[1] || buttonOwners[2]) && prompting();
-        auto handshakes = rfbGetClientIterator(s);
-        while (auto cl = rfbClientIteratorNext(handshakes)) {
-            auto state = static_cast<ClientInput *>(cl->clientData);
-            if (releaseHeld && state && (!state->keys.empty() || state->buttons))
-                releaseKeys(cl);
-            if (state && cl->state != rfbClientRec::RFB_NORMAL && now - state->created > 10000)
-                rfbCloseClient(cl);
+        bool clients = false;
+        if (worker) {
+            if (!workerInput.poll(clients, capture.width, capture.height)) break;
+        } else {
+            clients = s->clientHead != nullptr;
+            // Release keys/buttons held when the prompt opened. Their remote
+            // key-up events would otherwise be discarded until a decision.
+            const bool releaseHeld = confirmationEnabled &&
+                (!keyOwners.empty() || buttonOwners[0] || buttonOwners[1] || buttonOwners[2]) && prompting();
+            auto handshakes = rfbGetClientIterator(s);
+            while (auto cl = rfbClientIteratorNext(handshakes)) {
+                auto state = static_cast<ClientInput *>(cl->clientData);
+                if (releaseHeld && state && (!state->keys.empty() || state->buttons))
+                    releaseKeys(cl);
+                if (state && cl->state != rfbClientRec::RFB_NORMAL && now - state->created > 10000)
+                    rfbCloseClient(cl);
+            }
+            rfbReleaseClientIterator(handshakes);
+            if (host) {
+                if (!pollHost(s, pixels, capture)) break;
+                rfbProcessEvents(s, 1000);
+                continue;
+            }
         }
-        rfbReleaseClientIterator(handshakes);
         if (consoleCapture && captureReady && !onActiveDesktop()) {
             loseCapture();
             nextRecovery = now;
@@ -750,19 +899,7 @@ int wmain(int argc, wchar_t **argv) {
         if (!captureReady && now >= nextRecovery) {
             nextRecovery = now + 1000;
             if ((!consoleCapture || desktop.follow(statusLog)) && capture.init(consoleCapture, tryGdi)) {
-                if (capture.width != s->width || capture.height != s->height) {
-                    std::vector<char> resized((size_t)capture.width * capture.height * 4);
-                    // Clients unable to negotiate resize must reconnect instead of interpreting stale
-                    // dimensions.
-                    auto it = rfbGetClientIterator(s);
-                    while (auto cl = rfbClientIteratorNext(it))
-                        if (!cl->useNewFBSize)
-                            rfbCloseClient(cl);
-                    rfbReleaseClientIterator(it);
-                    rfbNewFramebuffer(s, resized.data(), capture.width, capture.height, 8, 3, 4);
-                    pixels.swap(resized);
-                    serverFormat(s);
-                }
+                if (!worker) resizeScreen(s, pixels, capture.width, capture.height);
                 captureReady = true;
                 desktopAvailable = !consoleCapture;
                 firstFrameDeadline = now + 2000;
@@ -771,7 +908,7 @@ int wmain(int argc, wchar_t **argv) {
             }
             tryGdi = false;
         }
-        if (captureReady && (s->clientHead || (consoleCapture && !desktopAvailable)) && now >= nextCapture) {
+        if (captureReady && (clients || (consoleCapture && !desktopAvailable)) && now >= nextCapture) {
             nextCapture = now + (capture.gdi.pixels ? 33 : 16);
             int result = capture.update(s);
             if (result > 0) {
@@ -781,6 +918,12 @@ int wmain(int argc, wchar_t **argv) {
                 loseCapture();
                 nextRecovery = now + 250;
             }
+        }
+        if (worker) {
+            workerMedia(capture.dxgiCursorInFrame, clients && desktopAvailable,
+                        desktopAvailable ? capture.width : 0, desktopAvailable ? capture.height : 0);
+            Sleep(2);
+            continue;
         }
         auto nextCursor = CursorPresentation::Hidden;
         if (captureReady && s->clientHead && (!consoleCapture || desktopAvailable)) {
@@ -795,13 +938,7 @@ int wmain(int argc, wchar_t **argv) {
         sasCapture.method = !captureReady ? "pending" : (capture.gdi.pixels ? "gdi" : "dxgi");
         const auto method = !captureReady ? CaptureMethod::Unavailable :
                             capture.gdi.pixels ? CaptureMethod::GDI : CaptureMethod::DXGI;
-        if (method != captureMethod || nextCursor != cursorPresentation) {
-            const bool redraw = (nextCursor == CursorPresentation::Embedded) !=
-                                (cursorPresentation == CursorPresentation::Embedded);
-            captureMethod = method;
-            cursorPresentation = nextCursor;
-            rfbMarkRectAsModified(s, 0, 0, redraw ? s->width : 1, redraw ? s->height : 1);
-        }
+        updateStatus(s, method, nextCursor);
         if (sasCapture.client && now >= sasCapture.nextSample) {
             logSasCapture("after");
             sasCapture.nextSample = now + 1000;
@@ -812,6 +949,10 @@ int wmain(int argc, wchar_t **argv) {
         rfbProcessEvents(s, 1000);
     }
     running = false;
+    if (worker) {
+        workerInput.clear();
+        desktopLink.invalidate(true);
+    }
 #ifdef SVNC_LOCK_SCREEN_PROBE
     if (probe.joinable())
         probe.join();
@@ -819,8 +960,10 @@ int wmain(int argc, wchar_t **argv) {
     if (control.joinable())
         control.join();
 #endif
-    rfbShutdownServer(s, TRUE);
-    rfbScreenCleanup(s);
+    if (s) {
+        rfbShutdownServer(s, TRUE);
+        rfbScreenCleanup(s);
+    }
     closeClipboardOwner();
     if (sasRequest)
         CloseHandle(sasRequest);

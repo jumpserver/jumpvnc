@@ -92,13 +92,15 @@ The server only needs TCP `5922` reachable from the Viewer by default. The inter
 
 The default file directory is `JumpVNC Files` under Public Documents.
 
-The `JumpVNC` service starts with Windows. With the default access policy, closing the management window, quitting the tray app, signing out, or switching users does not stop SSH or SFTP access. When the shared session changes, the previous desktop connection ends and the server starts capturing the selected session. Reconnect in the Viewer to see the current sign-in screen or authorized desktop. Uninstalling removes the service and firewall rule but keeps user configuration and files.
+The `JumpVNC` service starts with Windows. With the default access policy, closing the management window, quitting the tray app, signing out, or switching users does not stop SSH or SFTP access. Uninstalling removes the service and firewall rule but keeps user configuration and files.
 
 #### Sharing an RDP session
 
 In the installed Server, open **设置 → 连接设置 → 共享桌面** and select **优先使用活动 RDP 会话** to share an active Remote Desktop session. Click **保存并应用**. The default is the physical console.
 
-All approved connections share that desktop, even when the Windows user is an administrator. If several RDP sessions are active, the server selects the last one Windows lists. With no active RDP session, the server shares the console, which may be locked. Reconnect after a session change. The server does not sign in or disconnect the RDP user.
+All approved connections share that desktop, even when the Windows user is an administrator. If several RDP sessions are active, the server selects the last one Windows lists. With no active RDP session, the server shares the console, which may be locked. The server does not sign in or disconnect the RDP user.
+
+With RDP sharing and **无需确认** enabled, existing SVNC connections follow the active desktop. The picture may briefly go black during a switch. The server discards pending input and clipboard data from the old desktop. If either confirmation mode is enabled, reconnect so the new desktop can apply its own policy. Clients that cannot resize the framebuffer must reconnect if the resolution changes.
 
 #### Windows connection confirmation
 

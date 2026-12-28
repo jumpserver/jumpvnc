@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -36,6 +37,56 @@ func TestDesktopSessionSelection(t *testing.T) {
 	}
 	if _, err := selectDesktopSession(3, []uint32{4}, protocol); err != unavailable {
 		t.Fatal("unknown session protocol must not grant access to a different desktop")
+	}
+}
+
+func TestCaptureHandoffKeepsTransportAndRevokesConsoleAccess(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	var current atomic.Uint32
+	current.Store(9)
+	life, retire := context.WithCancel(ctx)
+	defer retire()
+	started := make(chan struct{})
+	worker := Desktop{
+		Session: DesktopSession{ID: 9}, lifetime: life,
+		ConsoleAccount: func() string { return "operator" },
+		Control: func(ctx context.Context, op ConsoleOperation, _ string, _ []byte) bool {
+			if op == Unlock {
+				close(started)
+				<-ctx.Done()
+			}
+			return true
+		},
+	}
+	pinned, stop := worker.Context(ctx)
+	defer stop()
+	host := worker.followSession(&current)
+	relay, closeRelay := host.Context(ctx)
+	defer closeRelay()
+	if host.ConsoleAccount() != "operator" || !host.Control(ctx, UnlockSupported, "", nil) {
+		t.Fatal("initial console lost unlock support")
+	}
+	done := make(chan bool, 1)
+	go func() { done <- host.Control(ctx, Unlock, "operator", nil) }()
+	<-started
+	retire()
+	if <-done {
+		t.Fatal("accepted a pending unlock after capture switched")
+	}
+	for _, id := range []uint32{0, 17, 9} {
+		current.Store(id)
+		if relay.Err() != nil || host.CurrentSessionID() != id || worker.CurrentSessionID() != 9 {
+			t.Fatal("RFB relay closed or reported the wrong desktop during handoff")
+		}
+		if host.ConsoleAccount() != "" || host.Control(ctx, UnlockSupported, "", nil) || host.Control(ctx, Lock, "operator", nil) {
+			t.Fatal("an old connection retained console permissions after a switch")
+		}
+	}
+	select {
+	case <-pinned.Done():
+	case <-ctx.Done():
+		t.Fatal("a connection pinned to the original desktop survived its retirement")
 	}
 }
 

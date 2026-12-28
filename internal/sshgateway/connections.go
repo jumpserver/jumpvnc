@@ -22,7 +22,7 @@ type RemoteConnection struct {
 
 type trackedDesktop struct {
 	RemoteConnection
-	session uint32
+	session func() uint32
 	cancel  context.CancelFunc
 	proof   *rfbAuthProof
 }
@@ -33,7 +33,7 @@ type Connections struct {
 	active  map[string]trackedDesktop
 }
 
-func (c *Connections) track(peer desktopPeer, session uint32, viewOnly bool, proof *rfbAuthProof, cancel context.CancelFunc) func() {
+func (c *Connections) track(peer desktopPeer, session func() uint32, viewOnly bool, proof *rfbAuthProof, cancel context.CancelFunc) func() {
 	entry := trackedDesktop{RemoteConnection{rand.Text(), peer.User, peer.Address, time.Now(), viewOnly, false}, session, cancel, proof}
 	c.mu.Lock()
 	if c.active == nil {
@@ -54,7 +54,7 @@ func (c *Connections) List(session uint32) []RemoteConnection {
 	defer c.mu.Unlock()
 	out := make([]RemoteConnection, 0, len(c.active))
 	for _, entry := range c.active {
-		if session != 0 && entry.session != session {
+		if session != 0 && entry.session() != session {
 			continue
 		}
 		item := entry.RemoteConnection
@@ -70,7 +70,7 @@ func (c *Connections) Disconnect(session uint32, ids []string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	for _, id := range ids {
-		if entry, ok := c.active[id]; ok && (session == 0 || entry.session == session) {
+		if entry, ok := c.active[id]; ok && (session == 0 || entry.session() == session) {
 			entry.cancel()
 		}
 	}

@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/jumpserver/jumpvnc/internal/config"
@@ -25,7 +26,8 @@ type Backend struct {
 	Dial   func(context.Context) (Desktop, error)
 }
 
-// A connection and its login provider must belong to the same desktop process.
+// Session records the desktop at admission. A persistent RFB host can change
+// its capture session, but console control always belongs to the original worker.
 type Desktop struct {
 	*net.TCPConn
 	Session        DesktopSession
@@ -33,6 +35,14 @@ type Desktop struct {
 	Control        ConsoleControl
 	ConsoleAccount func() string
 	lifetime       context.Context
+	currentSession *atomic.Uint32
+}
+
+func (d Desktop) CurrentSessionID() uint32 {
+	if d.currentSession != nil {
+		return d.currentSession.Load()
+	}
+	return d.Session.ID
 }
 
 // ConsoleControl is scoped to one RFB connection on a Windows service worker.

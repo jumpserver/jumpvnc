@@ -12,4 +12,8 @@ void svncAudioForget(rfbClientPtr client);
 void svncAudioPoll(rfbScreenInfoPtr screen);
 #ifdef __cplusplus
 }
+#include <vector>
+bool audioWanted();
+HRESULT captureAudio(bool wanted, std::vector<char> &samples);
+void sendAudio(rfbScreenInfoPtr screen, HRESULT status, const std::vector<char> &samples);
 #endif
