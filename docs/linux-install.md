@@ -1,21 +1,23 @@
 # Linux 安装与管理
 
-下载对应架构的 JumpVNC Server tar.gz，解压后在已登录的 X11 桌面终端运行 `bash install.sh`。以当前桌面用户运行，脚本会按需请求 sudo 权限，不需要 Go、Node.js 或编译工具。
+下载对应架构的 JumpVNC Server tar.gz，解压后在已登录的图形桌面（X11 或 Wayland）终端运行 `bash install.sh`。以当前桌面用户运行，脚本会按需请求 sudo 权限，不需要 Go、Node.js 或编译工具。
 
 ## 安装行为
 
 - 程序安装到 `/opt/jumpvnc`，可在安装后删除下载包。
 - 配置与凭据位于 `/var/lib/jumpvnc/<桌面用户名>`，位于 SFTP 文件根目录之外。目录权限为 `0700`，凭据文件权限为 `0600`。
 - 首次安装生成 SSH 主机密钥和一个连接密码。SVNC 用户名固定为 `vncuser`，默认端口为 `5922`。文件根目录为安装时 Linux 桌面用户的主目录。
-- 注册 `jumpvnc.service` 用户服务及桌面登录自启项，自动导入每次登录的 X11 环境；服务异常退出时自动重启。
+- 注册 `jumpvnc.service` 用户服务及桌面登录自启项，自动导入每次登录的图形会话环境（X11 / Wayland）；服务异常退出时自动重启。
 
 ## 系统要求
 
-当前官方服务端包基于 Debian 13 构建，提供 amd64 和 arm64。需要 systemd 用户服务和 X11；不支持 Wayland。缺少运行库时，安装脚本会在 Debian 13 上通过 apt 自动安装。其他发行版需要提供兼容的 glibc、FFmpeg 及 X11 运行库，脚本会在不兼容时停止，避免安装无法运行的程序。
+当前官方服务端包基于 Debian 13 构建，提供 amd64 和 arm64。需要 systemd 用户服务，支持 X11 与 Wayland（Hyprland / wlroots 原生协议及 GNOME / KDE Plasma 6 的 Portal + PipeWire；Portal 首次共享需在桌面确认授权）。缺少运行库时，安装脚本会在 Debian 13 上通过 apt 自动安装。其他发行版需要提供兼容的 glibc、FFmpeg 及图形运行库，脚本会在不兼容时停止，避免安装无法运行的程序。
+
+安装包自带 `svnc-wayland.so`，仅在 Wayland 会话中加载。X11 和 `--no-start` 安装会跳过该模块的运行库检查。如果之后切换到 Wayland，请在该桌面重新运行下载包中的 `bash install.sh`，或提前安装模块所需的运行库。Debian 13 对应 `libwayland-client0 libxkbcommon0 libpipewire-0.3-0t64 libsystemd0`。GNOME 和 KDE 还需在用户会话中运行 PipeWire、xdg-desktop-portal 和对应的桌面门户服务。
 
 在防火墙和安全组中按访问来源放行实际的 SVNC 端口（默认 TCP `5922`）。后端 VNC 仅监听回环地址，无需开放 `5900`。
 
-暂时没有已登录的图形会话时，可运行 `bash install.sh --no-start`，安装后等待下次 X11 桌面登录自动启动。此模式不自行创建桌面；无显示器机器的独立桌面部署见 [Xvfb 说明](../deployments/linux/README.md)。
+暂时没有已登录的图形会话时，可运行 `bash install.sh --no-start`，安装后等待下次图形桌面登录自动启动。此模式不自行创建桌面；无显示器机器的独立桌面部署见 [Xvfb 说明](../deployments/linux/README.md)。
 
 ## 查看连接信息
 

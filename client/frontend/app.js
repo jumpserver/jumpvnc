@@ -10,7 +10,7 @@ import { measureRFB } from './rfb-performance.js';
 import { nativeRFB } from './native-rfb.js';
 import { audioRFB } from './system-audio.js';
 import { soundControls } from './sound-controls.js';
-import { floatingToolbar } from './floating-toolbar.js';
+import { floatingToolbar, syncSecureAttention } from './floating-toolbar.js';
 import { displayControls } from './display-controls.js';
 import { unlockControls } from './windows-unlock.js';
 import { videoRFB } from './video-rfb.js';
@@ -439,7 +439,6 @@ function syncControls() {
   syncFileActions();
   syncTabFiles();
   $('clipboard-toggle').disabled = !connected || screenOnly;
-  $('send-secure-attention').disabled = !connected || screenOnly;
   toolbar.setConnected(connected);
 }
 
@@ -635,6 +634,7 @@ function attachDesktop(profile, connection) {
     $('diag-endpoint').textContent = `${host.includes(':') && !host.startsWith('[') ? '[' + host + ']' : host}:${port}`;
     $('connection-endpoint').textContent = `${profile.jump ? profile.jump + ' → ' : ''}${endpoint}`;
     $('connection-backend').textContent = desktopName || t('viewer.status.awaitingDesktopName');
+    if (connected) syncSecureAttention($('send-secure-attention'), desktopName, screenOnly);
   };
   rfb.addEventListener('desktopname', ({ detail }) => {
     desktopName = detail.name;
@@ -728,6 +728,7 @@ function resetDesktop(message = '', detail = '') {
   screenOnly = false;
   $('view-only-indicator').hidden = true;
   toolbar.setConnected(false);
+  syncSecureAttention($('send-secure-attention'));
   if (confirmDisconnect.open) confirmDisconnect.close('cancel');
   unlock.reset();
   display.attach(null);
