@@ -13,7 +13,9 @@ const (
 	wmCommand         = 0x0111
 	wsCaption         = 0x00c00000
 	wsSysMenu         = 0x00080000
+	wsThickFrame      = 0x00040000
 	wsMinimizeBox     = 0x00020000
+	wsMaximizeBox     = 0x00010000
 	wsClipChildren    = 0x02000000
 	wsChild           = 0x40000000
 	wsVisible         = 0x10000000
@@ -75,6 +77,7 @@ var (
 	adjustWindowRectEx = user32.NewProc("AdjustWindowRectEx")
 	loadCursor         = user32.NewProc("LoadCursorW")
 	showWindow         = user32.NewProc("ShowWindow")
+	setWindowPos       = user32.NewProc("SetWindowPos")
 	isWindowVisible    = user32.NewProc("IsWindowVisible")
 	enableWindow       = user32.NewProc("EnableWindow")
 	setWindowText      = user32.NewProc("SetWindowTextW")
@@ -84,6 +87,7 @@ var (
 )
 
 type managementWindow struct {
+	minTrack                                                        [2]int32
 	sessionMode, sessionHint                                        uintptr
 	confirmMode, confirmSeconds, confirmSave, confirmHint           uintptr
 	confirmWaitHint                                                 uintptr
@@ -129,10 +133,14 @@ func (t *windowsTray) openPanelPage(about bool) {
 }
 
 func showServerWindow(hwnd uintptr) {
-	showWindow.Call(hwnd, swRestore)
+	cmd := uintptr(windows.SW_SHOW)
+	if minimized, _, _ := user32.NewProc("IsIconic").Call(hwnd); minimized != 0 {
+		cmd = swRestore
+	}
+	showWindow.Call(hwnd, cmd)
 	// The launcher can override the process's first ShowWindow call with SW_HIDE.
 	if visible, _, _ := isWindowVisible.Call(hwnd); visible == 0 {
-		showWindow.Call(hwnd, swRestore)
+		showWindow.Call(hwnd, cmd)
 	}
 	setForegroundWindow.Call(hwnd)
 }
@@ -142,6 +150,7 @@ func (t *windowsTray) createPanel() error {
 	if !t.panel.classRegistered {
 		cursor, _, _ := loadCursor.Call(0, idcArrow)
 		class := windowClass{
+			style:    0x0003, // CS_HREDRAW | CS_VREDRAW
 			instance: t.instance, className: className, callback: windows.NewCallback(t.panelProc),
 			cursor: cursor, icon: t.icon, smallIcon: t.icon,
 		}
@@ -151,14 +160,25 @@ func (t *windowsTray) createPanel() error {
 		}
 		t.panel.classRegistered = true
 	}
-	const style = wsCaption | wsSysMenu | wsMinimizeBox | wsClipChildren
-	rect := struct{ left, top, right, bottom int32 }{right: managementWidth, bottom: managementHeight}
-	if ok, _, err := adjustWindowRectEx.Call(uintptr(unsafe.Pointer(&rect)), style, 0, 0); ok == 0 {
+	const style = wsCaption | wsSysMenu | wsThickFrame | wsMinimizeBox | wsMaximizeBox | wsClipChildren
+	rect := panelRect{Right: managementWidth, Bottom: managementHeight}
+	// Match the frame to the controls' 96-DPI logical coordinates at any display scale.
+	var ok uintptr
+	var err error
+	if adjust := user32.NewProc("AdjustWindowRectExForDpi"); adjust.Find() == nil {
+		ok, _, err = adjust.Call(uintptr(unsafe.Pointer(&rect)), style, 0, 0, 96)
+	} else {
+		ok, _, err = adjustWindowRectEx.Call(uintptr(unsafe.Pointer(&rect)), style, 0, 0)
+	}
+	if ok == 0 {
 		return fmt.Errorf("size management window: %w", err)
 	}
+	// CreateWindowEx already asks for the minimum outer size during creation.
+	width, height := rect.Right-rect.Left, rect.Bottom-rect.Top
+	t.panel.minTrack = [2]int32{width, height}
 	title := windows.StringToUTF16Ptr(productName)
 	hwnd, _, err := createWindow.Call(0, uintptr(unsafe.Pointer(className)), uintptr(unsafe.Pointer(title)), style,
-		cwUseDefault, cwUseDefault, uintptr(rect.right-rect.left), uintptr(rect.bottom-rect.top), 0, 0, t.instance, 0)
+		cwUseDefault, cwUseDefault, uintptr(width), uintptr(height), 0, 0, t.instance, 0)
 	if hwnd == 0 {
 		return fmt.Errorf("create management window: %w", err)
 	}
@@ -213,6 +233,16 @@ func setControlEnabled(control uintptr, enabled bool) {
 
 func (t *windowsTray) panelProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 	switch message {
+	case 0x0024: // WM_GETMINMAXINFO
+		type minMaxInfo struct{ reserved, maxSize, maxPosition, minTrack, maxTrack [2]int32 }
+		info := *(**minMaxInfo)(unsafe.Pointer(&lParam))
+		info.minTrack = t.panel.minTrack
+		return 0
+	case 0x0005: // WM_SIZE
+		if wParam != 1 { // SIZE_MINIMIZED
+			t.panel.resize(lParam&0xffff, lParam>>16&0xffff)
+		}
+		return 0
 	case wmTimer:
 		if wParam == remoteTimer && t.panel.remote.visible {
 			t.refreshRemote(nil)

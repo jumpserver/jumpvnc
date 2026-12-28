@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"debug/buildinfo"
 	"image"
 	"image/png"
@@ -28,7 +29,10 @@ func TestInstalledManagementWindow(t *testing.T) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	root := filepath.Join(os.Getenv("ProgramFiles"), "JumpVNC")
-	command := exec.Command(filepath.Join(root, "bin", "jumpvnc-server.exe"), "-manage-service", "-open-panel")
+	// Bound synchronous cross-process window calls even if the panel stops responding.
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
+	command := exec.CommandContext(ctx, filepath.Join(root, "bin", "jumpvnc-server.exe"), "-manage-service", "-open-panel")
 	if err := command.Start(); err != nil {
 		t.Fatal(err)
 	}
@@ -75,6 +79,25 @@ func TestInstalledManagementWindow(t *testing.T) {
 	}
 	expectVisible(idRemoteList, true)
 	expectVisible(idPasswordInput, false)
+	bounds := func(proc string, window uintptr) image.Rectangle {
+		t.Helper()
+		var r panelRect
+		if ok, _, err := user32.NewProc(proc).Call(window, uintptr(unsafe.Pointer(&r))); ok == 0 {
+			t.Fatalf("%s: %v", proc, err)
+		}
+		return image.Rect(int(r.Left), int(r.Top), int(r.Right), int(r.Bottom))
+	}
+	clientSize := func() image.Point { return bounds("GetClientRect", hwnd).Size() }
+	control := func(id uintptr) image.Rectangle { return bounds("GetWindowRect", installedControl(hwnd, id)) }
+	initial, list := clientSize(), control(idRemoteList).Size()
+	if initial != image.Pt(760, 454) {
+		t.Fatalf("default client area = %v, want 760x454", initial)
+	}
+	style, _, _ := getWindowLong.Call(hwnd, ^uintptr(15)) // GWL_STYLE
+	const resizable = wsThickFrame | wsMaximizeBox
+	if style&resizable != resizable {
+		t.Fatalf("panel must allow resizing and maximizing, style = %#x", style)
+	}
 	click(idRemoteBack)
 	expectVisible(idRemoteList, false)
 	expectVisible(idAccessPassword, true)
@@ -117,17 +140,48 @@ func TestInstalledManagementWindow(t *testing.T) {
 		t.Fatal("unexpected copied connection credentials")
 	}
 	clear(password)
+	if err := setWindowsClipboard(hwnd, ""); err != nil {
+		t.Fatal(err)
+	}
 	// Capture only the management window; credentials remain masked in this image.
 	if name := os.Getenv("JUMPVNC_PANEL_SCREENSHOT"); name != "" {
 		writeInstalledPanelScreenshot(t, hwnd, name)
 	}
 	click(idSectionFiles)
 	expectVisible(idRootInput, true)
+	rootSize, outer := control(idRootInput).Size(), bounds("GetWindowRect", hwnd).Size()
+	// Resize the real frame so Windows delivers WM_SIZE with the new client area.
+	if ok, _, err := setWindowPos.Call(hwnd, 0, 0, 0, uintptr(outer.X+64), uintptr(outer.Y+48), 0x16); ok == 0 {
+		t.Fatal(err)
+	}
+	enlarged := clientSize()
+	delta := enlarged.Sub(initial)
+	if got := control(idRootInput).Size(); delta.X <= 0 || delta.Y <= 0 || got.X-rootSize.X != delta.X {
+		t.Fatalf("resize: client %v -> %v, root input %v -> %v", initial, enlarged, rootSize, got)
+	}
+	click(idSectionConfirm)
+	if got, want := control(idSessionMode).Max.X, control(idConfirmSave).Max.X; got != want {
+		t.Fatalf("shared desktop selector right edge = %d, want %d", got, want)
+	}
 	click(menuConnections)
 	expectVisible(idRemoteList, true)
 	expectVisible(idRootInput, false)
-	if err := setWindowsClipboard(hwnd, ""); err != nil {
-		t.Fatal(err)
+	if got := control(idRemoteList).Size(); got.Y-list.Y != delta.Y {
+		t.Fatalf("connection list did not grow after switching pages: %v -> %v", list, got)
+	}
+	for _, cmd := range []uintptr{0xf030, 0xf120} { // SC_MAXIMIZE, SC_RESTORE
+		if ok, _, err := user32.NewProc("SendMessageTimeoutW").Call(hwnd, 0x0112, cmd, 0, 2, 5000, 0); ok == 0 {
+			t.Fatalf("WM_SYSCOMMAND %#x: %v", cmd, err)
+		}
+		if zoomed, _, _ := user32.NewProc("IsZoomed").Call(hwnd); (zoomed != 0) != (cmd == 0xf030) {
+			t.Fatalf("unexpected maximize state after command %#x", cmd)
+		}
+		if got := control(idRemoteList).Size(); got.Y-list.Y != clientSize().Y-initial.Y {
+			t.Fatalf("connection list height out of sync after command %#x: %v", cmd, got)
+		}
+	}
+	if got := clientSize(); got != enlarged {
+		t.Fatalf("restored client area = %v, want %v", got, enlarged)
 	}
 }
 
