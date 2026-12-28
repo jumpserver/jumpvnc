@@ -1,6 +1,45 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { menuPosition, railPosition, syncSecureAttention } from './floating-toolbar.js';
+import { floatingToolbar, menuPosition, railPosition, syncSecureAttention } from './floating-toolbar.js';
+import { t } from './i18n.js';
+
+test('new sessions show shortcuts by default and reconnects keep the chosen pin state', ctx => {
+  globalThis.window = new EventTarget();
+  globalThis.innerHeight = 720;
+  globalThis.ResizeObserver = globalThis.MutationObserver = class { observe() {} };
+  ctx.after(() => {
+    for (const key of ['window', 'innerHeight', 'ResizeObserver', 'MutationObserver']) delete globalThis[key];
+  });
+  const nodes = {};
+  const $ = id => nodes[id] ??= Object.assign(new EventTarget(), {
+    querySelectorAll: () => [], querySelector: () => null, options: [],
+    setAttribute(name, value) { this[name] = value; },
+  });
+  const rail = Object.assign($('floating-toolbar'), {
+    hidden: true, style: {}, classList: { toggle(name, value) { this[name] = value; } },
+    offsetWidth: 440, getBoundingClientRect: () => ({ width: 440, height: 40 }),
+  });
+  $('vnc-screen').clientWidth = 1000;
+  $('tools-trigger').offsetHeight = 32;
+  const pin = $('toolbar-pin');
+  const toolbar = floatingToolbar($, {}, () => {});
+  function check(pinned) {
+    assert.equal(rail.classList.pinned, pinned);
+    assert.equal($('tool-shortcuts').hidden, !pinned);
+    assert.equal(pin['aria-pressed'], String(pinned));
+    assert.equal(pin['aria-label'], t(pinned ? 'viewer.toolbar.unpin' : 'viewer.toolbar.pin'));
+    assert.equal($('tools-trigger').title, t(pinned ? 'viewer.toolbar.controls' : 'viewer.toolbar.drag'));
+  }
+  toolbar.setConnected(true);
+  check(true);
+  pin.dispatchEvent(new Event('click'));
+  check(false);
+  toolbar.setConnected(false);
+  toolbar.setConnected(true);
+  check(false);
+  pin.dispatchEvent(new Event('click'));
+  check(true);
+});
 
 test('Ctrl+Alt+Del follows the remote Windows desktop across renames and reconnects', () => {
   const button = {};

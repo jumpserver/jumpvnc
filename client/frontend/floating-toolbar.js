@@ -51,7 +51,7 @@ export function floatingToolbar($, unlock, focusDesktop) {
   const point = { x: .98, y: .18 };
   const rows = [...menu.querySelectorAll('[data-pane]')];
   const sections = [...options.querySelectorAll('[data-section]')];
-  let pinned = false, clickOnly = false, drag, collapseTimer, hoverTimer, current;
+  let pinned, clickOnly = false, drag, collapseTimer, hoverTimer, current;
 
   function layout() {
     if (rail.hidden) return;
@@ -218,14 +218,18 @@ export function floatingToolbar($, unlock, focusDesktop) {
     peek(true);
     refresh();
   });
-  pin.addEventListener('click', () => {
-    pinned = !pinned;
+  function setPinned(value) {
+    pinned = value;
     rail.classList.toggle('pinned', pinned);
     pin.setAttribute('aria-pressed', String(pinned));
     pin.title = pinned ? t('viewer.toolbar.unpin') : t('viewer.toolbar.pin');
     pin.setAttribute('aria-label', pin.title);
     trigger.title = pinned ? t('viewer.toolbar.controls') : t('viewer.toolbar.drag');
     close();
+  }
+  setPinned(true);
+  pin.addEventListener('click', () => {
+    setPinned(!pinned);
     focusDesktop();
   });
   for (const button of shortcuts.querySelectorAll('button:not(#toolbar-pin)')) button.addEventListener('click', close);

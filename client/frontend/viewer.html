@@ -10,8 +10,8 @@
 <body>
   <span id="connection-status" class="sr-only" aria-live="polite" data-i18n="viewer.status.notConnected">未连接</span>
   <nav id="floating-toolbar" aria-label="桌面工具" data-i18n-aria-label="viewer.toolbar.desktopTools" hidden>
-    <button id="tools-trigger" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="control-center" data-i18n-title="viewer.toolbar.drag" data-i18n-aria-label="viewer.toolbar.controls">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h3m4 0h11M3 17h11m4 0h3M10 7a2 2 0 1 1-4 0 2 2 0 1 1 4 0Zm8 10a2 2 0 1 1-4 0 2 2 0 1 1 4 0Z"/></svg><span data-i18n="viewer.toolbar.controls">工具</span>
+    <button id="tools-trigger" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="control-center" data-i18n-aria-label="viewer.toolbar.controls">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M2 13h20M7 11v4m10-4v4"/></svg><span data-i18n="viewer.toolbar.controls">工具</span>
     </button>
     <div id="tool-shortcuts" hidden>
       <hr>
@@ -25,7 +25,7 @@
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2ZM6 9h.1M10 9h.1M14 9h.1M18 9h.1M6 12h.1M10 12h.1M14 12h.1M18 12h.1M8 15.5h8"/></svg><span>Ctrl+Alt+Del</span>
       </button>
       <hr>
-      <button id="toolbar-pin" type="button" aria-pressed="false" data-i18n-title="viewer.toolbar.pin" data-i18n-aria-label="viewer.toolbar.pin">
+      <button id="toolbar-pin" type="button">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m16 3 5 5m-6-4-5 5H6l-2 2 9 9 2-2v-4l5-5M3 21l5.5-5.5"/></svg><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 3 18 18M3 21l5-5m0-7H6l-2 2 9 9 2-2v-3M12 7l3-3m1-1 5 5m-1 1-3 3"/></svg>
       </button>
     </div>

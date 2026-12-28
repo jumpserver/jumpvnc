@@ -58,7 +58,10 @@ button.danger:hover:enabled { background: #fff4f4; }
 }
 :is(#control-center, #floating-toolbar) hr { height: 1px; border: 0; margin: 6px 8px; background: var(--border); }
 #floating-toolbar, #tool-shortcuts { display: flex; flex-direction: column; gap: 3px; align-items: center; }
-#floating-toolbar { padding: 4px; z-index: 4; width: max-content; user-select: none; }
+#floating-toolbar {
+  padding: 4px; z-index: 4; width: max-content; user-select: none;
+  box-shadow: inset 0 0 0 1px var(--border), var(--shadow);
+}
 #floating-toolbar.up, #floating-toolbar.up #tool-shortcuts { flex-direction: column-reverse; }
 #floating-toolbar.pinned, #floating-toolbar.pinned #tool-shortcuts { flex-direction: row; }
 #floating-toolbar button {
@@ -71,6 +74,7 @@ button.danger:hover:enabled { background: #fff4f4; }
 #tools-trigger:active { cursor: grabbing; }
 #floating-toolbar.pinned #tools-trigger { cursor: pointer; }
 #floating-toolbar #tools-trigger svg { width: 18px; height: 18px; }
+#floating-toolbar:has(#tool-shortcuts[hidden]) #tools-trigger,
 #floating-toolbar #tools-trigger[aria-expanded="true"] { background: var(--accent); color: #fff; }
 #toolbar-pin { color: var(--muted); }
 #toolbar-pin[aria-pressed="true"] svg:first-child, #toolbar-pin[aria-pressed="false"] svg:last-child,
