@@ -17,7 +17,7 @@ import (
 	"github.com/jumpserver/jumpvnc/internal/config"
 )
 
-// StartConsole launches the backend in the physical console session. The SCM
+// StartConsole launches the backend in the selected Windows session. The SCM
 // runs the Agent as LocalSystem in Session 0, which has no interactive desktop.
 func StartConsole(ctx context.Context, cfg config.VNC, log *slog.Logger, logPath string) (Backend, error) {
 	cmd, err := command(ctx, cfg)
@@ -34,15 +34,18 @@ func StartConsole(ctx context.Context, cfg config.VNC, log *slog.Logger, logPath
 	defer cancel()
 	ticker := time.NewTicker(250 * time.Millisecond)
 	defer ticker.Stop()
-	var session uint32
+	var target DesktopSession
 	for {
-		session = windows.WTSGetActiveConsoleSessionId()
-		if session != 0 && session != ^uint32(0) {
+		target, err = ActiveDesktopSession(cfg.ConnectToRDPSession)
+		if err != nil {
+			return Backend{}, fmt.Errorf("select Windows desktop: %w", err)
+		}
+		if target.ID != 0 && target.ID != ^uint32(0) {
 			break
 		}
 		select {
 		case <-startup.Done():
-			return Backend{}, fmt.Errorf("waiting for Windows console session: %w", startup.Err())
+			return Backend{}, fmt.Errorf("waiting for Windows desktop session: %w", startup.Err())
 		case <-ticker.C:
 		}
 	}
@@ -51,23 +54,32 @@ func StartConsole(ctx context.Context, cfg config.VNC, log *slog.Logger, logPath
 	if err != nil {
 		return Backend{}, fmt.Errorf("create console SAS event: %w", err)
 	}
+	session := target.ID
 	args := append(cmd.Args, "--console-session", fmt.Sprint(session), "--log-file", logPath, "--sas-event", eventName)
+	if target.RDP {
+		args = append(args, "--rdp-session")
+	}
 	if cfg.ConfirmationEnabled() {
 		args = append(args, "--confirm")
 	}
 	child, err := launchConsoleProcess(session, cmd.Path, args)
 	if err != nil {
 		windows.CloseHandle(event)
-		return Backend{}, fmt.Errorf("launch VNC backend in Windows console session %d: %w", session, err)
+		return Backend{}, fmt.Errorf("launch VNC backend in Windows session %d: %w", session, err)
 	}
 	process := child.Process
 	exited, waited := make(chan error, 1), make(chan struct{})
 	go func() {
 		defer close(waited)
-		exited <- waitConsoleProcess(child.Process, event, session, log, logPath)
+		exited <- waitConsoleProcess(child.Process, event, target, cfg.ConnectToRDPSession, log, logPath)
 	}()
 	stop := func() {
-		_ = windows.TerminateProcess(process, 0)
+		if windows.TerminateProcess(process, 0) == nil {
+			// A desktop change can end the monitor before the old listener has closed.
+			if result, err := windows.WaitForSingleObject(process, 5000); err != nil || result != windows.WAIT_OBJECT_0 {
+				log.Warn("vnc.desktop.stop", "session", session, "result", result, "error", err)
+			}
+		}
 		<-waited
 		windows.CloseHandle(process)
 		windows.CloseHandle(event)
@@ -79,14 +91,18 @@ func StartConsole(ctx context.Context, cfg config.VNC, log *slog.Logger, logPath
 		stop()
 		return Backend{}, err
 	}
-	log.Info("vnc.ready", "engine", cfg.Engine, "listen", cfg.Listen, "console_session", session)
+	log.Info("vnc.ready", "engine", cfg.Engine, "listen", cfg.Listen, "console_session", session, "rdp", target.RDP)
 	return Backend{Exited: exited, Stop: stop, Dial: func(ctx context.Context) (Desktop, error) {
-		if windows.WTSGetActiveConsoleSessionId() != session {
-			return Desktop{}, errors.New("Windows console session changed")
+		current, err := ActiveDesktopSession(cfg.ConnectToRDPSession)
+		if err != nil {
+			return Desktop{}, err
+		}
+		if current != target {
+			return Desktop{}, errDesktopChanged
 		}
 		conn, err := dial(ctx)
-		desktop := Desktop{TCPConn: conn}
-		if err == nil && cfg.Engine == "libvncserver" && !cfg.ViewOnly && !cfg.Compatibility.Enabled {
+		desktop := Desktop{TCPConn: conn, Session: target}
+		if err == nil && !target.RDP && cfg.Engine == "libvncserver" && !cfg.ViewOnly && !cfg.Compatibility.Enabled {
 			desktop.Control = newConsoleControl(session, child.ProcessId, eventName)
 			desktop.ConsoleAccount = func() string { return consoleAccount(session) }
 		}
@@ -160,11 +176,16 @@ func consoleSASEvent() (windows.Handle, string, error) {
 	return event, name, err
 }
 
-func waitConsoleProcess(process, sasEvent windows.Handle, session uint32, log *slog.Logger, logPath string) error {
+func waitConsoleProcess(process, sasEvent windows.Handle, target DesktopSession, preferRDP bool, log *slog.Logger, logPath string) error {
 	handles := []windows.Handle{process, sasEvent}
+	timeout := uint32(windows.INFINITE)
+	if preferRDP {
+		// RDP may connect or disconnect without changing the physical console ID.
+		timeout = 500
+	}
 	var previousSAS time.Time
 	for {
-		result, err := windows.WaitForMultipleObjects(handles, false, windows.INFINITE)
+		result, err := windows.WaitForMultipleObjects(handles, false, timeout)
 		if err != nil {
 			return err
 		}
@@ -178,10 +199,21 @@ func waitConsoleProcess(process, sasEvent windows.Handle, session uint32, log *s
 			}
 			return nil
 		}
+		current, err := ActiveDesktopSession(preferRDP)
+		if err != nil {
+			return fmt.Errorf("check Windows desktop: %w", err)
+		}
+		if current != target {
+			log.Info("vnc.desktop.changed", "previous", target.ID, "current", current.ID, "rdp", current.RDP)
+			return nil
+		}
+		if result == uint32(windows.WAIT_TIMEOUT) {
+			continue
+		}
 		active := windows.WTSGetActiveConsoleSessionId()
-		requestLog := log.With("console_session", session, "active_session", active)
+		requestLog := log.With("console_session", target.ID, "active_session", active)
 		requestLog.Info("vnc.console.sas_received")
-		if active != session {
+		if target.RDP || active != target.ID {
 			requestLog.Info("vnc.console.sas_skipped", "reason", "console_changed")
 			continue
 		}
@@ -198,7 +230,7 @@ func waitConsoleProcess(process, sasEvent windows.Handle, session uint32, log *s
 
 var sendSAS = windows.NewLazySystemDLL("sas.dll").NewProc("SendSAS")
 
-// This backend serves only the active physical console. Request SAS as the SCM service.
+// Only the physical console supports SAS from the SCM service.
 func sendConsoleSAS(log *slog.Logger) error {
 	if err := sendSAS.Find(); err != nil {
 		return err

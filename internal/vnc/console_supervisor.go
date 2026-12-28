@@ -2,9 +2,12 @@ package vnc
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"time"
 )
+
+var errDesktopChanged = errors.New("Windows desktop session changed")
 
 // SuperviseConsole keeps the SSH service available while Windows has no desktop
 // or the old capture process is being replaced. Each dial belongs to one worker.
@@ -54,22 +57,36 @@ func SuperviseConsole(parent context.Context, start func(context.Context) (Backe
 	return Backend{
 		Stop: func() { cancel(); <-stopped },
 		Dial: func(dialCtx context.Context) (Desktop, error) {
-			select {
-			case <-ctx.Done():
-				return Desktop{}, ctx.Err()
-			case <-dialCtx.Done():
-				return Desktop{}, dialCtx.Err()
-			case current := <-ready:
-				desktop, err := current.backend.Dial(dialCtx)
-				if err != nil {
-					return Desktop{}, err
+			for {
+				select {
+				case <-ctx.Done():
+					return Desktop{}, ctx.Err()
+				case <-dialCtx.Done():
+					return Desktop{}, dialCtx.Err()
+				case current := <-ready:
+					desktop, err := current.backend.Dial(dialCtx)
+					if current.lifetime.Err() != nil {
+						if err == nil {
+							desktop.Close()
+						}
+						continue
+					}
+					if err == errDesktopChanged {
+						// A new connection may arrive before the session monitor retires this worker.
+						select {
+						case <-dialCtx.Done():
+							return Desktop{}, dialCtx.Err()
+						case <-current.lifetime.Done():
+						case <-time.After(100 * time.Millisecond):
+						}
+						continue
+					}
+					if err != nil {
+						return Desktop{}, err
+					}
+					desktop.lifetime = current.lifetime
+					return desktop, nil
 				}
-				if err := current.lifetime.Err(); err != nil {
-					desktop.Close()
-					return Desktop{}, err
-				}
-				desktop.lifetime = current.lifetime
-				return desktop, nil
 			}
 		},
 	}

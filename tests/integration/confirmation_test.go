@@ -18,40 +18,42 @@ import (
 	"github.com/jumpserver/jumpvnc/internal/vnc"
 )
 
-func confirmedGateway(t *testing.T, decision sshgateway.Decision, viewOnly bool) (*ssh.Client, string, ssh.HostKeyCallback) {
+func confirmedGateway(t *testing.T, decision sshgateway.Decision, viewOnly bool, approved, target vnc.DesktopSession) (*ssh.Client, string, ssh.HostKeyCallback) {
 	t.Helper()
 	file := filepath.Join(t.TempDir(), "password")
 	if err := os.WriteFile(file, []byte(testConnectionPassword), 0600); err != nil {
 		t.Fatal(err)
 	}
 	var address, fingerprint string
-	client, _, target := startGatewayWithSetup(t, "read_write", func(s *sshgateway.Server) {
+	client, _, _ := startGatewayWithSetup(t, "read_write", func(s *sshgateway.Server) {
 		fingerprint = s.HostFingerprint()
-		s.Connections.Confirm = func(ctx context.Context, user, addr, mode string, seconds int) sshgateway.Decision {
-			if user != "vncuser" || addr == "" || mode != "always" || seconds != 30 {
+		s.Connections.Confirm = func(ctx context.Context, user, addr, mode string, preferRDP bool) (sshgateway.Decision, vnc.DesktopSession) {
+			deadline, ok := ctx.Deadline()
+			if user != "vncuser" || addr == "" || mode != "always" || preferRDP != approved.RDP || !ok || time.Until(deadline).Round(time.Second) != 30*time.Second {
 				t.Error("incorrect confirmation context")
 			}
-			return decision
+			return decision, approved
 		}
 		s.SetVNCDialer(func(ctx context.Context) (vnc.Desktop, error) {
 			c, err := net.Dial("tcp4", address)
 			if err != nil {
 				return vnc.Desktop{}, err
 			}
-			return vnc.Desktop{TCPConn: c.(*net.TCPConn)}, nil
+			return vnc.Desktop{TCPConn: c.(*net.TCPConn), Session: target}, nil
 		})
 	}, func(c *config.Config) {
 		c.SSH.User = "vncuser"
 		c.SSH.PasswordFile = file
 		c.SSH.AuthorizedKeysFile = ""
 		c.VNC.Confirmation = "always"
+		c.VNC.ConnectToRDPSession = approved.RDP
 		c.VNC.ViewOnly = viewOnly
 		address = c.VNC.Listen
 	})
 	if string(client.ServerVersion()) != "SSH-2.0-JumpVNC_confirm_30" {
 		t.Fatalf("banner: %s", client.ServerVersion())
 	}
-	return client, target, func(_ string, _ net.Addr, key ssh.PublicKey) error {
+	return client, address, func(_ string, _ net.Addr, key ssh.PublicKey) error {
 		if ssh.FingerprintSHA256(key) != fingerprint {
 			return errors.New("unexpected host key")
 		}
@@ -70,7 +72,8 @@ func TestConfirmationGatesDesktopAndFiles(t *testing.T) {
 		{sshgateway.Unavailable, false, sshgateway.Unavailable}, {sshgateway.Expired, false, sshgateway.Expired},
 	} {
 		t.Run(string(tc.decision), func(t *testing.T) {
-			c, addr, _ := confirmedGateway(t, tc.decision, tc.global)
+			console := vnc.DesktopSession{ID: 3}
+			c, addr, _ := confirmedGateway(t, tc.decision, tc.global, console, console)
 			if _, err := c.Dial("tcp", addr); err == nil {
 				t.Fatal("forward before approval")
 			}
@@ -129,8 +132,23 @@ func TestConfirmationGatesDesktopAndFiles(t *testing.T) {
 	}
 }
 
+func TestApprovalCannotFollowDesktopSwitch(t *testing.T) {
+	for _, target := range []vnc.DesktopSession{{ID: 2}, {ID: 3, RDP: true}} {
+		c, addr, _ := confirmedGateway(t, sshgateway.Control, false, vnc.DesktopSession{ID: 2, RDP: true}, target)
+		ok, reply, err := c.SendRequest("svnc-confirm@jumpvnc", true, nil)
+		if !ok || err != nil || string(reply) != "control" {
+			t.Fatalf("confirmation: %q, %v", reply, err)
+		}
+		if conn, err := c.Dial("tcp", addr); err == nil {
+			conn.Close()
+			t.Fatalf("reused approval for %+v", target)
+		}
+	}
+}
+
 func TestConfirmedGuacdTicket(t *testing.T) {
-	c, addr, verify := confirmedGateway(t, sshgateway.Control, false)
+	rdp := vnc.DesktopSession{ID: 2, RDP: true}
+	c, addr, verify := confirmedGateway(t, sshgateway.Control, false, rdp, rdp)
 	if ok, _, _ := c.SendRequest("svnc-file-ticket@jumpvnc", true, nil); ok {
 		t.Fatal("ticket issued before approval")
 	}
@@ -190,11 +208,11 @@ func TestPendingConfirmationBusyAndCancel(t *testing.T) {
 	var fingerprint string
 	c, _, addr := startGatewayWithSetup(t, "read_write", func(s *sshgateway.Server) {
 		fingerprint = s.HostFingerprint()
-		s.Connections.Confirm = func(ctx context.Context, user, addr, mode string, seconds int) sshgateway.Decision {
+		s.Connections.Confirm = func(ctx context.Context, user, addr, mode string, preferRDP bool) (sshgateway.Decision, vnc.DesktopSession) {
 			close(started)
 			<-ctx.Done()
 			close(cancelled)
-			return sshgateway.Unavailable
+			return sshgateway.Unavailable, vnc.DesktopSession{}
 		}
 	}, func(cfg *config.Config) {
 		cfg.SSH.User = "vncuser"

@@ -35,28 +35,45 @@ func TestFilePanelCannotExposeConfigurationOrCredentials(t *testing.T) {
 	}
 }
 
-func TestConfirmationSettings(t *testing.T) {
+func TestConnectionSettings(t *testing.T) {
 	original := []byte("ssh:\n  user: vncuser\n  host_key_file: host\n  password_file: password\n  allow_vnc: true\nvnc:\n  engine: libvncserver\n  executable: backend\n")
+	if cfg, err := decodeSettings(bytes.NewReader(original)); err != nil || cfg.VNC.ConnectToRDPSession {
+		t.Fatalf("existing installations must default to the physical console: %v", err)
+	}
 	for _, mode := range []string{"never", "always", "interactive"} {
 		for _, seconds := range []int{15, 30, 60} {
-			data, err := WithConfirmation(original, mode, seconds)
-			if err != nil {
-				t.Fatal(err)
+			for _, rdp := range []bool{true, false} {
+				data, err := WithConnectionSettings(original, mode, seconds, rdp)
+				if err != nil {
+					t.Fatal(err)
+				}
+				cfg, err := decodeSettings(bytes.NewReader(data))
+				if err != nil || cfg.VNC.ConnectToRDPSession != rdp || cfg.VNC.Confirmation != mode || cfg.VNC.ConfirmSeconds != seconds || cfg.SSH.PasswordFile != "password" {
+					t.Fatalf("settings round trip: %s %v", data, err)
+				}
+				original = data
 			}
-			cfg, err := decodeSettings(bytes.NewReader(data))
-			if err != nil || cfg.VNC.Confirmation != mode || cfg.VNC.ConfirmSeconds != seconds || cfg.SSH.PasswordFile != "password" {
-				t.Fatalf("settings round trip: %s %v", data, err)
-			}
-			original = data
 		}
 	}
-	if _, err := WithConfirmation(original, "sometimes", 30); err == nil {
+	if _, err := WithConnectionSettings(original, "sometimes", 30, false); err == nil {
 		t.Fatal("accepted unknown mode")
 	}
-	if _, err := WithConfirmation(original, "always", 10); err == nil {
+	if _, err := WithConnectionSettings(original, "always", 10, false); err == nil {
 		t.Fatal("accepted unsupported duration")
 	}
 	if _, err := WithVNCCompatibility(original, true); err == nil {
 		t.Fatal("raw VNC bypassed confirmation")
+	}
+	external := []byte("ssh:\n  user: desktop\n  host_key_file: host\n  authorized_keys_file: keys\n  allow_vnc: true\n")
+	if _, err := WithConnectionSettings(external, "never", 30, true); err == nil {
+		t.Fatal("enabled RDP sharing with an external VNC server")
+	}
+	builtin := append(external, "vnc:\n  engine: libvncserver\n  executable: backend\n  password_file: password\n"...)
+	rdp, err := WithConnectionSettings(builtin, "never", 30, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := WithVNCCompatibility(rdp, true); err == nil {
+		t.Fatal("enabled plain VNC access to RDP sessions")
 	}
 }

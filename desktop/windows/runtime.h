@@ -12,6 +12,7 @@ struct Options {
     std::wstring passwordFile;
     DWORD parentPid = 0;
     DWORD consoleSession = 0;
+    bool rdpSession = false;
     std::wstring logFile;
     std::wstring sasEvent;
 };
@@ -62,6 +63,10 @@ static bool parseOptions(int argc, wchar_t **argv, Options &out) {
             if (out.consoleSession || ++i == argc || !number(argv[i], MAXDWORD - 1, session))
                 return false;
             out.consoleSession = (DWORD)session;
+        } else if (!wcscmp(argv[i], L"--rdp-session")) {
+            if (out.rdpSession)
+                return false;
+            out.rdpSession = true;
         } else if (!wcscmp(argv[i], L"--log-file")) {
             if (!out.logFile.empty() || ++i == argc || !*argv[i])
                 return false;
@@ -74,7 +79,7 @@ static bool parseOptions(int argc, wchar_t **argv, Options &out) {
             return false;
     }
     return listen && password && (out.consoleSession ? parent && !out.logFile.empty() && !out.sasEvent.empty()
-                                                   : out.logFile.empty() && out.sasEvent.empty());
+                                                   : !out.rdpSession && out.logFile.empty() && out.sasEvent.empty());
 }
 static bool readPassword(const std::wstring &name, std::string &password) {
     HANDLE f = CreateFileW(name.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING,

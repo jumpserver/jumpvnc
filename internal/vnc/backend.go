@@ -28,6 +28,7 @@ type Backend struct {
 // A connection and its login provider must belong to the same desktop process.
 type Desktop struct {
 	*net.TCPConn
+	Session        DesktopSession
 	Login          ConsoleLogin
 	Control        ConsoleControl
 	ConsoleAccount func() string

@@ -151,9 +151,9 @@ static void keyboard(rfbBool down, rfbKeySym sym, rfbClientPtr cl) {
         return;
     auto &state = *static_cast<ClientInput *>(cl->clientData);
     WORD vk = virtualKeyForKeysym(sym);
-    if (sasRequest && vk == VK_DELETE && (state.keys.count(VK_LCONTROL) || state.keys.count(VK_RCONTROL)) &&
+    if (consoleCapture && vk == VK_DELETE && (state.keys.count(VK_LCONTROL) || state.keys.count(VK_RCONTROL)) &&
         (state.keys.count(VK_LMENU) || state.keys.count(VK_RMENU))) {
-        if (down) {
+        if (down && sasRequest) {
             sasCapture.client = cl;
             sasCapture.start = GetTickCount64();
             sasCapture.nextSample = sasCapture.start + 1000;
@@ -592,10 +592,11 @@ int wmain(int argc, wchar_t **argv) {
     Options options;
     if (!parseOptions(argc, argv, options)) {
         fprintf(stderr, "Usage: svnc-desktop --listen 127.0.0.1:PORT --password-file PATH [--view-only] "
-                        "[--parent-pid PID] [--console-session ID --log-file PATH --sas-event NAME]\n");
+                        "[--parent-pid PID] [--console-session ID [--rdp-session] --log-file PATH --sas-event NAME]\n");
         return 1;
     }
     consoleCapture = options.consoleSession != 0;
+    const bool physicalConsole = consoleCapture && !options.rdpSession;
     if (consoleCapture) {
         consoleAgentPid = options.parentPid;
         if (!_wfreopen(options.logFile.c_str(), L"a", stderr))
@@ -603,9 +604,11 @@ int wmain(int argc, wchar_t **argv) {
         setvbuf(stderr, nullptr, _IONBF, 0);
         DWORD session = 0;
         if (!ProcessIdToSessionId(GetCurrentProcessId(), &session) || session != options.consoleSession) {
-            fprintf(stderr, "Desktop process must run in its designated console session.\n");
+            fprintf(stderr, "Desktop process must run in its designated session.\n");
             return 1;
         }
+    }
+    if (physicalConsole) {
         sasRequest = OpenEventW(EVENT_MODIFY_STATE, FALSE, options.sasEvent.c_str());
         if (!sasRequest) {
             fprintf(stderr, "Cannot open console SAS event: %lu\n", GetLastError());
@@ -704,18 +707,19 @@ int wmain(int argc, wchar_t **argv) {
     };
 #ifdef SVNC_LOCK_SCREEN_PROBE
     std::thread probe;
-    if (consoleCapture)
+    if (physicalConsole)
         probe = std::thread([] { observeLockScreen(running); });
 #else
     std::thread control;
-    if (consoleCapture && !viewOnly)
+    if (physicalConsole && !viewOnly)
         control = std::thread(serveConsoleUnlock, options.consoleSession, options.parentPid, options.sasEvent,
                               sasRequest, std::cref(running));
 #endif
     while (running && rfbIsActive(s)) {
         if (parent && WaitForSingleObject(parent, 0) != WAIT_TIMEOUT)
             break;
-        if (consoleCapture && WTSGetActiveConsoleSessionId() != options.consoleSession) {
+        // The Agent monitors RDP state. Stop immediately if the session switches to or from the console.
+        if (consoleCapture && (WTSGetActiveConsoleSessionId() == options.consoleSession) != physicalConsole) {
             fprintf(stderr, "console.changed: closing the capture process for the previous session\n");
             break;
         }

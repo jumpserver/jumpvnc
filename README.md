@@ -41,7 +41,7 @@ JumpVNC is in early development. The [SVNC specification](docs/protocol.md) is a
 | **Video encoding** | H.264 video mode on Windows and Linux, with hardware encoding preferred and software fallback. Switch to Sharp mode for text-heavy work. |
 | **Remote audio** | Windows servers stream system audio from the default playback device to the Viewer. |
 
-Linux supports X11 only and rejects Wayland sessions. Windows shares the physical console desktop. Multiple connections share the same desktop. Neither backend supports selecting a monitor, and Windows does not support rotated displays. Linux audio is not supported yet.
+Linux supports X11 only and rejects Wayland sessions. Windows shares the physical console by default and can prefer an active RDP session. Multiple connections share the same desktop. Neither backend supports selecting a monitor, and Windows does not support rotated displays. Linux audio is not supported yet.
 
 ## Use cases
 
@@ -57,7 +57,7 @@ Linux supports X11 only and rejects Wayland sessions. Windows shares the physica
 | Viewer | macOS | Separate DMG installers for Apple Silicon and Intel. |
 | Viewer | Windows | amd64. Requires Microsoft Edge WebView2 Runtime. |
 | Viewer | Linux | amd64 / arm64. Requires GTK 3 and WebKitGTK. |
-| Server | Windows | x64, Windows 10 or later. Shares the physical console desktop. |
+| Server | Windows | x64, Windows 10 or later. Shares the console or an active RDP session. |
 | Server | Linux | amd64 / arm64. Requires systemd user services and an X11 session. |
 
 ## Quick start
@@ -92,17 +92,23 @@ The server only needs TCP `5922` reachable from the Viewer by default. The inter
 
 The default file directory is `JumpVNC Files` under Public Documents.
 
-The `JumpVNC` service starts with Windows. With the default access policy, closing the management window, quitting the tray app, signing out, or switching users does not stop SSH or SFTP access. When the physical console session changes, the previous desktop connection ends and the server starts a capture process for the current console. Reconnect in the Viewer to see the current sign-in screen or authorized desktop. Uninstalling removes the service and firewall rule but keeps user configuration and files.
+The `JumpVNC` service starts with Windows. With the default access policy, closing the management window, quitting the tray app, signing out, or switching users does not stop SSH or SFTP access. When the shared session changes, the previous desktop connection ends and the server starts capturing the selected session. Reconnect in the Viewer to see the current sign-in screen or authorized desktop. Uninstalling removes the service and firewall rule but keeps user configuration and files.
+
+#### Sharing an RDP session
+
+In the installed Server, open **设置 → 连接设置 → 共享桌面** and select **优先使用活动 RDP 会话** to share an active Remote Desktop session. Click **保存并应用**. The default is the physical console.
+
+All approved connections share that desktop, even when the Windows user is an administrator. If several RDP sessions are active, the server selects the last one Windows lists. With no active RDP session, the server shares the console, which may be locked. Reconnect after a session change. The server does not sign in or disconnect the RDP user.
 
 #### Windows connection confirmation
 
-In the installed Server, open **设置 → 连接确认**. New installs and upgrades keep **无需确认** (no prompt) unless configured otherwise. **始终确认** requires approval at the unlocked console. **仅有人使用时确认** prompts on an unlocked console and admits authenticated connections directly at the lock or sign-in screen. An unknown console state denies access in either confirmation mode.
+In the installed Server, open **设置 → 连接设置 → 确认方式**. New installs and upgrades keep **无需确认** (no prompt) unless configured otherwise. **始终确认** requires approval on the unlocked shared desktop. **仅有人使用时确认** prompts on an unlocked shared desktop and admits authenticated connections directly at the lock or sign-in screen. An unknown desktop state denies access in either confirmation mode.
 
 Keep the JumpVNC tray running for prompts. The local user can reject, allow viewing only, or allow control within existing permissions. Unanswered requests expire after 15, 30 (default), or 60 seconds. Reconnecting requires a new decision. Update the Viewer and the relevant JumpServer proxies before enabling this feature. Older clients cannot open a protected desktop or start an independent SFTP session.
 
 #### Windows sign-in
 
-The Viewer shares the current console. Upgrading unregisters the old JumpVNC Credential Provider and disables the dedicated local account created by JumpVNC. Its profile and files are kept.
+Upgrading unregisters the old JumpVNC Credential Provider and disables the dedicated local account created by JumpVNC. Its profile and files are kept.
 
 #### Linux: run the installer script
 

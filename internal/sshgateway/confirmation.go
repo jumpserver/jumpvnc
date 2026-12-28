@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"golang.org/x/crypto/ssh"
+
+	"github.com/jumpserver/jumpvnc/internal/vnc"
 )
 
 type Decision string
@@ -28,6 +30,7 @@ type accessKey struct{}
 type access struct {
 	allowed, claimed               atomic.Bool
 	filesOnly, view, asked, issued bool
+	session                        vnc.DesktopSession
 	cancel                         context.CancelFunc
 }
 
@@ -53,7 +56,7 @@ func claimDesktop(ctx context.Context) (func(), bool) {
 	return a.cancel, true
 }
 
-func (s *Server) ask(ctx context.Context) Decision {
+func (s *Server) ask(ctx context.Context, a *access) Decision {
 	if s.Connections.Confirm == nil {
 		return Unavailable
 	}
@@ -65,12 +68,18 @@ func (s *Server) ask(ctx context.Context) Decision {
 	seconds := s.cfg.VNC.ConfirmationSeconds()
 	ctx, cancel := context.WithTimeout(ctx, time.Duration(seconds)*time.Second)
 	defer cancel()
-	result := s.Connections.Confirm(ctx, peer.User, peer.Address, s.cfg.VNC.Confirmation, seconds)
+	result, session := s.Connections.Confirm(ctx, peer.User, peer.Address, s.cfg.VNC.Confirmation, s.cfg.VNC.ConnectToRDPSession)
 	if ctx.Err() != nil {
 		return Expired
 	}
 	switch result {
-	case Control, View, Rejected, Unavailable, Expired, Busy:
+	case Control, View:
+		if session.ID == 0 || session.ID == ^uint32(0) {
+			return Unavailable
+		}
+		a.session = session
+		return result
+	case Rejected, Unavailable, Expired, Busy:
 		return result
 	}
 	return Unavailable
@@ -87,7 +96,7 @@ func (s *Server) handleAccess(ctx context.Context, r *ssh.Request, log *slog.Log
 			return false
 		}
 		a.asked = true
-		decision := s.ask(ctx)
+		decision := s.ask(ctx, a)
 		if decision == Control && s.cfg.VNC.ViewOnly {
 			decision = View
 		}

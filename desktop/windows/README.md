@@ -83,7 +83,7 @@ vnc:
 
 ### 托盘控制
 
-用户登录后自动显示 `JumpVNC Server` 托盘。双击图标可查看服务状态。当前控制台用户还可以查看和断开远程桌面连接。安装为系统服务时，普通窗口不显示「设置」。右键点击托盘图标，选择「以管理员身份管理」并通过 Windows UAC 授权后，才能管理服务和修改配置。
+用户登录后自动显示 `JumpVNC Server` 托盘。双击图标可查看服务状态。当前共享桌面的用户还可以查看和断开远程桌面连接。安装为系统服务时，普通窗口不显示「设置」。右键点击托盘图标，选择「以管理员身份管理」并通过 Windows UAC 授权后，才能管理服务和修改配置。
 
 标准安装在「设置 → JumpServer 接入」显示地址、端口和用户名。点击「复制连接密码」获取独立 Viewer 或 JumpServer 密码账号使用的完整密码。「设置 → 高级设置 → SSH 连接」显示主机密钥指纹。文件根目录和访问权限在「设置 → 文件传输」中配置。
 
@@ -93,7 +93,11 @@ vnc:
 
 ### Windows 系统服务
 
-服务模式由 Windows 服务控制管理器开机启动。Agent 在 Session 0 运行，`svnc-desktop.exe` 在 Windows 控制台会话里跟随当前输入桌面。服务模式使用 DXGI 抓屏，可在 DXGI 初始化失败、抓屏中断或没有首帧时回退到 Windows GDI。两种抓屏方式都依赖 Windows 提供可捕获的控制台画面。
+服务模式由 Windows 服务控制管理器开机启动。Agent 在 Session 0 运行，`svnc-desktop.exe` 在选中的 Windows 会话里跟随当前输入桌面。服务模式使用 DXGI 抓屏，可在 DXGI 初始化失败、抓屏中断或没有首帧时回退到 Windows GDI。两种抓屏方式都依赖 Windows 提供可捕获的画面。
+
+默认共享物理控制台。在「设置 → 连接设置 → 共享桌面」选择「优先使用活动 RDP 会话」（`vnc.connect_to_rdp_session: true`）后，服务选择 Windows 枚举结果中最后一个处于 `WTSActive` 状态且协议为 RDP 的会话。没有活动 RDP 会话时回到控制台。查询失败会暂停桌面接入并重试。所有获准连接都可访问选中的桌面，包括管理员桌面。需要用户同意时，请同时开启「始终确认」。
+
+切换会话时，旧桌面连接结束，重新连接后才能访问新桌面。对照服务日志 `vnc.ready` 的 `console_session` 和 `rdp` 字段与 `qwinsta` 的结果。共享 RDP 时，物理控制台的自动解锁、回锁和 `Ctrl+Alt+Del` 通道不可用。
 
 Windows 服务名和显示名均为 `JumpVNC`，默认安装目录为 `%ProgramFiles%\JumpVNC`。
 
