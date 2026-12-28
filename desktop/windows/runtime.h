@@ -8,6 +8,7 @@
 struct Options {
     int port = 0;
     bool viewOnly = false;
+    bool disableClipboardToRemote = false, disableClipboardToLocal = false;
     bool confirm = false;
     std::wstring passwordFile;
     DWORD parentPid = 0;
@@ -39,6 +40,12 @@ static bool parseOptions(int argc, wchar_t **argv, Options &out) {
             if (out.viewOnly)
                 return false;
             out.viewOnly = true;
+        } else if (!wcscmp(argv[i], L"--disable-clipboard-to-remote")) {
+            if (out.disableClipboardToRemote) return false;
+            out.disableClipboardToRemote = true;
+        } else if (!wcscmp(argv[i], L"--disable-clipboard-to-local")) {
+            if (out.disableClipboardToLocal) return false;
+            out.disableClipboardToLocal = true;
         } else if (!wcscmp(argv[i], L"--confirm")) {
             out.confirm = true;
         } else if (!wcscmp(argv[i], L"--listen")) {
@@ -129,6 +136,7 @@ static bool readPassword(const std::wstring &name, std::string &password) {
 static HWND clipboardWindow = nullptr;
 static DWORD clipboardSequence = 0;
 static bool viewOnly = false;
+static bool disableClipboardToRemote = false, disableClipboardToLocal = false;
 static bool desktopAvailable = true;
 static std::wstring pendingClipboard;
 static ULONGLONG clipboardWriteDeadline = 0;
@@ -150,8 +158,8 @@ static bool onActiveDesktop() {
     return same;
 }
 static void receiveClipboard(char *data, int size, rfbClientPtr cl, bool utf8) {
-    if (viewOnly || (cl && cl->viewOnly) || !clipboardWindow || !onActiveDesktop() || size < 0 ||
-        (size_t)size > clipboardLimit)
+    if (disableClipboardToRemote || viewOnly || (cl && cl->viewOnly) || !clipboardWindow ||
+        !onActiveDesktop() || size < 0 || (size_t)size > clipboardLimit)
         return;
     // ExtendedClipboard text includes a terminating NUL on the wire.
     if (utf8 && size > 0 && data[size - 1] == '\0')
@@ -218,7 +226,18 @@ static void applyClipboard() {
 
 static void cutText(char *data, int size, rfbClientPtr cl) { receiveClipboard(data, size, cl, false); }
 static void cutTextUTF8(char *data, int size, rfbClientPtr cl) { receiveClipboard(data, size, cl, true); }
+// LibVNCServer may still hold the previous desktop's text after an ExtendedClipboard Notify.
+static void clearClipboardCache(rfbScreenInfoPtr screen) {
+    auto it = rfbGetClientIterator(screen);
+    while (auto cl = rfbClientIteratorNext(it)) {
+        free(cl->extClipboardData);
+        cl->extClipboardData = nullptr;
+        cl->extClipboardDataSize = 0;
+    }
+    rfbReleaseClientIterator(it);
+}
 static bool clipboardClientsReady(rfbScreenInfoPtr screen) {
+    if (disableClipboardToLocal) return false;
     // LibVNCServer 0.9.15 broadcasts to every client, including handshaking
     // sockets. Defer until all remaining clients are authenticated. The main
     // loop reclaims incomplete handshakes after ten seconds.
@@ -233,6 +252,7 @@ static bool clipboardClientsReady(rfbScreenInfoPtr screen) {
     return hasClients && authenticated;
 }
 static bool readClipboard(std::wstring &text) {
+    if (disableClipboardToLocal) return false;
     DWORD sequence = GetClipboardSequenceNumber();
     if (!sequence || sequence == clipboardSequence)
         return false;

@@ -127,8 +127,12 @@
         <label><span data-i18n="prefs.frameRate">默认帧率上限</span><span class="select-field"><select id="default-fps" data-i18n-title="prefs.qualityNote"><option value="0" data-i18n="viewer.settings.qualityAuto">自动</option><option value="15">15 fps</option><option value="30">30 fps</option><option value="60">60 fps</option></select></span></label>
         <label><span data-i18n="viewer.settings.cursorMode">鼠标模式</span><span class="select-field"><select id="default-cursor"><option value="auto" data-i18n="viewer.settings.cursorAuto">智能鼠标</option><option value="remote" data-i18n="viewer.settings.cursorRemote">使用被控端鼠标</option><option value="local" data-i18n="viewer.settings.cursorLocal">使用主控端鼠标</option></select></span></label>
         <label>
-          <span><span id="clipboard-label" data-i18n="prefs.clipboard">自动同步文本剪贴板</span><small id="clipboard-note" data-i18n="prefs.clipboardNote">仅与前台桌面同步。</small></span>
-          <input id="auto-clipboard" type="checkbox" role="switch" aria-labelledby="clipboard-label" aria-describedby="clipboard-note" checked>
+          <span><span id="clipboard-to-remote-label" data-i18n="prefs.clipboardToRemote">自动同步剪贴板 · 本机 → 远端</span><small id="clipboard-note" data-i18n="prefs.clipboardNote">仅同步前台桌面的文本，受远端权限约束。</small></span>
+          <input id="auto-clipboard-to-remote" type="checkbox" role="switch" aria-labelledby="clipboard-to-remote-label" aria-describedby="clipboard-note" checked>
+        </label>
+        <label>
+          <span id="clipboard-to-local-label" data-i18n="prefs.clipboardToLocal">自动同步剪贴板 · 远端 → 本机</span>
+          <input id="auto-clipboard-to-local" type="checkbox" role="switch" aria-labelledby="clipboard-to-local-label" aria-describedby="clipboard-note" checked>
         </label>
       </div>
     </section>

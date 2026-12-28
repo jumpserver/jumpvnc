@@ -238,8 +238,9 @@ inline void svncClearClipboardCache(rfbClientPtr cl) {
     cl->extClipboardDataSize = 0;
 }
 
-inline void svncSyncClipboard(rfbScreenInfoPtr screen, const std::string &utf8Text,
+inline void svncSyncClipboard(rfbScreenInfoPtr screen, bool toLocal, const std::string &utf8Text,
                               bool &dirty, bool &invalidated) {
+    if (!toLocal) dirty = false;
     if (!dirty && !invalidated) return;
     // The library broadcast includes handshaking sockets. Delay until all clients authenticate.
     bool authenticated = true, hasViewer = false;
@@ -287,17 +288,25 @@ struct ClientInput {
     }
 };
 
+struct DesktopAccess {
+    bool viewOnly = false;
+    bool clipboardToRemote = true, clipboardToLocal = true;
+
+    bool canWriteClipboard() const { return clipboardToRemote && !viewOnly; }
+};
+
 class DesktopBackend {
 protected:
-    bool viewOnly_ = false;
+    DesktopAccess access_;
 
 public:
     virtual ~DesktopBackend() = default;
-    bool isViewOnly() const { return viewOnly_; }
+    bool isViewOnly() const { return access_.viewOnly; }
+    bool canWriteClipboard() const { return access_.canWriteClipboard(); }
     virtual const char *desktopName() const = 0;
     virtual const char *unavailableMessage() const = 0;
     virtual bool isAvailable() const { return true; }
-    virtual bool init(bool viewOnly, int &width, int &height, std::string &error) = 0;
+    virtual bool init(DesktopAccess access, int &width, int &height, std::string &error) = 0;
     virtual void shutdown() = 0;
     virtual bool processEvents(rfbScreenInfoPtr screen, std::vector<char> &pixels) = 0;
     virtual bool capture(rfbScreenInfoPtr screen, std::vector<char> &pixels) = 0;

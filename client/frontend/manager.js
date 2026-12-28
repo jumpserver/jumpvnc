@@ -5,7 +5,7 @@ import { getLocale, initializeI18n, setLocale, t } from './i18n.js';
 import { errorText, localizeImportError } from './backend-messages.js';
 import { releaseSummary, watchUpdates } from './updates.js';
 
-import { automaticClipboard, cursorPreference, displayPreference, readPreference, writePreference } from './preferences.js';
+import { automaticClipboard, clipboardKeys, cursorPreference, displayPreference, isClipboardPreference, readPreference, writePreference } from './preferences.js';
 
 initializeI18n();
 
@@ -537,6 +537,11 @@ $('preferences').addEventListener('focusin', event => {
   if (section) markSection(section.id);
 });
 
+function syncClipboardPreferences() {
+  $('auto-clipboard-to-remote').checked = automaticClipboard('toRemote');
+  $('auto-clipboard-to-local').checked = automaticClipboard('toLocal');
+}
+
 function showSettings(open) {
   closeMenus();
   document.body.classList.toggle('in-settings', open);
@@ -546,7 +551,7 @@ function showSettings(open) {
     $('default-quality').value = quality.name;
     $('default-fps').value = String(quality.fps);
     $('default-cursor').value = cursorPreference();
-    $('auto-clipboard').checked = automaticClipboard();
+    syncClipboardPreferences();
     showSection('prefs-general');
   } else {
     settings.focus();
@@ -567,8 +572,11 @@ function syncExitPreference() {
 for (const [id, key] of [['default-quality', 'quality'], ['default-fps', 'frameRate'], ['default-cursor', 'cursorMode']]) {
   $(id).addEventListener('change', event => writePreference(key, event.target.value));
 }
-$('auto-clipboard').addEventListener('change', event => writePreference('autoClipboard', String(event.target.checked)));
+for (const [id, key] of [['auto-clipboard-to-remote', clipboardKeys.toRemote], ['auto-clipboard-to-local', clipboardKeys.toLocal]]) {
+  $(id).addEventListener('change', event => writePreference(key, String(event.target.checked)));
+}
 window.addEventListener('storage', event => {
+  if (isClipboardPreference(event.key)) syncClipboardPreferences();
   if (event.key === 'sshvnc.cursorMode') $('default-cursor').value = cursorPreference();
 });
 $('search').addEventListener('input', () => { selection.clear(); render(); });

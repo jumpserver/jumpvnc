@@ -169,8 +169,8 @@ public:
         return captureState_ == CaptureState::Active && captureSession_ && frameState_.published;
     }
 
-    bool init(bool viewOnly, int &width, int &height, std::string &error) override {
-        viewOnly_ = viewOnly;
+    bool init(DesktopAccess access, int &width, int &height, std::string &error) override {
+        access_ = access;
         display_ = wl_display_connect(nullptr);
         if (!display_) {
             error = "Cannot connect to Wayland display; run as the logged-in desktop user with WAYLAND_DISPLAY.";
@@ -196,14 +196,14 @@ public:
             shutdown();
             return false;
         }
-        if (!viewOnly_) {
+        if (!access_.viewOnly) {
             if (virtualKeyboardMgr_ && virtualPointerMgr_ && seat_) initVirtualKeyboard();
             if (!virtualKeyboard_) {
                 fprintf(stderr, "wayland.input: virtual keyboard/pointer unavailable; continuing view-only.\n");
-                viewOnly_ = true;
+                access_.viewOnly = true;
             }
         }
-        if (dataControlMgr_ && seat_) {
+        if (dataControlMgr_ && seat_ && (access_.clipboardToLocal || canWriteClipboard())) {
             initClipboard();
         }
         if (!startCaptureOnOutput(*outputs_.front())) {
@@ -298,7 +298,8 @@ public:
         }
         pollClipboardRead();
         if (!isAvailable()) return true;
-        svncSyncClipboard(screen, pendingClipboard_.text, pendingClipboard_.dirty, pendingClipboard_.invalidated);
+        svncSyncClipboard(screen, access_.clipboardToLocal, pendingClipboard_.text,
+                          pendingClipboard_.dirty, pendingClipboard_.invalidated);
         if (screen && screen->clientHead) applyCursorUpdates(screen);
         return true;
     }
@@ -366,7 +367,7 @@ public:
     }
 
     void sendKey(rfbBool down, rfbKeySym sym, rfbClientPtr cl, bool available) override {
-        if (!available || captureState_ != CaptureState::Active || viewOnly_ || cl->viewOnly ||
+        if (!available || captureState_ != CaptureState::Active || access_.viewOnly || cl->viewOnly ||
             !cl->clientData || !virtualKeyboard_ || !xkbState_) return;
         auto &state = *static_cast<ClientInput *>(cl->clientData);
         const uint32_t ts = static_cast<uint32_t>(svncMonotonicMillis());
@@ -434,7 +435,7 @@ public:
     }
 
     void sendPointer(int mask, int x, int y, rfbClientPtr cl, bool available) override {
-        if (!available || captureState_ != CaptureState::Active || viewOnly_ || cl->viewOnly ||
+        if (!available || captureState_ != CaptureState::Active || access_.viewOnly || cl->viewOnly ||
             !cl->clientData || !virtualPointer_) {
             return;
         }
@@ -472,7 +473,7 @@ public:
     }
 
     void setClipboardText(const std::string &utf8Text) override {
-        if (viewOnly_ || !isAvailable() || !dataControlMgr_ || !dataDevice_) return;
+        if (!canWriteClipboard() || !isAvailable() || !dataControlMgr_ || !dataDevice_) return;
         invalidatePendingClipboard();
 
         auto *holder = new ClipboardSourceHolder{this, nullptr, utf8Text};
@@ -819,7 +820,7 @@ private:
         }
 
         // Bind virtual pointer to the captured output so absolute coordinates match 1:1.
-        if (!viewOnly_ && virtualPointerMgr_ && seat_) {
+        if (!access_.viewOnly && virtualPointerMgr_ && seat_) {
             if (virtualPointer_) {
                 zwlr_virtual_pointer_v1_destroy(virtualPointer_);
                 virtualPointer_ = nullptr;
@@ -832,7 +833,7 @@ private:
             }
             if (!virtualPointer_) {
                 fprintf(stderr, "wayland.input: virtual pointer unavailable; continuing view-only.\n");
-                viewOnly_ = true;
+                access_.viewOnly = true;
             }
         }
         captureState_ = CaptureState::Active;
@@ -1337,7 +1338,7 @@ private:
         std::unique_ptr<OfferInfo> info(it->second);
         self->pendingOffers_.erase(it);
         self->currentSelectionOffer_ = offer;
-        if (self->captureState_ != CaptureState::Active) return;
+        if (!self->access_.clipboardToLocal || self->captureState_ != CaptureState::Active) return;
 
         // Ignore our own selection echo.
         for (const auto &m : info->mimes) {

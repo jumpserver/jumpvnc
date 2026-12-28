@@ -94,6 +94,8 @@ vnc:
   listen: "127.0.0.1:5900"
   executable: %s
   view_only: false
+  disable_clipboard_to_remote: false
+  disable_clipboard_to_local: false
   compatibility:
     enabled: false
 audit: true

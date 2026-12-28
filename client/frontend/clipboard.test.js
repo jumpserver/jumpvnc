@@ -85,6 +85,16 @@ test('disconnect cancels reads and queued writes from the previous connection', 
   assert.deepEqual(written, []);
 });
 
+test('a delayed native error after disconnect cannot replace the new session status', async () => {
+  let reject;
+  const sync = clipboardSync({ read: () => new Promise((_, fail) => { reject = fail; }) });
+  const pending = sync.sync();
+  await Promise.resolve();
+  sync.stop();
+  reject(new Error('old session'));
+  await assert.doesNotReject(pending);
+});
+
 test('disabling automatic sync during a read keeps the clipboard manual in both directions', async () => {
   let enabled = true;
   let finishRead;
@@ -174,4 +184,67 @@ test('disconnect consumes a paste queued behind an earlier clipboard read', asyn
   const pending = sync.paste(assert.fail, () => true, assert.fail);
   sync.stop();
   assert.equal(await pending, true);
+});
+
+test('direction policy independently blocks auto/manual text, without removing explicit file paste', async () => {
+  for (const toRemote of [false, true]) for (const toLocal of [false, true]) {
+    const sent = [], written = [], changed = [], previews = [];
+    let reads = 0;
+    const sync = clipboardSync({
+      allowed: direction => ({ toRemote, toLocal })[direction],
+      read: () => { reads++; return { focused: true, hasText: true, text: 'local' }; },
+      prepare: (text, copy) => { if (copy) written.push(text); return true; },
+      send: text => sent.push(text), changed: text => changed.push(text),
+    });
+    await sync.sync();
+    await sync.receive('remote');
+    await sync.receive('manual copy', true);
+    await sync.send('manual send');
+    assert.equal(reads, toRemote ? 1 : 0);
+    assert.deepEqual(sent, toRemote ? ['local', 'manual send'] : []);
+    assert.deepEqual(written, [...(toLocal ? ['remote', 'manual copy'] : []), ...(toRemote ? ['manual send'] : [])]);
+    assert.equal(changed.includes('remote'), toLocal);
+    assert.equal(await sync.paste(includeText => {
+      assert.equal(includeText, toRemote);
+      return { focused: true, files: { id: 'file' } };
+    }, () => true, value => previews.push(value)), true);
+    assert.deepEqual(previews, [{ id: 'file' }]);
+  }
+});
+
+test('disabling either automatic direction still allows manual actions and gates forced resync', async () => {
+  for (const toRemote of [true, false]) {
+    const sent = [], written = [], displayed = [];
+    const sync = clipboardSync({
+      automatic: direction => direction === (toRemote ? 'toRemote' : 'toLocal'),
+      read: toRemote ? () => ({ focused: true, hasText: true, text: 'local' }) : assert.fail,
+      send: text => sent.push(text),
+      changed: text => displayed.push(text),
+      prepare: (text, copy) => { if (copy) written.push(text); return true; },
+    });
+    await sync.sync(true);
+    await sync.receive('remote');
+    assert.equal(displayed.at(-1), 'remote');
+    assert.deepEqual(sent, toRemote ? ['local'] : []);
+    assert.deepEqual(written, toRemote ? [] : ['remote']);
+    await sync.receive('manual copy', true);
+    await sync.send('manual send');
+    assert.ok(written.includes('manual copy'));
+    assert.equal(sent.at(-1), 'manual send');
+  }
+});
+
+test('revoking text access during a pending native operation suppresses outbound text', async () => {
+  let allowed = true;
+  const revoke = () => { allowed = false; return true; };
+  const sync = clipboardSync({
+    allowed: () => allowed,
+    read: () => ({ focused: revoke(), hasText: true, text: 'private' }),
+    prepare: revoke, send: assert.fail, changed: assert.fail,
+  });
+  await sync.sync(true);
+  allowed = true;
+  await sync.send('manual send');
+  allowed = true;
+  await sync.paste(() => ({ focused: revoke(), hasText: true, text: 'private' }), () => true, assert.fail);
 });

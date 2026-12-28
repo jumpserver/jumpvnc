@@ -21,6 +21,13 @@ export function cursorPreference() {
   return ['remote', 'local'].includes(mode) ? mode : 'auto';
 }
 
-export function automaticClipboard() {
-  return readPreference('autoClipboard') !== 'false';
+export const clipboardKeys = { toRemote: 'autoClipboardToRemote', toLocal: 'autoClipboardToLocal' };
+
+export function isClipboardPreference(key) {
+  return key === null || ['autoClipboard', ...Object.values(clipboardKeys)].some(name => key === 'sshvnc.' + name);
+}
+
+export function automaticClipboard(direction, read = readPreference) {
+  const specific = read(clipboardKeys[direction]);
+  return (specific ?? read('autoClipboard')) !== 'false';
 }

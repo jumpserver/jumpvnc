@@ -25,7 +25,7 @@ import (
 
 // Desktop access works independently of SFTP, over either transport.
 func TestDesktopSessionWithoutSFTP(t *testing.T) {
-	for _, transport := range []string{"subsystem", "forward", "", "subsystem_denied", "windows_login", "windows_wrong_host", "windows_owner"} {
+	for _, transport := range []string{"subsystem", "forward", "", "subsystem_denied", "policy_timeout", "windows_login", "windows_wrong_host", "windows_owner"} {
 		t.Run(transport, func(t *testing.T) { testDesktopSession(t, transport, nil) })
 	}
 }
@@ -88,6 +88,15 @@ func testDesktopSession(t *testing.T, transport string, files *fileServiceFixtur
 			for req := range requests {
 				if files != nil && files.first == "location" && req.Type == "sftp-location@jumpvnc" {
 					continue // Missing metadata reply must not stall desktop heartbeats.
+				}
+				if req.Type == "clipboard-policy@jumpvnc" && len(req.Payload) == 0 && req.WantReply {
+					switch transport {
+					case "subsystem":
+						req.Reply(true, []byte(`{"toRemote":true,"toLocal":false}`))
+						continue
+					case "policy_timeout":
+						continue // A silent peer must not prevent opening the desktop.
+					}
 				}
 				if req.Type == "windows-managed-account@jumpvnc" {
 					loginRequests.Add(1)
@@ -158,7 +167,7 @@ func testDesktopSession(t *testing.T, transport string, files *fileServiceFixtur
 	_, port, _ := net.SplitHostPort(listener.Addr().String())
 	portNumber, _ := strconv.Atoi(port)
 	profile := Profile{Host: "127.0.0.1", Port: portNumber, User: "desktop", Identity: identity, SSHPassword: "test-access-password-A", KnownHosts: hosts, Transport: transport, VNCPort: 5900}
-	if transport == "subsystem_denied" || transport == "windows_login" || transport == "windows_wrong_host" || transport == "windows_owner" {
+	if transport == "subsystem_denied" || transport == "policy_timeout" || transport == "windows_login" || transport == "windows_wrong_host" || transport == "windows_owner" {
 		profile.Transport = "subsystem"
 	}
 	if profile.Transport == "subsystem" {
@@ -191,6 +200,13 @@ func testDesktopSession(t *testing.T, transport string, files *fileServiceFixtur
 	}
 	defer s.close()
 	t.Cleanup(func() { s.close(); workers.Wait() })
+	if transport == "subsystem" {
+		if s.clipboardPolicy == nil || !s.clipboardPolicy.ToRemote || s.clipboardPolicy.ToLocal {
+			t.Fatalf("unexpected clipboard policy: %+v", s.clipboardPolicy)
+		}
+	} else if s.clipboardPolicy != nil {
+		t.Fatal("assumed clipboard permissions without a policy response")
+	}
 	if s.files != nil || url == "" || s.ctx.Err() != nil {
 		t.Fatalf("unexpected session: files=%v, url=%s", s.files, url)
 	}

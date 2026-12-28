@@ -139,3 +139,30 @@ func TestVNCCompatibilityConfiguration(t *testing.T) {
 		})
 	}
 }
+
+func TestClipboardDirectionConfig(t *testing.T) {
+	base := "ssh:\n  user: desktop\n  host_key_file: host\n  authorized_keys_file: authorized\n  allow_vnc: true\nvnc:\n  engine: libvncserver\n  executable: desktop\n  password_file: password\n"
+	for _, tc := range []struct {
+		extra             string
+		toRemote, toLocal bool
+	}{
+		{"", true, true},
+		{"  disable_clipboard_to_remote: true\n", false, true},
+		{"  disable_clipboard_to_local: true\n", true, false},
+		{"  disable_clipboard_to_remote: true\n  disable_clipboard_to_local: true\n", false, false},
+		{"  view_only: true\n", false, true},
+	} {
+		cfg, err := decodeSettings(strings.NewReader(base + tc.extra))
+		if err != nil {
+			t.Fatal(err)
+		}
+		p := cfg.VNC.ClipboardPolicy()
+		if p == nil || p.ToRemote != tc.toRemote || p.ToLocal != tc.toLocal {
+			t.Fatalf("config policy = %+v", p)
+		}
+	}
+	ext := "ssh:\n  user: desktop\n  host_key_file: host\n  authorized_keys_file: authorized\n  allow_vnc: true\nvnc:\n  engine: external\n  disable_clipboard_to_remote: true\n"
+	if _, err := decodeSettings(strings.NewReader(ext)); err == nil {
+		t.Fatal("accepted policy for unmanaged external VNC")
+	}
+}

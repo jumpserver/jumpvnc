@@ -25,6 +25,8 @@ vnc:
   listen: "127.0.0.1:5900"
   password_file: vnc.passwd
   view_only: false
+  disable_clipboard_to_remote: false  # Viewer → remote text
+  disable_clipboard_to_local: false   # Remote text → Viewer
   startup_timeout_seconds: 15
 
 audit: true

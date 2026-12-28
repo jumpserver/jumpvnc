@@ -439,9 +439,21 @@
   <dialog id="clipboard-dialog">
     <form method="dialog">
       <h2 data-i18n="viewer.clipboard.dialogTitle">文本剪贴板</h2>
-      <p id="clipboard-description" data-i18n="viewer.clipboard.description">当前桌面标签页处于前台时，文本剪贴板自动双向同步，无需打开此窗口。Mac 可用 ⌘C / ⌘V，Windows / Linux 可用 Ctrl+C / Ctrl+V；终端可能需要 Ctrl+Shift+C / V。发送文本后，仍需在远端应用中执行粘贴。</p>
+      <p data-i18n="viewer.clipboard.description">仅在前台自动同步。关闭后仍可在允许的方向手动收发。目标桌面可能另有限制。</p>
+      <div class="clipboard-directions">
+        <label>
+          <span id="clipboard-to-remote-label" data-i18n="prefs.clipboardToRemote">自动同步剪贴板 · 本机 → 远端</span>
+          <small id="clipboard-policy-remote"></small>
+          <input id="clipboard-auto-remote" type="checkbox" role="switch" aria-labelledby="clipboard-to-remote-label" aria-describedby="clipboard-policy-remote">
+        </label>
+        <label>
+          <span id="clipboard-to-local-label" data-i18n="prefs.clipboardToLocal">自动同步剪贴板 · 远端 → 本机</span>
+          <small id="clipboard-policy-local"></small>
+          <input id="clipboard-auto-local" type="checkbox" role="switch" aria-labelledby="clipboard-to-local-label" aria-describedby="clipboard-policy-local">
+        </label>
+      </div>
       <textarea id="clipboard-text" aria-label="剪贴板文本" data-i18n-aria-label="viewer.clipboard.textLabel" rows="8"></textarea>
-      <p id="clipboard-status" role="status" aria-live="polite" data-i18n="viewer.clipboard.idle">连接后自动同步文本</p>
+      <p id="clipboard-status" role="status" aria-live="polite"></p>
       <div class="dialog-buttons"><button value="close" data-i18n="common.close">关闭</button><button type="button" id="clipboard-copy" data-i18n="viewer.clipboard.copy">复制到本机</button><button type="button" id="clipboard-send" class="primary" data-i18n="viewer.clipboard.send">发送到远端</button></div>
     </form>
   </dialog>

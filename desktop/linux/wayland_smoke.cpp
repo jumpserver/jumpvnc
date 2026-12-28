@@ -494,7 +494,10 @@ static void testWaylandAutoFallback() {
 
 static void testClipboardCache(rfbClientPtr cl) {
     SvncPendingClipboard clip;
-    auto sync = [&] { svncSyncClipboard(cl->screen, clip.text, clip.dirty, clip.invalidated); };
+    DesktopAccess access;
+    auto sync = [&] {
+        svncSyncClipboard(cl->screen, access.clipboardToLocal, clip.text, clip.dirty, clip.invalidated);
+    };
     cl->enableExtendedClipboard = TRUE;
     cl->extClipboardUserCap = rfbExtendedClipboard_Notify | rfbExtendedClipboard_Provide;
     cl->extClipboardMaxUnsolicitedSize = 0;
@@ -513,6 +516,16 @@ static void testClipboardCache(rfbClientPtr cl) {
     clip.beginRead();
     sync();
     expect(!cl->extClipboardData && !cl->extClipboardDataSize, "replacement revokes old text before read finishes");
+    access.clipboardToLocal = false;
+    clip.completeRead(clip.beginRead(), "blocked");
+    sync();
+    expect(!clip.dirty && !cl->extClipboardData, "disabled clipboard must not publish or cache text");
+    expect(access.canWriteClipboard(), "disabling downloads should still allow uploads");
+    access.viewOnly = true;
+    expect(!access.canWriteClipboard(), "view-only fallback blocks clipboard writes");
+    access.viewOnly = false;
+    access.clipboardToRemote = false;
+    expect(!access.canWriteClipboard(), "disabled uploads must block clipboard writes");
     cl->enableExtendedClipboard = FALSE;
 }
 

@@ -155,12 +155,21 @@ export function nativeRFB(BaseRFB) {
       return forward();
     }
 
+    clipboardAllowed(direction) {
+      return !this._viewOnly && this.clipboardPolicy?.[direction] !== false;
+    }
+
     _handleServerCutText() {
+      // noVNC can answer a Request from its cached Notify text or request
+      // remote text on Notify without going through the clipboard panel.
+      const REQUEST = 1 << 25;
+      if (!this.clipboardAllowed('toRemote')) this._clipboardText = null;
+      if (!this.clipboardAllowed('toLocal')) this._clipboardServerCapabilitiesActions[REQUEST] = false;
       const previous = this._clipboardServerCapabilitiesFormats;
       const result = super._handleServerCutText();
       if (previous !== this._clipboardServerCapabilitiesFormats) {
         // Resend after negotiation; the first sync may have used Latin-1.
-        this.dispatchEvent(new Event('clipboardcapabilities'));
+        if (this.clipboardAllowed('toRemote')) this.dispatchEvent(new Event('clipboardcapabilities'));
       }
       return result;
     }
@@ -177,10 +186,11 @@ export function nativeRFB(BaseRFB) {
     }
 
     clipboardPasteFrom(text) {
+      if (!this.clipboardAllowed('toRemote')) return;
       const TEXT = 1, NOTIFY = 1 << 27, PROVIDE = 1 << 28;
       // LibVNCServer 0.9.15 accepts unsolicited UTF-8 Provide but does not
       // advertise Notify. noVNC otherwise falls back to lossy Latin-1.
-      if (this._rfbConnectionState === 'connected' && !this._viewOnly &&
+      if (this._rfbConnectionState === 'connected' &&
           this._clipboardServerCapabilitiesFormats[TEXT] &&
           this._clipboardServerCapabilitiesActions[PROVIDE] &&
           !this._clipboardServerCapabilitiesActions[NOTIFY]) {

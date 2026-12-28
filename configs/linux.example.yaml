@@ -19,5 +19,7 @@ vnc:
   executable: backends/linux/svnc-desktop
   password_file: vnc-password.txt
   view_only: false
+  disable_clipboard_to_remote: false  # Viewer → remote text
+  disable_clipboard_to_local: false   # Remote text → Viewer
 
 audit: true
