@@ -73,9 +73,9 @@ button.danger:hover:enabled { background: #fff4f4; }
 #tools-trigger { cursor: grab; color: var(--accent); touch-action: none; }
 #tools-trigger:active { cursor: grabbing; }
 #floating-toolbar.pinned #tools-trigger { cursor: pointer; }
-#floating-toolbar #tools-trigger svg { width: 18px; height: 18px; }
-#floating-toolbar:has(#tool-shortcuts[hidden]) #tools-trigger,
-#floating-toolbar #tools-trigger[aria-expanded="true"] { background: var(--accent); color: #fff; }
+#tools-trigger img { flex: none; pointer-events: none; }
+#floating-toolbar:not(.pinned) #tools-trigger img { width: calc(var(--hit) + 4px); height: auto; }
+#floating-toolbar:has(#tool-shortcuts[hidden]) { background: transparent; box-shadow: none; }
 #toolbar-pin { color: var(--muted); }
 #toolbar-pin[aria-pressed="true"] svg:first-child, #toolbar-pin[aria-pressed="false"] svg:last-child,
 #toggle-fullscreen.fullscreen svg:first-child, #toggle-fullscreen:not(.fullscreen) svg:nth-child(2) { display: none; }
@@ -99,7 +99,7 @@ button.danger:hover:enabled { background: #fff4f4; }
   border-top: 1.5px solid; border-right: 1.5px solid; transform: rotate(45deg); color: var(--muted);
 }
 .tool-value { flex: 1; font-size: 12px; color: var(--muted); text-align: right; font-variant-numeric: tabular-nums; }
-#control-center #tool-menu [aria-expanded="true"], #floating-toolbar #files-toggle[aria-expanded="true"] {
+#control-center #tool-menu [aria-expanded="true"], #floating-toolbar :is(#tools-trigger, #files-toggle)[aria-expanded="true"] {
   background: var(--selected); color: var(--accent); font-weight: 500;
 }
 #tool-menu [aria-expanded="true"] :is(.tool-value, svg), #tool-menu [aria-expanded="true"]::after { color: inherit; }
