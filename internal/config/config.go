@@ -53,6 +53,7 @@ type VNCCompatibility struct {
 }
 
 type VNC struct {
+	ConnectToRDPSession   bool             `yaml:"connect_to_rdp_session,omitempty"`
 	Confirmation          string           `yaml:"confirmation,omitempty"`
 	ConfirmSeconds        int              `yaml:"confirm_seconds,omitempty"`
 	Compatibility         VNCCompatibility `yaml:"compatibility"`
@@ -235,13 +236,12 @@ func samePath(a, b string) bool {
 
 func (c Config) validate() error {
 	switch c.VNC.Confirmation {
-	case "", "never":
-	case "always", "interactive":
-		if c.VNC.Compatibility.Enabled || !c.SSH.AllowVNC || c.VNC.Engine != "libvncserver" {
-			return errors.New("连接确认需要内置桌面服务，请先关闭普通 VNC 兼容模式")
-		}
+	case "", "never", "always", "interactive":
 	default:
 		return errors.New("invalid vnc.confirmation")
+	}
+	if (c.VNC.ConfirmationEnabled() || c.VNC.ConnectToRDPSession) && (c.VNC.Compatibility.Enabled || !c.SSH.AllowVNC || c.VNC.Engine != "libvncserver") {
+		return errors.New("连接确认和 RDP 会话共享需要内置桌面服务，请先关闭普通 VNC 兼容模式")
 	}
 	switch c.VNC.ConfirmSeconds {
 	case 0, 15, 30, 60:

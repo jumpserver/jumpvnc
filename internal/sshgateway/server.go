@@ -49,6 +49,12 @@ func (s *Server) dialVNC(ctx context.Context) (vnc.Desktop, error) {
 		defer cancel()
 		desktop, err := s.dialVNCBackend(ctx)
 		if err == nil && s.cfg.VNC.ConfirmationEnabled() {
+			// An approval belongs to the desktop that displayed the prompt.
+			grant, _ := ctx.Value(accessKey{}).(*access)
+			if grant == nil || grant.session != desktop.Session {
+				desktop.Close()
+				return vnc.Desktop{}, errors.New("Windows desktop changed after confirmation")
+			}
 			// Local, PID-verified transport only. Never copy an access flag from the remote client.
 			mode := byte('C')
 			if restricted(ctx) {

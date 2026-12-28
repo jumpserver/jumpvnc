@@ -12,8 +12,11 @@ struct Options {
     std::wstring passwordFile;
     DWORD parentPid = 0;
     DWORD consoleSession = 0;
+    bool rdpSession = false;
     std::wstring logFile;
     std::wstring sasEvent;
+    std::wstring handoff;
+    bool rfbHost = false;
 };
 static bool number(const wchar_t *text, unsigned long limit, unsigned long &value) {
     if (!text || !*text)
@@ -62,6 +65,17 @@ static bool parseOptions(int argc, wchar_t **argv, Options &out) {
             if (out.consoleSession || ++i == argc || !number(argv[i], MAXDWORD - 1, session))
                 return false;
             out.consoleSession = (DWORD)session;
+        } else if (!wcscmp(argv[i], L"--rfb-host") || !wcscmp(argv[i], L"--capture-worker")) {
+            out.rfbHost = !wcscmp(argv[i], L"--rfb-host");
+            if (!out.handoff.empty() || ++i == argc || wcslen(argv[i]) != 26)
+                return false;
+            out.handoff = argv[i];
+            if (out.handoff.find_first_not_of(L"ABCDEFGHIJKLMNOPQRSTUVWXYZ234567") != std::wstring::npos)
+                return false;
+        } else if (!wcscmp(argv[i], L"--rdp-session")) {
+            if (out.rdpSession)
+                return false;
+            out.rdpSession = true;
         } else if (!wcscmp(argv[i], L"--log-file")) {
             if (!out.logFile.empty() || ++i == argc || !*argv[i])
                 return false;
@@ -73,8 +87,14 @@ static bool parseOptions(int argc, wchar_t **argv, Options &out) {
         } else
             return false;
     }
+    if (!out.handoff.empty() && (out.confirm || !parent || out.logFile.empty() ||
+                                (out.rfbHost ? out.consoleSession || !out.sasEvent.empty() || out.rdpSession
+                                             : !out.consoleSession)))
+        return false;
+    if (out.rfbHost)
+        return listen && password;
     return listen && password && (out.consoleSession ? parent && !out.logFile.empty() && !out.sasEvent.empty()
-                                                   : out.logFile.empty() && out.sasEvent.empty());
+                                                   : !out.rdpSession && out.logFile.empty() && out.sasEvent.empty());
 }
 static bool readPassword(const std::wstring &name, std::string &password) {
     HANDLE f = CreateFileW(name.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
@@ -105,7 +125,7 @@ static bool readPassword(const std::wstring &name, std::string &password) {
     return true;
 }
 
-static constexpr size_t clipboardLimit = 1024 * 1024;
+#include "handoff_media.h"
 static HWND clipboardWindow = nullptr;
 static DWORD clipboardSequence = 0;
 static bool viewOnly = false;
@@ -130,7 +150,7 @@ static bool onActiveDesktop() {
     return same;
 }
 static void receiveClipboard(char *data, int size, rfbClientPtr cl, bool utf8) {
-    if (viewOnly || cl->viewOnly || !clipboardWindow || !onActiveDesktop() || size < 0 ||
+    if (viewOnly || (cl && cl->viewOnly) || !clipboardWindow || !onActiveDesktop() || size < 0 ||
         (size_t)size > clipboardLimit)
         return;
     // ExtendedClipboard text includes a terminating NUL on the wire.
@@ -198,10 +218,7 @@ static void applyClipboard() {
 
 static void cutText(char *data, int size, rfbClientPtr cl) { receiveClipboard(data, size, cl, false); }
 static void cutTextUTF8(char *data, int size, rfbClientPtr cl) { receiveClipboard(data, size, cl, true); }
-static void pollClipboard(rfbScreenInfoPtr screen) {
-    applyClipboard();
-    if (clipboardWriteDeadline)
-        return;
+static bool clipboardClientsReady(rfbScreenInfoPtr screen) {
     // LibVNCServer 0.9.15 broadcasts to every client, including handshaking
     // sockets. Defer until all remaining clients are authenticated. The main
     // loop reclaims incomplete handshakes after ten seconds.
@@ -213,14 +230,14 @@ static void pollClipboard(rfbScreenInfoPtr screen) {
             authenticated = false;
     }
     rfbReleaseClientIterator(iterator);
-    if (!hasClients || !authenticated)
-        return;
+    return hasClients && authenticated;
+}
+static bool readClipboard(std::wstring &text) {
     DWORD sequence = GetClipboardSequenceNumber();
-    if (!sequence || sequence == clipboardSequence || !screen->clientHead)
-        return;
+    if (!sequence || sequence == clipboardSequence)
+        return false;
     if (!OpenClipboard(clipboardWindow))
-        return;
-    std::wstring text;
+        return false;
     bool validText = false;
     HANDLE block = GetClipboardData(CF_UNICODETEXT);
     if (block && GlobalSize(block) <= (clipboardLimit + 1) * sizeof(wchar_t)) {
@@ -240,8 +257,9 @@ static void pollClipboard(rfbScreenInfoPtr screen) {
     bool hasText = IsClipboardFormatAvailable(CF_UNICODETEXT) != FALSE;
     CloseClipboard();
     clipboardSequence = sequence;
-    if (!hasText || !validText || text.size() > clipboardLimit)
-        return;
+    return hasText && validText && text.size() <= clipboardLimit;
+}
+static void sendClipboard(rfbScreenInfoPtr screen, const std::wstring &text) {
     int n = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, text.data(), (int)text.size(), nullptr, 0,
                                 nullptr, nullptr);
     if ((n == 0 && !text.empty()) || n > (int)clipboardLimit)
@@ -254,36 +272,35 @@ static void pollClipboard(rfbScreenInfoPtr screen) {
         latin += c <= 255 ? (char)c : '?';
     rfbSendServerCutTextUTF8(screen, utf8.data(), (int)utf8.size(), latin.data(), (int)latin.size());
 }
+static void pollClipboard(rfbScreenInfoPtr screen) {
+    applyClipboard();
+    std::wstring text;
+    if (!clipboardWriteDeadline && clipboardClientsReady(screen) && readClipboard(text))
+        sendClipboard(screen, text);
+}
 
 // Convert the real Windows cursor to a rich RFB cursor. Drawing on black and
 // white backgrounds distinguishes transparent pixels, including legacy masks.
-static void pollCursor(rfbScreenInfoPtr screen, bool cursorInFrame, CursorPresentation &presentation) {
-    CURSORINFO info{sizeof(info)};
+static void captureCursor(DesktopCursor &cursor, int width, int height, bool cursorInFrame) {
+    CURSORINFO info{};
+    info.cbSize = sizeof(info);
     if (!GetCursorInfo(&info))
         return;
     bool visible = info.flags == CURSOR_SHOWING && info.ptScreenPos.x >= captureOriginX &&
                    info.ptScreenPos.y >= captureOriginY &&
-                   info.ptScreenPos.x < captureOriginX + screen->width &&
-                   info.ptScreenPos.y < captureOriginY + screen->height;
-    presentation = classifyCursor(visible, cursorInFrame);
+                   info.ptScreenPos.x < captureOriginX + width &&
+                   info.ptScreenPos.y < captureOriginY + height;
+    cursor.x = std::clamp((int)info.ptScreenPos.x - captureOriginX, 0, width - 1);
+    cursor.y = std::clamp((int)info.ptScreenPos.y - captureOriginY, 0, height - 1);
     HCURSOR handle = visible ? info.hCursor : nullptr;
     static HCURSOR previous = nullptr;
-    static bool initialized = false;
-    int x = std::clamp((int)info.ptScreenPos.x - captureOriginX, 0, screen->width - 1);
-    int y = std::clamp((int)info.ptScreenPos.y - captureOriginY, 0, screen->height - 1);
-    if (screen->cursorX != x || screen->cursorY != y) {
-        screen->cursorX = x;
-        screen->cursorY = y;
-        auto it = rfbGetClientIterator(screen);
-        while (auto cl = rfbClientIteratorNext(it))
-            cl->cursorWasMoved = TRUE;
-        rfbReleaseClientIterator(it);
-    }
-    if (initialized && handle == previous)
+    bool unchanged = cursor.presentation != CursorPresentation::Unknown && handle == previous;
+    cursor.presentation = classifyCursor(visible, cursorInFrame);
+    if (unchanged)
         return;
+    auto &shape = cursor.shape;
     if (!visible) {
-        char empty[] = " ";
-        rfbSetCursor(screen, rfbMakeXCursor(1, 1, empty, empty));
+        shape.width = shape.height = 0;
     } else {
         ICONINFO icon{};
         if (!GetIconInfo(handle, &icon))
@@ -317,32 +334,65 @@ static void pollCursor(rfbScreenInfoPtr screen, bool cursorInFrame, CursorPresen
         auto old = SelectObject(dc, dib);
         memset(bits, 0, (size_t)w * h * 4);
         DrawIconEx(dc, 0, 0, handle, w, h, 0, nullptr, DI_NORMAL);
-        std::vector<unsigned char> pixels((unsigned char *)bits, (unsigned char *)bits + (size_t)w * h * 4);
+        memcpy(shape.pixels, bits, (size_t)w * h * 4);
         memset(bits, 255, (size_t)w * h * 4);
         DrawIconEx(dc, 0, 0, handle, w, h, 0, nullptr, DI_NORMAL);
-        std::vector<char> source(w * h, ' '), mask(w * h, ' ');
-        std::vector<unsigned char> alpha(w * h);
-        auto white = (unsigned char *)bits;
-        recoverCursorPixels(pixels.data(), white, alpha.data(), mask.data(), w, h);
-        auto cursor = rfbMakeXCursor(w, h, source.data(), mask.data());
-        if (cursor) {
-            cursor->richSource = (unsigned char *)malloc(pixels.size());
-            cursor->alphaSource = (unsigned char *)malloc(alpha.size());
-            cursor->cleanupRichSource = TRUE;
-            if (cursor->richSource && cursor->alphaSource) {
-                memcpy(cursor->richSource, pixels.data(), pixels.size());
-                memcpy(cursor->alphaSource, alpha.data(), alpha.size());
-                cursor->alphaPreMultiplied = FALSE;
-                cursor->xhot = (unsigned short)std::min(icon.xHotspot, (DWORD)w - 1);
-                cursor->yhot = (unsigned short)std::min(icon.yHotspot, (DWORD)h - 1);
-                rfbSetCursor(screen, cursor);
-            } else
-                rfbFreeCursor(cursor);
-        }
+        recoverCursorPixels(shape.pixels, (unsigned char *)bits, shape.alpha, shape.mask, w, h);
+        shape.width = (unsigned short)w;
+        shape.height = (unsigned short)h;
+        shape.xhot = (unsigned short)std::min(icon.xHotspot, (DWORD)w - 1);
+        shape.yhot = (unsigned short)std::min(icon.yHotspot, (DWORD)h - 1);
         SelectObject(dc, old);
         DeleteObject(dib);
         DeleteDC(dc);
     }
     previous = handle;
-    initialized = true;
+    cursor.changed = true;
+}
+
+static void applyCursor(rfbScreenInfoPtr screen, DesktopCursor &state) {
+    int x = std::clamp(state.x, 0, screen->width - 1);
+    int y = std::clamp(state.y, 0, screen->height - 1);
+    if (screen->cursorX != x || screen->cursorY != y) {
+        screen->cursorX = x;
+        screen->cursorY = y;
+        auto it = rfbGetClientIterator(screen);
+        while (auto cl = rfbClientIteratorNext(it))
+            cl->cursorWasMoved = TRUE;
+        rfbReleaseClientIterator(it);
+    }
+    if (!state.changed)
+        return;
+    state.changed = false;
+    auto &shape = state.shape;
+    unsigned w = shape.width, h = shape.height;
+    if (!w || !h || w > 256 || h > 256 || shape.xhot >= w || shape.yhot >= h) {
+        char empty[] = " ";
+        rfbSetCursor(screen, rfbMakeXCursor(1, 1, empty, empty));
+        return;
+    }
+    std::vector<char> source(w * h, ' ');
+    auto cursor = rfbMakeXCursor(w, h, source.data(), shape.mask);
+    if (!cursor)
+        return;
+    cursor->richSource = (unsigned char *)malloc(w * h * 4);
+    cursor->alphaSource = (unsigned char *)malloc(w * h);
+    cursor->cleanupRichSource = TRUE;
+    if (!cursor->richSource || !cursor->alphaSource) {
+        rfbFreeCursor(cursor);
+        return;
+    }
+    memcpy(cursor->richSource, shape.pixels, w * h * 4);
+    memcpy(cursor->alphaSource, shape.alpha, w * h);
+    cursor->alphaPreMultiplied = FALSE;
+    cursor->xhot = shape.xhot;
+    cursor->yhot = shape.yhot;
+    rfbSetCursor(screen, cursor);
+}
+
+static void pollCursor(rfbScreenInfoPtr screen, bool cursorInFrame, CursorPresentation &presentation) {
+    static DesktopCursor state{};
+    captureCursor(state, screen->width, screen->height, cursorInFrame);
+    presentation = state.presentation;
+    applyCursor(screen, state);
 }

@@ -9,6 +9,8 @@ import (
 	"log/slog"
 	"net"
 	"path/filepath"
+	"sync/atomic"
+	"syscall"
 	"time"
 	"unsafe"
 
@@ -17,81 +19,211 @@ import (
 	"github.com/jumpserver/jumpvnc/internal/config"
 )
 
-// StartConsole launches the backend in the physical console session. The SCM
-// runs the Agent as LocalSystem in Session 0, which has no interactive desktop.
+type rfbHost struct {
+	token   string
+	pid     uint32
+	session atomic.Uint32
+}
+
+// A confirmation is bound to one desktop. Only unprompted RDP sharing may
+// keep the Session 0 RFB listener across interactive worker replacements.
 func StartConsole(ctx context.Context, cfg config.VNC, log *slog.Logger, logPath string) (Backend, error) {
-	cmd, err := command(ctx, cfg)
-	if err != nil {
-		return Backend{}, err
-	}
 	probe, err := net.Listen("tcp4", cfg.Listen)
 	if err != nil {
 		return Backend{}, fmt.Errorf("VNC backend port is unavailable: %w", err)
 	}
 	probe.Close()
+	if !cfg.ConnectToRDPSession || cfg.ConfirmationEnabled() {
+		return startConsoleWorker(ctx, cfg, log, logPath, nil)
+	}
+	cmd, err := command(ctx, cfg)
+	if err != nil {
+		return Backend{}, err
+	}
+	host := &rfbHost{token: rand.Text()[:26]}
+	cmd.Args = append(cmd.Args, "--rfb-host", host.token, "--log-file", logPath)
+	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.CREATE_NO_WINDOW}
+	if err := cmd.Start(); err != nil {
+		return Backend{}, fmt.Errorf("launch RFB host: %w", err)
+	}
+	host.pid = uint32(cmd.Process.Pid)
+	exited := make(chan error, 1)
+	go func() {
+		exited <- cmd.Wait()
+		close(exited)
+	}()
+	stop := func() {
+		_ = cmd.Process.Kill()
+		<-exited
+	}
+	if err := waitForRFB(ctx, cfg, exited, func(ctx context.Context) (net.Conn, error) {
+		return dialConsoleProcess(ctx, cfg.Listen, host.pid)
+	}); err != nil {
+		stop()
+		return Backend{}, err
+	}
+	workers := SuperviseConsole(ctx, func(ctx context.Context) (Backend, error) {
+		return startConsoleWorker(ctx, cfg, log, logPath, host)
+	}, log)
+	return Backend{
+		Exited: exited,
+		Stop:   func() { workers.Stop(); stop() },
+		Dial: func(ctx context.Context) (Desktop, error) {
+			desktop, err := workers.Dial(ctx)
+			if err != nil {
+				return Desktop{}, err
+			}
+			return desktop.followSession(&host.session), nil
+		},
+	}, nil
+}
 
+func startConsoleWorker(ctx context.Context, cfg config.VNC, log *slog.Logger, logPath string, host *rfbHost) (Backend, error) {
+	cmd, err := command(ctx, cfg)
+	if err != nil {
+		return Backend{}, err
+	}
 	startup, cancel := context.WithTimeout(ctx, time.Duration(cfg.StartupTimeoutSeconds)*time.Second)
 	defer cancel()
 	ticker := time.NewTicker(250 * time.Millisecond)
 	defer ticker.Stop()
-	var session uint32
+	var target DesktopSession
 	for {
-		session = windows.WTSGetActiveConsoleSessionId()
-		if session != 0 && session != ^uint32(0) {
+		target, err = ActiveDesktopSession(cfg.ConnectToRDPSession)
+		if err != nil {
+			return Backend{}, fmt.Errorf("select Windows desktop: %w", err)
+		}
+		if target.ID != 0 && target.ID != ^uint32(0) {
 			break
 		}
 		select {
 		case <-startup.Done():
-			return Backend{}, fmt.Errorf("waiting for Windows console session: %w", startup.Err())
+			return Backend{}, fmt.Errorf("waiting for Windows desktop session: %w", startup.Err())
 		case <-ticker.C:
 		}
 	}
 
-	event, eventName, err := consoleSASEvent()
+	eventName := `Global\JumpVNC-SAS-` + rand.Text()
+	event, err := consoleEvent(eventName)
 	if err != nil {
 		return Backend{}, fmt.Errorf("create console SAS event: %w", err)
 	}
+	session := target.ID
 	args := append(cmd.Args, "--console-session", fmt.Sprint(session), "--log-file", logPath, "--sas-event", eventName)
+	if target.RDP {
+		args = append(args, "--rdp-session")
+	}
 	if cfg.ConfirmationEnabled() {
 		args = append(args, "--confirm")
+	}
+	var ready, shutdown windows.Handle
+	if host != nil {
+		args = append(args, "--capture-worker", host.token)
+		ready, err = consoleEvent(eventName + "-Ready")
+		if err != nil {
+			windows.CloseHandle(event)
+			return Backend{}, fmt.Errorf("create worker ready event: %w", err)
+		}
+		defer windows.CloseHandle(ready)
+		shutdown, err = consoleEvent(eventName + "-Stop")
+		if err != nil {
+			windows.CloseHandle(event)
+			return Backend{}, fmt.Errorf("create worker stop event: %w", err)
+		}
 	}
 	child, err := launchConsoleProcess(session, cmd.Path, args)
 	if err != nil {
 		windows.CloseHandle(event)
-		return Backend{}, fmt.Errorf("launch VNC backend in Windows console session %d: %w", session, err)
+		if shutdown != 0 {
+			windows.CloseHandle(shutdown)
+		}
+		return Backend{}, fmt.Errorf("launch VNC backend in Windows session %d: %w", session, err)
 	}
 	process := child.Process
 	exited, waited := make(chan error, 1), make(chan struct{})
 	go func() {
 		defer close(waited)
-		exited <- waitConsoleProcess(child.Process, event, session, log, logPath)
+		exited <- waitConsoleProcess(child.Process, event, target, cfg.ConnectToRDPSession, log, logPath)
 	}()
 	stop := func() {
-		_ = windows.TerminateProcess(process, 0)
+		var grace uint32
+		if host != nil {
+			host.session.Store(0)
+			defer windows.CloseHandle(shutdown)
+			if err := windows.SetEvent(shutdown); err == nil {
+				grace = 2000
+			} else {
+				log.Warn("vnc.desktop.stop", "session", session, "error", err)
+			}
+		}
+		// A desktop change can end the monitor before the old worker exits.
+		if result, _ := windows.WaitForSingleObject(process, grace); result != windows.WAIT_OBJECT_0 {
+			if err := windows.TerminateProcess(process, 0); err != nil {
+				log.Warn("vnc.desktop.terminate", "session", session, "error", err)
+			}
+			if _, err := windows.WaitForSingleObject(process, windows.INFINITE); err != nil {
+				log.Warn("vnc.desktop.stop", "session", session, "error", err)
+			}
+		}
 		<-waited
 		windows.CloseHandle(process)
 		windows.CloseHandle(event)
 	}
-	dial := func(ctx context.Context) (*net.TCPConn, error) {
-		return dialConsoleProcess(ctx, cfg.Listen, child.ProcessId)
+	checkTarget := func() error {
+		current, err := ActiveDesktopSession(cfg.ConnectToRDPSession)
+		if err == nil && current != target {
+			return errDesktopChanged
+		}
+		return err
 	}
-	if err := waitForRFB(startup, cfg, exited, func(ctx context.Context) (net.Conn, error) { return dial(ctx) }); err != nil {
+	pid := child.ProcessId
+	if host != nil {
+		pid = host.pid
+		err = waitForCapture(startup, ready, exited)
+		if err == nil {
+			err = checkTarget()
+		}
+	} else {
+		err = waitForRFB(startup, cfg, exited, func(ctx context.Context) (net.Conn, error) {
+			return dialConsoleProcess(ctx, cfg.Listen, pid)
+		})
+	}
+	if err != nil {
 		stop()
 		return Backend{}, err
 	}
-	log.Info("vnc.ready", "engine", cfg.Engine, "listen", cfg.Listen, "console_session", session)
+	if host != nil {
+		host.session.Store(session)
+	}
+	log.Info("vnc.ready", "engine", cfg.Engine, "listen", cfg.Listen, "console_session", session, "rdp", target.RDP)
 	return Backend{Exited: exited, Stop: stop, Dial: func(ctx context.Context) (Desktop, error) {
-		if windows.WTSGetActiveConsoleSessionId() != session {
-			return Desktop{}, errors.New("Windows console session changed")
+		if err := checkTarget(); err != nil {
+			return Desktop{}, err
 		}
-		conn, err := dial(ctx)
-		desktop := Desktop{TCPConn: conn}
-		if err == nil && cfg.Engine == "libvncserver" && !cfg.ViewOnly && !cfg.Compatibility.Enabled {
-			desktop.Control = newConsoleControl(session, child.ProcessId, eventName)
+		conn, err := dialConsoleProcess(ctx, cfg.Listen, pid)
+		desktop := Desktop{TCPConn: conn, Session: target}
+		if err == nil && !target.RDP && cfg.Engine == "libvncserver" && !cfg.ViewOnly && !cfg.Compatibility.Enabled {
+			desktop.Control = newConsoleControl(session, child.ProcessId, eventName, cfg.ConnectToRDPSession)
 			desktop.ConsoleAccount = func() string { return consoleAccount(session) }
 		}
 		return desktop, err
 	}}, nil
+}
+
+func waitForCapture(ctx context.Context, ready windows.Handle, exited <-chan error) error {
+	for {
+		select {
+		case err := <-exited:
+			return ExitError("capture worker", err)
+		case <-ctx.Done():
+			return fmt.Errorf("waiting for capture worker: %w", ctx.Err())
+		default:
+		}
+		result, err := windows.WaitForSingleObject(ready, 50)
+		if err != nil || result == windows.WAIT_OBJECT_0 {
+			return err
+		}
+	}
 }
 
 func launchConsoleProcess(session uint32, executable string, args []string) (windows.ProcessInformation, error) {
@@ -145,26 +277,30 @@ func launchConsoleProcess(session uint32, executable string, args []string) (win
 	return process, nil
 }
 
-func consoleSASEvent() (windows.Handle, string, error) {
-	name := `Global\JumpVNC-SAS-` + rand.Text()
+func consoleEvent(name string) (windows.Handle, error) {
 	name16, _ := windows.UTF16PtrFromString(name)
 	descriptor, err := windows.SecurityDescriptorFromString("D:P(A;;GA;;;SY)")
 	if err != nil {
-		return 0, "", err
+		return 0, err
 	}
 	attributes := windows.SecurityAttributes{Length: uint32(unsafe.Sizeof(windows.SecurityAttributes{})), SecurityDescriptor: descriptor}
 	event, err := windows.CreateEvent(&attributes, 0, 0, name16)
 	if err != nil && event != 0 {
 		windows.CloseHandle(event)
 	}
-	return event, name, err
+	return event, err
 }
 
-func waitConsoleProcess(process, sasEvent windows.Handle, session uint32, log *slog.Logger, logPath string) error {
+func waitConsoleProcess(process, sasEvent windows.Handle, target DesktopSession, preferRDP bool, log *slog.Logger, logPath string) error {
 	handles := []windows.Handle{process, sasEvent}
+	timeout := uint32(windows.INFINITE)
+	if preferRDP {
+		// RDP may connect or disconnect without changing the physical console ID.
+		timeout = 500
+	}
 	var previousSAS time.Time
 	for {
-		result, err := windows.WaitForMultipleObjects(handles, false, windows.INFINITE)
+		result, err := windows.WaitForMultipleObjects(handles, false, timeout)
 		if err != nil {
 			return err
 		}
@@ -178,10 +314,21 @@ func waitConsoleProcess(process, sasEvent windows.Handle, session uint32, log *s
 			}
 			return nil
 		}
+		current, err := ActiveDesktopSession(preferRDP)
+		if err != nil {
+			return fmt.Errorf("check Windows desktop: %w", err)
+		}
+		if current != target {
+			log.Info("vnc.desktop.changed", "previous", target.ID, "current", current.ID, "rdp", current.RDP)
+			return errDesktopChanged
+		}
+		if result == uint32(windows.WAIT_TIMEOUT) {
+			continue
+		}
 		active := windows.WTSGetActiveConsoleSessionId()
-		requestLog := log.With("console_session", session, "active_session", active)
+		requestLog := log.With("console_session", target.ID, "active_session", active)
 		requestLog.Info("vnc.console.sas_received")
-		if active != session {
+		if target.RDP || active != target.ID {
 			requestLog.Info("vnc.console.sas_skipped", "reason", "console_changed")
 			continue
 		}
@@ -198,7 +345,7 @@ func waitConsoleProcess(process, sasEvent windows.Handle, session uint32, log *s
 
 var sendSAS = windows.NewLazySystemDLL("sas.dll").NewProc("SendSAS")
 
-// This backend serves only the active physical console. Request SAS as the SCM service.
+// Only the physical console supports SAS from the SCM service.
 func sendConsoleSAS(log *slog.Logger) error {
 	if err := sendSAS.Find(); err != nil {
 		return err

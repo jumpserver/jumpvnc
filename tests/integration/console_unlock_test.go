@@ -191,7 +191,7 @@ func TestUnlockAndExplicitRelock(t *testing.T) {
 				expectUnlockRequest(t, other, "lock", nil, false)
 				other.Close()
 				deadline := time.Now().Add(time.Second)
-				for len(conns.List()) != 1 {
+				for len(conns.List(0)) != 1 {
 					if time.Now().After(deadline) {
 						t.Fatal("second desktop did not close")
 					}

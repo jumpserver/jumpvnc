@@ -181,14 +181,14 @@ void svncAudioControl(rfbClientPtr cl) {
     }
 }
 
-void svncAudioPoll(rfbScreenInfoPtr screen) {
-    static ULONGLONG nextPoll = 0;
-    const auto now = GetTickCount64();
-    if (now < nextPoll) return;
-    nextPoll = now + 15;
-    bool wanted = false;
-    for (const auto &entry : peers) wanted |= entry.second.requested;
-    if (!wanted) { loopback.stop(); return; }
+bool audioWanted() {
+    for (const auto &entry : peers)
+        if (entry.second.requested) return true;
+    return false;
+}
+
+HRESULT captureAudio(bool wanted, std::vector<char> &samples) {
+    if (!wanted) { loopback.stop(); return S_FALSE; }
     // Audio belongs to the interactive desktop; do not forward it from a locked console.
     wchar_t name[64]{};
     DWORD needed;
@@ -196,12 +196,16 @@ void svncAudioPoll(rfbScreenInfoPtr screen) {
     bool unlocked = input && GetUserObjectInformationW(input, UOI_NAME, name, sizeof(name), &needed) &&
                     _wcsicmp(name, L"Default") == 0;
     if (input) CloseDesktop(input);
-    std::vector<char> samples;
     HRESULT hr = E_ACCESSDENIED;
     if (unlocked) {
         loopback.start();
         hr = loopback.take(samples);
     }
+    if (FAILED(hr)) loopback.stop();
+    return hr;
+}
+
+void sendAudio(rfbScreenInfoPtr screen, HRESULT hr, const std::vector<char> &samples) {
     if (hr == S_FALSE) return;
     auto it = rfbGetClientIterator(screen);
     while (auto cl = rfbClientIteratorNext(it)) {
@@ -223,5 +227,14 @@ void svncAudioPoll(rfbScreenInfoPtr screen) {
         }
     }
     rfbReleaseClientIterator(it);
-    if (FAILED(hr)) loopback.stop();
+}
+
+void svncAudioPoll(rfbScreenInfoPtr screen) {
+    static ULONGLONG nextPoll = 0;
+    const auto now = GetTickCount64();
+    if (now < nextPoll) return;
+    nextPoll = now + 15;
+    std::vector<char> samples;
+    HRESULT hr = captureAudio(audioWanted(), samples);
+    sendAudio(screen, hr, samples);
 }

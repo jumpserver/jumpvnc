@@ -58,7 +58,7 @@ func TestInstalledServiceTrayUI(t *testing.T) {
 	}
 	if !tray.canConfigure() {
 		for _, id := range []uintptr{
-			idRemoteBack, idSectionAccess, idSectionService, idSectionFiles, idSectionConfirm, idConfirmMode, idConfirmSeconds, idConfirmSave, idSectionAdvanced,
+			idRemoteBack, idSectionAccess, idSectionService, idSectionFiles, idSectionConfirm, idSessionMode, idConfirmMode, idConfirmSeconds, idConfirmSave, idSectionAdvanced,
 			idSectionSSH, idSectionPassword, idRootInput, idPasswordInput, menuConfig,
 		} {
 			if installedControl(tray.panel.window, id) != 0 {
@@ -76,8 +76,17 @@ func TestInstalledServiceTrayUI(t *testing.T) {
 		}
 		p := &tray.panel
 		sendMessage.Call(p.window, wmCommand, idSectionConfirm, 0)
-		if p.layout.current != idSectionConfirm || p.confirmMode == 0 || p.confirmSeconds == 0 {
-			t.Fatal("administrator cannot open confirmation settings")
+		if p.layout.current != idSectionConfirm || !enabled(p.sessionMode) || p.confirmMode == 0 || p.confirmSeconds == 0 {
+			t.Fatal("administrator cannot open connection settings")
+		}
+		var sessionHints [2]string
+		for _, mode := range []uintptr{0, 1} {
+			sendMessage.Call(p.sessionMode, cbSetCurSel, mode, 0)
+			sendMessage.Call(p.window, wmCommand, idSessionMode|cbnSelChange<<16, p.sessionMode)
+			sessionHints[mode] = controlText(p.sessionHint)
+		}
+		if sessionHints[0] == "" || sessionHints[1] == "" || sessionHints[0] == sessionHints[1] {
+			t.Fatalf("expected distinct desktop sharing hints, got %q", sessionHints)
 		}
 		var hints [3]string
 		for _, mode := range []uintptr{0, 1, 2, 0} {

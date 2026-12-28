@@ -83,7 +83,7 @@ vnc:
 
 ### 托盘控制
 
-用户登录后自动显示 `JumpVNC Server` 托盘。双击图标可查看服务状态。当前控制台用户还可以查看和断开远程桌面连接。安装为系统服务时，普通窗口不显示「设置」。右键点击托盘图标，选择「以管理员身份管理」并通过 Windows UAC 授权后，才能管理服务和修改配置。
+用户登录后自动显示 `JumpVNC Server` 托盘。双击图标可查看服务状态。当前共享桌面的用户还可以查看和断开远程桌面连接。安装为系统服务时，普通窗口不显示「设置」。右键点击托盘图标，选择「以管理员身份管理」并通过 Windows UAC 授权后，才能管理服务和修改配置。
 
 标准安装在「设置 → JumpServer 接入」显示地址、端口和用户名。点击「复制连接密码」获取独立 Viewer 或 JumpServer 密码账号使用的完整密码。「设置 → 高级设置 → SSH 连接」显示主机密钥指纹。文件根目录和访问权限在「设置 → 文件传输」中配置。
 
@@ -93,7 +93,13 @@ vnc:
 
 ### Windows 系统服务
 
-服务模式由 Windows 服务控制管理器开机启动。Agent 在 Session 0 运行，`svnc-desktop.exe` 在 Windows 控制台会话里跟随当前输入桌面。服务模式使用 DXGI 抓屏，可在 DXGI 初始化失败、抓屏中断或没有首帧时回退到 Windows GDI。两种抓屏方式都依赖 Windows 提供可捕获的控制台画面。
+服务模式由 Windows 服务控制管理器开机启动。Agent 在 Session 0 运行，`svnc-desktop.exe` 在选中的 Windows 会话里跟随当前输入桌面。服务模式使用 DXGI 抓屏，可在 DXGI 初始化失败、抓屏中断或没有首帧时回退到 Windows GDI。两种抓屏方式都依赖 Windows 提供可捕获的画面。
+
+默认共享物理控制台。在「设置 → 连接设置 → 共享桌面」选择「优先使用活动 RDP 会话」（`vnc.connect_to_rdp_session: true`）后，服务选择 Windows 枚举结果中最后一个处于 `WTSActive` 状态且协议为 RDP 的会话。没有活动 RDP 会话时回到控制台。查询失败会暂停桌面接入并重试。所有获准连接都可访问选中的桌面，包括管理员桌面。需要用户同意时，请同时开启「始终确认」。
+
+启用 RDP 优先且无需确认时，服务在 Session 0 启动常驻的 `svnc-desktop.exe --rfb-host`，由它持有回环监听和 RFB 连接。在目标会话运行的 `--capture-worker` 负责抓屏、键鼠、光标、剪贴板和音频。两者通过仅限 LocalSystem 的共享内存通信。切换会话只替换后者，重置待处理的输入和媒体数据。分辨率变化时客户端需支持 DesktopSize。启用连接确认时，切换会话仍须重新连接，新桌面重新判断访问权限。
+
+对照服务日志 `vnc.ready` 的 `console_session` 和 `rdp` 字段与 `qwinsta` 的结果。共享 RDP 时，物理控制台的自动解锁、回锁和 `Ctrl+Alt+Del` 通道不可用。
 
 Windows 服务名和显示名均为 `JumpVNC`，默认安装目录为 `%ProgramFiles%\JumpVNC`。
 
@@ -119,9 +125,11 @@ Windows 服务名和显示名均为 `JumpVNC`，默认安装目录为 `%ProgramF
 Get-Service JumpVNC
 ```
 
-用 SVNC 连接。Windows 停留在登录或锁屏界面时，在原生界面输入 Windows 凭据。若目标要求 `Ctrl+Alt+Del`，将鼠标移到 Viewer 的悬浮「工具」按钮上，点击快捷栏中的「Ctrl+Alt+Del」，并在 Windows 组策略的「Windows 登录选项」里允许服务发送软件安全注意序列。服务通过 Windows `SendSAS` API 请求该操作，由 Windows 执行组策略。Agent 和抓屏日志分别写入 `service.yaml.service.log` 与 `service.yaml.desktop.log`。
+用 SVNC 连接。Windows 停留在登录或锁屏界面时，在原生界面输入 Windows 凭据。若物理控制台要求 `Ctrl+Alt+Del`，将鼠标移到 Viewer 的悬浮「工具」按钮上，点击快捷栏中的「Ctrl+Alt+Del」，并在 Windows 组策略的「Windows 登录选项」里允许服务发送软件安全注意序列。服务通过 Windows `SendSAS` API 请求该操作，由 Windows 执行组策略。Agent 和抓屏日志分别写入 `service.yaml.service.log` 与 `service.yaml.desktop.log`。
 
 在目标机断开物理显示器并冷启动，全程不连接 RDP，依次验证登录界面、登录、锁屏与解锁、注销后的重新登录。还需验证崩溃重启与手动停止服务后端口回收。
+
+测试 RDP 共享时，在 RDP 桌面打开可识别的测试窗口，在「无需确认」下保持一条 SVNC 连接，断开并重新登录 RDP。应依次看到测试窗口、物理控制台、当前 RDP 桌面。核对常驻进程 PID 和 TCP 连接保持不变，抓屏进程发生变化，服务日志只有一次桌面连接建立。启用「始终确认」时，锁屏或未登录的桌面应拒绝连接。更换桌面后，旧桌面的确认不能用于新连接。
 
 ### 独立版 Windows 解锁
 

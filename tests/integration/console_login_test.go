@@ -260,7 +260,13 @@ func TestManagedAccountAndLocalDisconnect(t *testing.T) {
 	var key string
 	client, _, _ := startGatewayWithSetup(t, "read_write", func(s *sshgateway.Server) {
 		gateway = s
-		s.SetVNCDialer(dialFixture(address, login))
+		dial := dialFixture(address, login)
+		var session atomic.Uint32
+		s.SetVNCDialer(func(ctx context.Context) (vnc.Desktop, error) {
+			desktop, err := dial(ctx)
+			desktop.Session.ID = session.Add(1)
+			return desktop, err
+		})
 		s.Managed = &sshgateway.ManagedLogin{Fingerprint: key, Valid: func() bool { return true }, Password: func() ([]byte, error) { return []byte(samplePassword), nil }}
 	}, func(cfg *config.Config) {
 		cfg.VNC.Engine = "libvncserver"
@@ -280,7 +286,7 @@ func TestManagedAccountAndLocalDisconnect(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer files.Close()
-	if len(gateway.Connections.List()) != 0 {
+	if len(gateway.Connections.List(0)) != 0 {
 		t.Fatal("SFTP counted as remote control")
 	}
 	ch := openDesktopChannel(t, client)
@@ -298,11 +304,14 @@ func TestManagedAccountAndLocalDisconnect(t *testing.T) {
 	authenticateFixture(t, ch, "exclusive")
 	other := openDesktopChannel(t, client)
 	authenticateFixture(t, other, "exclusive")
-	items := gateway.Connections.List()
+	items := gateway.Connections.List(0)
 	if len(items) != 2 || !items[0].Authenticated || !items[1].Authenticated || items[1].User != "desktop" {
 		t.Fatalf("desktop list: %+v", items)
 	}
-	gateway.Connections.Disconnect([]string{items[1].ID})
+	if own := gateway.Connections.List(2); len(own) != 1 || own[0].ID != items[1].ID {
+		t.Fatalf("another desktop visible during handoff: %+v", own)
+	}
+	gateway.Connections.Disconnect(2, []string{items[0].ID, items[1].ID})
 	awaitClosed := func(stream ssh.Channel) {
 		t.Helper()
 		done := make(chan error, 1)
@@ -319,7 +328,7 @@ func TestManagedAccountAndLocalDisconnect(t *testing.T) {
 	awaitClosed(other)
 	other.Close()
 	deadline := time.Now().Add(time.Second)
-	for len(gateway.Connections.List()) != 1 && time.Now().Before(deadline) {
+	for len(gateway.Connections.List(0)) != 1 && time.Now().Before(deadline) {
 		time.Sleep(time.Millisecond)
 	}
 	expectLoginRequest(t, ch, "-active", ssh.Marshal(struct{ Account string }{"Administrator"}), false)
@@ -331,7 +340,7 @@ func TestManagedAccountAndLocalDisconnect(t *testing.T) {
 	if login.calls.Load() != 0 {
 		t.Fatal("unexpected Windows submit count")
 	}
-	gateway.Connections.Disconnect([]string{items[0].ID, items[1].ID})
+	gateway.Connections.Disconnect(0, []string{items[0].ID, items[1].ID})
 	awaitClosed(ch)
 	if _, err := files.ReadDir("/"); err != nil {
 		t.Fatalf("disconnect interrupted file service: %v", err)

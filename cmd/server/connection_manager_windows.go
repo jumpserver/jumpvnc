@@ -42,12 +42,15 @@ func listenConnectionManager(ctx context.Context, connections *sshgateway.Connec
 				}
 				var session uint32
 				ok, _, _ := pipeClientSession.Call(conn.(interface{ Fd() uintptr }).Fd(), uintptr(unsafe.Pointer(&session)))
-				if ok == 0 || session == 0 || session == 0xffffffff || (session != windows.WTSGetActiveConsoleSessionId() && !adminPipeClient(conn)) || ctx.Err() != nil {
-					json.NewEncoder(conn).Encode(managerReply{Error: "请在当前控制台桌面打开，或以管理员身份管理。"})
+				if ok == 0 || session == 0 || session == 0xffffffff || ctx.Err() != nil {
+					json.NewEncoder(conn).Encode(managerReply{Error: "无法验证当前桌面会话。"})
 					return
 				}
-				connections.Disconnect(ids)
-				json.NewEncoder(conn).Encode(managerReply{Connections: connections.List()})
+				if adminPipeClient(conn) {
+					session = 0
+				}
+				connections.Disconnect(session, ids)
+				json.NewEncoder(conn).Encode(managerReply{Connections: connections.List(session)})
 			}()
 		}
 	}()
@@ -61,8 +64,8 @@ type managerReply struct {
 
 func (t *windowsTray) remoteConnections(ids []string) ([]sshgateway.RemoteConnection, error) {
 	if t.registration == nil {
-		t.connections.Disconnect(ids)
-		return t.connections.List(), nil
+		t.connections.Disconnect(0, ids)
+		return t.connections.List(0), nil
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 450*time.Millisecond)
 	defer cancel()
@@ -97,7 +100,7 @@ func (t *windowsTray) remoteConnections(ids []string) ([]sshgateway.RemoteConnec
 }
 
 // Windows verifies the identity attached to the last pipe message. A filtered
-// UAC token outside the physical console does not grant management access.
+// UAC token outside the shared desktop does not grant management access.
 func adminPipeClient(conn net.Conn) bool {
 	admins, err := windows.CreateWellKnownSid(windows.WinBuiltinAdministratorsSid)
 	if err != nil {

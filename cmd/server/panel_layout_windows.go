@@ -19,6 +19,7 @@ const (
 	idConfirmMode
 	idConfirmSeconds
 	idConfirmSave
+	idSessionMode
 )
 
 type panelLayout struct {
@@ -130,7 +131,7 @@ func (t *windowsTray) createPanelControls() error {
 	button("服务", idSectionService, 12, 158, panelSidebarWidth-24)
 	button("文件传输", idSectionFiles, 12, 200, panelSidebarWidth-24)
 	if t.registration != nil {
-		button("连接确认", idSectionConfirm, 12, 242, panelSidebarWidth-24)
+		button("连接设置", idSectionConfirm, 12, 242, panelSidebarWidth-24)
 		button("高级设置", idSectionAdvanced, 12, 284, panelSidebarWidth-24)
 	} else {
 		button("高级设置", idSectionAdvanced, 12, 242, panelSidebarWidth-24)
@@ -187,22 +188,23 @@ func (t *windowsTray) createPanelControls() error {
 	if t.registration != nil {
 		page = idSectionConfirm
 		l.confirmTitleFont, l.captionFont = panelFont(20, 600), panelFont(12, 400)
-		title := heading("连接确认", 0, 268, 78, 452)
+		title := heading("连接设置", 0, 268, 78, 452)
 		sendMessage.Call(title, wmSetFont, l.confirmTitleFont, 0)
-		row := func(name string, id, y uintptr, options ...string) (uintptr, uintptr) {
+		row := func(name string, id, y, hintHeight uintptr, options ...string) (uintptr, uintptr) {
 			l.headings[label(name, 0, 268, y+6, 180, 24)] = true
 			h := add("COMBOBOX", "", id, wsTabStop|cbsDropDownList|wsVScroll, 0, 512, y, 208, 150)
 			sendMessage.Call(h, 0x0153, ^uintptr(0), 26) // CB_SETITEMHEIGHT, selection field
 			for _, text := range options {
 				sendMessage.Call(h, cbAddString, 0, uintptr(unsafe.Pointer(windows.StringToUTF16Ptr(text))))
 			}
-			hint := label("", 0, 268, y+44, 452, 38)
+			hint := label("", 0, 268, y+40, 452, hintHeight)
 			sendMessage.Call(hint, wmSetFont, l.captionFont, 0)
 			return h, hint
 		}
-		p.confirmMode, p.confirmHint = row("确认方式", idConfirmMode, 132, "无需确认", "始终确认", "仅有人使用时确认")
-		p.confirmSeconds, p.confirmWaitHint = row("等待时间", idConfirmSeconds, 244, "15 秒", "30 秒", "60 秒")
-		p.confirmSave = button("保存并应用", idConfirmSave, 604, 372, 116)
+		p.sessionMode, p.sessionHint = row("共享桌面", idSessionMode, 120, 38, "物理控制台", "优先使用活动 RDP 会话")
+		p.confirmMode, p.confirmHint = row("确认方式", idConfirmMode, 218, 24, "无需确认", "始终确认", "仅有人使用时确认")
+		p.confirmSeconds, p.confirmWaitHint = row("等待时间", idConfirmSeconds, 302, 24, "15 秒", "30 秒", "60 秒")
+		p.confirmSave = button("保存并应用", idConfirmSave, 604, 386, 116)
 	}
 	page = idSectionFiles
 	heading("文件传输", 0, 268, 77, 460)

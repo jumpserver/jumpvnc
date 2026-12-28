@@ -241,7 +241,7 @@ func UpgradeInstalledAuth(original []byte, passwordFile string) ([]byte, error) 
 	return checkedSettingsEdit(doc, cfg)
 }
 
-func WithConfirmation(original []byte, mode string, seconds int) ([]byte, error) {
+func WithConnectionSettings(original []byte, mode string, seconds int, connectToRDPSession bool) ([]byte, error) {
 	before, err := decodeSettings(bytes.NewReader(original))
 	if err != nil {
 		return nil, err
@@ -257,6 +257,12 @@ func WithConfirmation(original []byte, mode string, seconds int) ([]byte, error)
 	setStringSetting(v, "confirmation", mode)
 	if err := yamlField(v, "confirm_seconds").Encode(seconds); err != nil {
 		return nil, err
+	}
+	if before.VNC.ConnectToRDPSession != connectToRDPSession {
+		if err := yamlField(v, "connect_to_rdp_session").Encode(connectToRDPSession); err != nil {
+			return nil, err
+		}
+		before.VNC.ConnectToRDPSession = connectToRDPSession
 	}
 	before.VNC.Confirmation, before.VNC.ConfirmSeconds = mode, seconds
 	return checkedSettingsEdit(doc, before)
