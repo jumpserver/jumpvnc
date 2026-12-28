@@ -51,7 +51,7 @@ export function floatingToolbar($, unlock, focusDesktop) {
   const point = { x: .98, y: .18 };
   const rows = [...menu.querySelectorAll('[data-pane]')];
   const sections = [...options.querySelectorAll('[data-section]')];
-  let pinned, clickOnly = false, drag, collapseTimer, hoverTimer, current;
+  let pinned, clickOnly = false, drag, dragged = false, collapseTimer, hoverTimer, current;
 
   function layout() {
     if (rail.hidden) return;
@@ -104,7 +104,9 @@ export function floatingToolbar($, unlock, focusDesktop) {
   rail.addEventListener('focusin', () => peek(true));
   rail.addEventListener('focusout', leave);
   trigger.addEventListener('pointerdown', event => {
-    if (pinned || !event.isPrimary || event.button !== 0) return;
+    if (!event.isPrimary || event.button !== 0) return;
+    dragged = false;
+    if (pinned) return;
     const bounds = trigger.getBoundingClientRect();
     drag = { id: event.pointerId, x: event.clientX, y: event.clientY, left: bounds.left - 4, top: bounds.top - 4 };
     trigger.setPointerCapture(event.pointerId);
@@ -112,8 +114,8 @@ export function floatingToolbar($, unlock, focusDesktop) {
   trigger.addEventListener('pointermove', event => {
     if (drag?.id !== event.pointerId) return;
     const dx = event.clientX - drag.x, dy = event.clientY - drag.y;
-    if (!drag.moved && Math.hypot(dx, dy) < 5) return;
-    drag.moved = true;
+    if (!dragged && Math.hypot(dx, dy) < 5) return;
+    dragged = true;
     const maxX = Math.max(1, desktop.clientWidth - rail.offsetWidth - 2 * gap);
     const maxY = Math.max(1, innerHeight - trigger.offsetHeight - 3 * gap);
     point.x = Math.max(0, Math.min(1, (drag.left + dx - gap) / maxX));
@@ -121,13 +123,7 @@ export function floatingToolbar($, unlock, focusDesktop) {
     layout();
   });
   trigger.addEventListener('lostpointercapture', () => {
-    if (drag?.moved) {
-      // A completed pointer drag also generates a click on the capture target.
-      const suppress = event => event.stopImmediatePropagation();
-      trigger.addEventListener('click', suppress, { capture: true, once: true });
-      setTimeout(() => trigger.removeEventListener('click', suppress, true), 0);
-      if (!dialog.open) focusDesktop();
-    }
+    if (dragged && !dialog.open) focusDesktop();
     drag = undefined;
     leave();
   });
@@ -208,7 +204,9 @@ export function floatingToolbar($, unlock, focusDesktop) {
     event.preventDefault();
     backToMenu();
   });
-  trigger.addEventListener('click', () => {
+  trigger.addEventListener('click', event => {
+    // The trailing click can arrive after capture ends. Keyboard clicks have zero detail.
+    if (dragged && event.detail > 0) return;
     if (dialog.open) return close();
     // Use the native modal boundary to keep clicks and keys off the remote
     // canvas. The shortcuts remain usable while a menu is open.
