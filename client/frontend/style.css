@@ -278,7 +278,7 @@ body:has(#floating-toolbar.pinned) #end-pan { top: 58px; }
 form[data-protocol="vnc"] .connection-advanced { border: 0; padding: 0; }
 form[data-protocol="vnc"] .connection-advanced > summary { display: none; }
 
-label { display: grid; gap: 7px; color: #747c87; }
+label { display: grid; gap: 7px; color: #59676a; }
 input:not([type="checkbox"], [type="range"]), select, textarea { width: 100%; min-width: 0; padding: 8px 9px; color: #39424f; background: #fff; border: 1px solid #dce1e7; border-radius: 5px; }
 .select-field { position: relative; min-width: 0; }
 .select-field > select { display: block; appearance: none; padding-inline-end: 30px; cursor: pointer; }
@@ -569,7 +569,7 @@ body:has(#unlock-prompt[open]) #unlock-dialog { visibility: hidden; }
 #clipboard-dialog .primary:hover { background: #0c6754; }
 #clipboard-text { resize: vertical; line-height: 1.6; }
 #clipboard-status[data-error="true"] { color: #c43838; }
-#host-key-dialog p { margin: 14px 0; line-height: 1.6; color: #747c87; }
+#host-key-dialog p { margin: 14px 0; line-height: 1.6; color: #59676a; }
 #host-key-fingerprint { display: block; padding: 12px; border-radius: 6px; background: #f3f4f6; overflow-wrap: anywhere; font-size: 11px; }
 #credentials-dialog { width: min(400px, calc(100vw - 32px)); }
 :is(#credentials-dialog, #connection-dialog) { padding: 16px; border-color: var(--border); box-shadow: var(--shadow); }
