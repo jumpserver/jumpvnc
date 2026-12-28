@@ -105,17 +105,19 @@ func drawServerAction(d *panelDrawItem, primary, focus bool) {
 }
 
 func (p *managementWindow) paintBackground(dc uintptr) {
-	panelFill(dc, panelRect{0, 0, managementWidth, managementHeight}, panelWhite)
-	panelFill(dc, panelRect{0, panelHeaderHeight - 1, managementWidth, panelHeaderHeight}, panelLine)
+	var bounds panelRect
+	user32.NewProc("GetClientRect").Call(p.window, uintptr(unsafe.Pointer(&bounds)))
+	panelFill(dc, bounds, panelWhite)
+	panelFill(dc, panelRect{0, panelHeaderHeight - 1, bounds.Right, panelHeaderHeight}, panelLine)
 	if p.layout.current == menuAbout {
-		panelFill(dc, panelRect{54, 205, 706, 206}, panelLine)
+		panelFill(dc, panelRect{54, 205, bounds.Right - 54, 206}, panelLine)
 		return
 	}
-	panelFill(dc, panelRect{0, panelHeaderHeight, panelSidebarWidth, managementHeight}, panelSide)
-	panelFill(dc, panelRect{panelSidebarWidth - 1, panelHeaderHeight, panelSidebarWidth, managementHeight}, panelLine)
+	panelFill(dc, panelRect{0, panelHeaderHeight, panelSidebarWidth, bounds.Bottom}, panelSide)
+	panelFill(dc, panelRect{panelSidebarWidth - 1, panelHeaderHeight, panelSidebarWidth, bounds.Bottom}, panelLine)
 	if p.layout.current == idSectionConfirm {
 		for _, y := range []int32{218, 330} {
-			panelFill(dc, panelRect{268, y, 720, y + 1}, serverDivider)
+			panelFill(dc, panelRect{268, y, bounds.Right - 40, y + 1}, serverDivider)
 		}
 	}
 }

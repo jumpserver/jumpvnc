@@ -22,6 +22,8 @@ const (
 )
 
 type panelLayout struct {
+	controls                      []panelControl
+	sshUserLabel, runUser         uintptr
 	pages                         map[uintptr][]uintptr
 	side                          map[uintptr]bool
 	headings                      map[uintptr]bool
@@ -29,6 +31,44 @@ type panelLayout struct {
 	bodyFont, headingFont         uintptr
 	confirmTitleFont, captionFont uintptr
 	keyboardFocus                 bool
+}
+
+// Keep the original bounds so repeated maximize/restore cycles do not drift.
+type panelControl struct {
+	handle, x, y, w, h uintptr
+}
+
+func (p *managementWindow) resize(width, height uintptr) {
+	dx := max(width, managementWidth) - managementWidth
+	dy := max(height, managementHeight) - managementHeight
+	for _, c := range p.layout.controls {
+		switch c.handle {
+		case p.status, p.about.check, p.accessPassword, p.passwordShow, p.rootBrowse, p.confirmMode, p.confirmSeconds:
+			c.x += dx
+		case p.remote.disconnect, p.connectionCopy:
+			c.y += dy
+		case p.remote.all, p.sshSave, p.passwordSave, p.confirmSave, p.rootSave:
+			c.x += dx
+			c.y += dy
+		case p.remote.list:
+			c.h += dy
+		case p.about.notes:
+			c.w += dx
+			c.h += dy
+		case p.sshListenInput:
+			c.w += dx / 2
+		case p.layout.sshUserLabel, p.sshUserInput:
+			c.x += dx / 2
+			c.w += dx - dx/2
+		case p.remote.title, p.remote.detail, p.remote.info, p.accessInfo, p.accessUser, p.accessGrant, p.accessHint,
+			p.version, p.layout.runUser, p.fingerprint, p.sshHint, p.passwordCurrent, p.passwordInput, p.passwordHint,
+			p.confirmHint, p.confirmWaitHint, p.rootInput, p.rootHint:
+			c.w += dx
+		default:
+			continue
+		}
+		setWindowPos.Call(c.handle, 0, c.x, c.y, c.w, c.h, 0x14) // NOZORDER | NOACTIVATE
+	}
 }
 
 // Page zero is the common header. Settings share the same sidebar.
@@ -61,6 +101,7 @@ func (t *windowsTray) createPanelControls() error {
 			return 0
 		}
 		sendMessage.Call(handle, wmSetFont, l.bodyFont, 0)
+		l.controls = append(l.controls, panelControl{handle, x, y, w, h})
 		if page != 0 {
 			l.pages[page] = append(l.pages[page], handle)
 		}
@@ -155,7 +196,7 @@ func (t *windowsTray) createPanelControls() error {
 	label("服务端版本", 0, 268, 132, 100, 24)
 	p.version = label("", idServerVersion, 386, 132, 348, 26)
 	label("运行账户", 0, 268, 166, 100, 24)
-	label(t.backendRunUser(), idPanelRunUser, 386, 166, 348, 28)
+	l.runUser = label(t.backendRunUser(), idPanelRunUser, 386, 166, 348, 28)
 	p.start = button("启动服务", menuStart, 268, 218, 104)
 	p.stop = button("停止服务", menuStop, 384, 218, 104)
 	p.restart = button("重启服务", menuRestart, 500, 218, 104)
@@ -166,7 +207,7 @@ func (t *windowsTray) createPanelControls() error {
 	heading("SSH 连接", 0, 268, 77, 460)
 	label("监听地址", 0, 268, 137, 130, 22)
 	p.sshListenInput = edit(idSSHListenInput, esAutoHScroll, 268, 165, 246, 30)
-	label("用户名", 0, 534, 137, 190, 22)
+	l.sshUserLabel = label("用户名", 0, 534, 137, 190, 22)
 	p.sshUserInput = edit(idSSHUserInput, esAutoHScroll, 534, 165, 186, 30)
 	label("主机密钥指纹", 0, 268, 224, 200, 22)
 	p.fingerprint = label("", 0, 268, 254, 452, 48)
@@ -258,7 +299,7 @@ func (t *windowsTray) setPanelPage(next uintptr) {
 // Keep the clickable area and focus ring close to the actual version text.
 func (l *panelLayout) sizeVersionLink(h uintptr, version string) {
 	width := panelTextWidth(h, l.bodyFont, version)
-	user32.NewProc("SetWindowPos").Call(h, 0, 0, 0, width+8, 32, 0x16) // NOMOVE | NOZORDER | NOACTIVATE
+	setWindowPos.Call(h, 0, 0, 0, width+8, 32, 0x16) // NOMOVE | NOZORDER | NOACTIVATE
 }
 
 func panelTextWidth(h, font uintptr, text string) uintptr {

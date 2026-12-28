@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"debug/buildinfo"
 	"image"
 	"image/png"
@@ -28,7 +29,10 @@ func TestInstalledManagementWindow(t *testing.T) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	root := filepath.Join(os.Getenv("ProgramFiles"), "JumpVNC")
-	command := exec.Command(filepath.Join(root, "bin", "jumpvnc-server.exe"), "-manage-service", "-open-panel")
+	// Bound synchronous cross-process window calls even if the panel stops responding.
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
+	command := exec.CommandContext(ctx, filepath.Join(root, "bin", "jumpvnc-server.exe"), "-manage-service", "-open-panel")
 	if err := command.Start(); err != nil {
 		t.Fatal(err)
 	}
@@ -75,6 +79,25 @@ func TestInstalledManagementWindow(t *testing.T) {
 	}
 	expectVisible(idRemoteList, true)
 	expectVisible(idPasswordInput, false)
+	size := func(proc string, window uintptr) image.Point {
+		t.Helper()
+		var r panelRect
+		if ok, _, err := user32.NewProc(proc).Call(window, uintptr(unsafe.Pointer(&r))); ok == 0 {
+			t.Fatalf("%s: %v", proc, err)
+		}
+		return image.Pt(int(r.Right-r.Left), int(r.Bottom-r.Top))
+	}
+	clientSize := func() image.Point { return size("GetClientRect", hwnd) }
+	controlSize := func(id uintptr) image.Point { return size("GetWindowRect", installedControl(hwnd, id)) }
+	initial, list := clientSize(), controlSize(idRemoteList)
+	if initial != image.Pt(760, 454) {
+		t.Fatalf("default client area = %v, want 760x454", initial)
+	}
+	style, _, _ := getWindowLong.Call(hwnd, ^uintptr(15)) // GWL_STYLE
+	const resizable = wsThickFrame | wsMaximizeBox
+	if style&resizable != resizable {
+		t.Fatalf("panel must allow resizing and maximizing, style = %#x", style)
+	}
 	click(idRemoteBack)
 	expectVisible(idRemoteList, false)
 	expectVisible(idAccessPassword, true)
@@ -112,17 +135,44 @@ func TestInstalledManagementWindow(t *testing.T) {
 		t.Fatal("unexpected copied connection credentials")
 	}
 	clear(password)
+	if err := setWindowsClipboard(hwnd, ""); err != nil {
+		t.Fatal(err)
+	}
 	// Capture only the management window; credentials remain masked in this image.
 	if name := os.Getenv("JUMPVNC_PANEL_SCREENSHOT"); name != "" {
 		writeInstalledPanelScreenshot(t, hwnd, name)
 	}
 	click(idSectionFiles)
 	expectVisible(idRootInput, true)
+	rootSize, outer := controlSize(idRootInput), size("GetWindowRect", hwnd)
+	// Resize the real frame so Windows delivers WM_SIZE with the new client area.
+	if ok, _, err := setWindowPos.Call(hwnd, 0, 0, 0, uintptr(outer.X+64), uintptr(outer.Y+48), 0x16); ok == 0 {
+		t.Fatal(err)
+	}
+	enlarged := clientSize()
+	delta := enlarged.Sub(initial)
+	if got := controlSize(idRootInput); delta.X <= 0 || delta.Y <= 0 || got.X-rootSize.X != delta.X {
+		t.Fatalf("resize: client %v -> %v, root input %v -> %v", initial, enlarged, rootSize, got)
+	}
 	click(menuConnections)
 	expectVisible(idRemoteList, true)
 	expectVisible(idRootInput, false)
-	if err := setWindowsClipboard(hwnd, ""); err != nil {
-		t.Fatal(err)
+	if got := controlSize(idRemoteList); got.Y-list.Y != delta.Y {
+		t.Fatalf("connection list did not grow after switching pages: %v -> %v", list, got)
+	}
+	for _, cmd := range []uintptr{0xf030, 0xf120} { // SC_MAXIMIZE, SC_RESTORE
+		if ok, _, err := user32.NewProc("SendMessageTimeoutW").Call(hwnd, 0x0112, cmd, 0, 2, 5000, 0); ok == 0 {
+			t.Fatalf("WM_SYSCOMMAND %#x: %v", cmd, err)
+		}
+		if zoomed, _, _ := user32.NewProc("IsZoomed").Call(hwnd); (zoomed != 0) != (cmd == 0xf030) {
+			t.Fatalf("unexpected maximize state after command %#x", cmd)
+		}
+		if got := controlSize(idRemoteList); got.Y-list.Y != clientSize().Y-initial.Y {
+			t.Fatalf("connection list height out of sync after command %#x: %v", cmd, got)
+		}
+	}
+	if got := clientSize(); got != enlarged {
+		t.Fatalf("restored client area = %v, want %v", got, enlarged)
 	}
 }
 

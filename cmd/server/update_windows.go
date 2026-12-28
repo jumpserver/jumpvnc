@@ -190,7 +190,7 @@ func (t *windowsTray) refreshAbout() {
 		width = 74
 		t.panel.layout.sizeVersionLink(a.release, version)
 	}
-	user32.NewProc("SetWindowPos").Call(a.status, 0, 0, 0, width, 26, 0x16)
+	setWindowPos.Call(a.status, 0, 0, 0, width, 26, 0x16)
 	setControlText(a.status, status)
 	setControlText(a.release, version)
 	setControlText(a.notes, notes)
