@@ -77,7 +77,11 @@ func (v VNC) ClipboardPolicy() *ClipboardPolicy {
 	if v.Engine != "libvncserver" && v.Engine != "tigervnc" {
 		return nil // An external VNC server controls its own clipboard.
 	}
-	return &ClipboardPolicy{ToRemote: !v.ViewOnly && !v.DisableClipboardToRemote, ToLocal: !v.DisableClipboardToLocal}
+	// With confirmation, view-only always yields a screen-only grant.
+	return &ClipboardPolicy{
+		ToRemote: !v.ViewOnly && !v.DisableClipboardToRemote,
+		ToLocal:  !v.DisableClipboardToLocal && !(v.ViewOnly && v.ConfirmationEnabled()),
+	}
 }
 
 func (v VNC) ConfirmationEnabled() bool {

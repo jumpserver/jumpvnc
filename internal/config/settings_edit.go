@@ -78,6 +78,12 @@ func setStringSetting(section *yaml.Node, key, value string) {
 	entry.Alias, entry.Content = nil, nil
 }
 
+func setBoolSetting(section *yaml.Node, key string, value bool) {
+	entry := yamlField(section, key)
+	entry.Kind, entry.Tag, entry.Value, entry.Style = yaml.ScalarNode, "!!bool", strconv.FormatBool(value), 0
+	entry.Alias, entry.Content = nil, nil
+}
+
 func checkedSettingsEdit(document *yaml.Node, expected Config) ([]byte, error) {
 	updated, err := encodeYAMLSettings(document)
 	if err != nil {
@@ -114,9 +120,7 @@ func WithVNCCompatibility(original []byte, enabled bool) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	entry := yamlField(compatibility, "enabled")
-	entry.Kind, entry.Tag, entry.Value, entry.Style = yaml.ScalarNode, "!!bool", strconv.FormatBool(enabled), 0
-	entry.Alias, entry.Content = nil, nil
+	setBoolSetting(compatibility, "enabled", enabled)
 	updated, err := encodeYAMLSettings(document)
 	if err != nil {
 		return nil, err
@@ -265,5 +269,44 @@ func WithConnectionSettings(original []byte, mode string, seconds int, connectTo
 		before.VNC.ConnectToRDPSession = connectToRDPSession
 	}
 	before.VNC.Confirmation, before.VNC.ConfirmSeconds = mode, seconds
+	return checkedSettingsEdit(doc, before)
+}
+
+// WithClipboardSettings edits only the effective directions that changed.
+// A disabled checkbox can reflect view-only mode masking a stored preference.
+func WithClipboardSettings(original []byte, saved, policy ClipboardPolicy) ([]byte, error) {
+	before, err := decodeSettings(bytes.NewReader(original))
+	if err != nil {
+		return nil, err
+	}
+	current := before.VNC.ClipboardPolicy()
+	if !before.SSH.AllowVNC || current == nil {
+		return nil, errors.New("当前桌面服务不支持修改剪贴板权限")
+	}
+	if *current != saved {
+		return nil, errors.New("剪贴板权限已更改，请重新打开管理窗口后再试")
+	}
+	if saved == policy {
+		return original, nil
+	}
+	doc, err := yamlSettings(original)
+	if err != nil {
+		return nil, err
+	}
+	vnc, err := yamlSettingsSection(doc.Content[0], "vnc", before.VNC)
+	if err != nil {
+		return nil, err
+	}
+	if saved.ToLocal != policy.ToLocal {
+		before.VNC.DisableClipboardToLocal = !policy.ToLocal
+		setBoolSetting(vnc, "disable_clipboard_to_local", !policy.ToLocal)
+	}
+	if saved.ToRemote != policy.ToRemote {
+		before.VNC.DisableClipboardToRemote = !policy.ToRemote
+		setBoolSetting(vnc, "disable_clipboard_to_remote", !policy.ToRemote)
+	}
+	if *before.VNC.ClipboardPolicy() != policy {
+		return nil, errors.New("只读模式下无法开启此方向的剪贴板权限")
+	}
 	return checkedSettingsEdit(doc, before)
 }

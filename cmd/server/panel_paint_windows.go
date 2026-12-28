@@ -119,6 +119,8 @@ func (p *managementWindow) paintBackground(dc uintptr) {
 		for _, y := range []int32{206, 290, 374} {
 			panelFill(dc, panelRect{268, y, bounds.Right - 40, y + 1}, serverDivider)
 		}
+	} else if p.layout.current == idSectionClipboard {
+		panelFill(dc, panelRect{268, 200, bounds.Right - 40, 201}, serverDivider)
 	}
 }
 
@@ -134,6 +136,12 @@ func (p *managementWindow) controlBrush(dc, h uintptr) uintptr {
 		fg = serverText
 		if h == p.sessionHint || h == p.confirmHint || h == p.confirmWaitHint {
 			fg = serverSecondary
+		}
+	}
+	if p.layout.current == idSectionClipboard && !p.layout.side[h] && h != p.status {
+		fg = serverSecondary
+		if p.layout.headings[h] || h == p.clipboard.copy || h == p.clipboard.paste {
+			fg = serverText
 		}
 	}
 	if h == p.status && controlText(h) == "服务 · 运行中" {
@@ -190,7 +198,7 @@ func (p *managementWindow) updateFocusCue(msg windowMessage) {
 }
 
 func (p *managementWindow) drawItem(d *panelDrawItem) bool {
-	if d.Type == 4 && d.ID == idConfirmSave {
+	if d.Type == 4 && (d.ID == idConfirmSave || d.ID == idClipboardSave) {
 		drawServerAction(d, true, p.layout.keyboardFocus)
 		return true
 	}
@@ -243,7 +251,7 @@ func (p *managementWindow) drawItem(d *panelDrawItem) bool {
 		panelFill(d.DC, panelRect{r.Left + 4, r.Bottom - 7, r.Right - 4, r.Bottom - 6}, fg)
 	} else {
 		id := uintptr(d.ID)
-		section := id == idSectionService || id == idSectionConfirm || id == idSectionFiles || id == idSectionAccess || id == idSectionAdvanced
+		section := id == idSectionService || id == idSectionConfirm || id == idSectionFiles || id == idSectionClipboard || id == idSectionAccess || id == idSectionAdvanced
 		tab := id == menuConnections || id == idRemoteBack || id == menuAbout
 		selected := id == p.layout.current || (id == idRemoteBack && p.layout.current != menuConnections && p.layout.current != menuAbout)
 		if id == idSectionAdvanced && p.layout.current >= idSectionSSH && p.layout.current <= idSectionPassword {

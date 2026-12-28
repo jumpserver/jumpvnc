@@ -6,6 +6,90 @@ import (
 	"testing"
 )
 
+const clipboardPanelBase = `ssh:
+  user: desktop
+  host_key_file: host
+  authorized_keys_file: keys
+  allow_vnc: true
+sftp:
+  mode: read_only
+vnc:
+  engine: libvncserver
+  executable: backend
+  password_file: password
+`
+
+func TestWithClipboardSettings(t *testing.T) {
+	original := []byte(clipboardPanelBase + `  connect_to_rdp_session: true
+  disable_clipboard_to_remote: false # paste
+  disable_clipboard_to_local: false # copy
+`)
+	saved := ClipboardPolicy{ToLocal: true, ToRemote: true}
+	for _, policy := range []ClipboardPolicy{{}, {ToLocal: true}, {ToRemote: true}, saved} {
+		before, err := decodeSettings(bytes.NewReader(original))
+		if err != nil {
+			t.Fatal(err)
+		}
+		updated, err := WithClipboardSettings(original, saved, policy)
+		if err != nil {
+			t.Fatal(err)
+		}
+		before.VNC.DisableClipboardToLocal = !policy.ToLocal
+		before.VNC.DisableClipboardToRemote = !policy.ToRemote
+		after, err := decodeSettings(bytes.NewReader(updated))
+		if err != nil || after != before || !bytes.Contains(updated, []byte("# copy")) || !bytes.Contains(updated, []byte("# paste")) {
+			t.Fatalf("unexpected clipboard settings for %+v: %s, %v", policy, updated, err)
+		}
+		original, saved = updated, policy
+	}
+}
+
+func TestClipboardPanelPreservesViewOnlySettings(t *testing.T) {
+	copyOnly := ClipboardPolicy{ToLocal: true}
+	for _, stored := range []string{"", "  disable_clipboard_to_remote: true\n", "  disable_clipboard_to_remote: false\n"} {
+		original := []byte(clipboardPanelBase + "  view_only: true\n" + stored)
+		updated, err := WithClipboardSettings(original, copyOnly, ClipboardPolicy{})
+		if err != nil || !bytes.Equal(updated, append(original, "  disable_clipboard_to_local: true\n"...)) {
+			t.Fatalf("changing copy rewrote a masked paste setting: %s, %v", updated, err)
+		}
+		if _, err := WithClipboardSettings(original, copyOnly, ClipboardPolicy{ToLocal: true, ToRemote: true}); err == nil {
+			t.Fatal("enabled paste while view-only")
+		}
+	}
+	for _, mode := range []string{"always", "interactive"} {
+		original := []byte(clipboardPanelBase + "  view_only: true\n  confirmation: " + mode + "\n")
+		updated, err := WithClipboardSettings(original, ClipboardPolicy{}, ClipboardPolicy{})
+		if err != nil || !bytes.Equal(updated, original) {
+			t.Fatalf("changed preferences masked by %s confirmation: %v", mode, err)
+		}
+		if _, err := WithClipboardSettings(original, ClipboardPolicy{}, copyOnly); err == nil {
+			t.Fatal("enabled copy in a view-only confirmation session")
+		}
+	}
+}
+
+func TestClipboardPanelRejectsStaleOrUnsupportedSettings(t *testing.T) {
+	both := ClipboardPolicy{ToLocal: true, ToRemote: true}
+	changed := []byte(clipboardPanelBase + "  disable_clipboard_to_local: true\n")
+	if _, err := WithClipboardSettings(changed, both, ClipboardPolicy{ToLocal: true}); err == nil || !strings.Contains(err.Error(), "重新打开管理窗口") {
+		t.Fatal("a stale form could re-enable copy while editing paste")
+	}
+	shared := []byte(clipboardPanelBase + "  disable_clipboard_to_local: &shared false\naudit: *shared\n")
+	if _, err := WithClipboardSettings(shared, both, ClipboardPolicy{ToRemote: true}); err == nil {
+		t.Fatal("editing an anchored field could change audit settings")
+	}
+	ssh, _, _ := strings.Cut(clipboardPanelBase, "vnc:\n")
+	for _, original := range []string{
+		ssh + "vnc:\n  engine: external\n",
+		ssh + "vnc:\n  engine: ultravnc\n  executable: backend\n",
+		strings.Replace(clipboardPanelBase, "allow_vnc: true", "allow_vnc: false", 1),
+	} {
+		if _, err := WithClipboardSettings([]byte(original), both, both); err == nil {
+			t.Fatal("allowed clipboard editing for an unmanaged or disabled desktop")
+		}
+	}
+}
+
 func TestWithVNCCompatibility(t *testing.T) {
 	const base = "ssh:\n  user: desktop\n  listen: 127.0.0.1:15922\n  host_key_file: host\n  authorized_keys_file: authorized\n  allow_vnc: true\n"
 	for _, tc := range []struct{ section, listener string }{

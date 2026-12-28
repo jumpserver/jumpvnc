@@ -151,6 +151,7 @@ func TestClipboardDirectionConfig(t *testing.T) {
 		{"  disable_clipboard_to_local: true\n", true, false},
 		{"  disable_clipboard_to_remote: true\n  disable_clipboard_to_local: true\n", false, false},
 		{"  view_only: true\n", false, true},
+		{"  view_only: true\n  confirmation: always\n", false, false},
 	} {
 		cfg, err := decodeSettings(strings.NewReader(base + tc.extra))
 		if err != nil {

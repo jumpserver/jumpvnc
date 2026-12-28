@@ -148,8 +148,9 @@ Get-Service JumpVNC
 - 仅 IPv4 回环监听，SSH 承担远程传输加密。标准安装从连接密码派生桌面凭据，公钥模式可单独配置 VNC 密码。
 - 主屏画面、普通键鼠、滚轮；每个连接独立跟踪按键状态，断线释放该连接持有的按键。
 - `view_only: true` 在服务端拒绝键鼠和客户端剪贴板写入，仍可查看画面和接收文本剪贴板。SFTP 的上传/下载权限通过 `sftp.mode` 单独配置。
-- 在 `vnc` 配置中设置 `disable_clipboard_to_remote: true` 或 `disable_clipboard_to_local: true` 即可独立禁止对应 RFB 文本方向，默认均为 `false`。重启服务后生效，对旧版 Viewer 也有效。连接确认中的“仅查看”会禁用两个方向。
-- 双向文本剪贴板：ExtendedClipboard 支持 UTF-8，旧客户端使用 Latin-1 回退；不传文件、HTML 或图像。单条文本上限 1 MiB。可按方向启用前台自动同步，也可在“剪贴板”窗口手动发送或复制允许方向的文本。
+- 在服务端“设置 → 剪贴板”中，“允许复制”控制从这台电脑复制文本到 Viewer，“允许粘贴”控制从 Viewer 粘贴文本到这台电脑。默认均允许。“保存并应用”会重启运行中的服务，断开当前连接。
+- 也可在 `vnc` 配置中设置 `disable_clipboard_to_local: true` 禁止复制，或设置 `disable_clipboard_to_remote: true` 禁止粘贴。重启服务后生效，对旧版 Viewer 也有效。连接确认中的“仅查看”会禁用两个方向。
+- ExtendedClipboard 支持 UTF-8，旧客户端使用 Latin-1 回退。单条文本上限 1 MiB，不传文件、HTML 或图像。Viewer 关闭前台自动同步后，仍可在“剪贴板”窗口按权限手动收发文本。
 - Windows 光标形状、热点、隐藏状态和位置通过 RFB 传输。半透明边缘与老式反色光标使用掩码近似，尚未覆盖所有自定义/动画光标。
 - DXGI 访问丢失后保留连接并清空旧画面，重试普通桌面抓屏。主屏分辨率变化通过 NewFBSize 通知支持的客户端，不支持的客户端需要重连。
 

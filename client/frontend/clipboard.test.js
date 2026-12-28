@@ -212,25 +212,25 @@ test('direction policy independently blocks auto/manual text, without removing e
   }
 });
 
-test('disabling either automatic direction still allows manual actions and gates forced resync', async () => {
+test('turning off auto-sync preserves only server-authorized manual directions', async () => {
   for (const toRemote of [true, false]) {
     const sent = [], written = [], displayed = [];
     const sync = clipboardSync({
-      automatic: direction => direction === (toRemote ? 'toRemote' : 'toLocal'),
-      read: toRemote ? () => ({ focused: true, hasText: true, text: 'local' }) : assert.fail,
+      automatic: () => false,
+      allowed: direction => direction === (toRemote ? 'toRemote' : 'toLocal'),
+      read: assert.fail,
       send: text => sent.push(text),
       changed: text => displayed.push(text),
       prepare: (text, copy) => { if (copy) written.push(text); return true; },
     });
     await sync.sync(true);
     await sync.receive('remote');
-    assert.equal(displayed.at(-1), 'remote');
-    assert.deepEqual(sent, toRemote ? ['local'] : []);
-    assert.deepEqual(written, toRemote ? [] : ['remote']);
+    assert.deepEqual(displayed, toRemote ? [] : ['remote']);
+    assert.deepEqual(written, []);
     await sync.receive('manual copy', true);
     await sync.send('manual send');
-    assert.ok(written.includes('manual copy'));
-    assert.equal(sent.at(-1), 'manual send');
+    assert.deepEqual(written, toRemote ? [] : ['manual copy']);
+    assert.deepEqual(sent, toRemote ? ['manual send'] : []);
   }
 });
 

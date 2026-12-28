@@ -247,7 +247,7 @@ Viewer 在上传前检查单个文件是否超过 `maxUploadBytes`，文件恰�
 
 仅支持纯文本，ExtendedClipboard 使用 UTF-8，普通 CutText 使用 Latin-1。Viewer 和 Windows 内置后端上限为 1 MiB，Linux 内置后端为 64 KiB。发送到内置后端的扩展文本按换行转换后的字节数计算，包含结尾的 NUL。NEC 对文本设 1 MiB 上限，并执行 Core 下发的各方向字符数限制。不通过文本通道传送文件、图像或 HTML 格式，不记录正文。
 
-该扩展仅供显示，不能授予操作权限。缺少扩展、超时或无效响应显示未知，旧连接按原有交互兼容。自动同步偏好与权限独立；已报告禁止的方向不能手动或自动同步文本。服务端必须对实际 RFB 数据独立执行方向权限，不能信任客户端元数据。RFB ExtendedClipboard 的 Request/Peek 是反方向的控制消息，不携带内容；Caps 是协商消息，Notify/Provide 按数据方向控制。SFTP 文件传输权限不由此扩展变更。
+该扩展仅供显示，不能授予操作权限。缺少扩展、超时或无效响应显示未知，旧连接按原有交互兼容。Viewer 的自动同步总开关不改变权限，关闭后仍可手动收发获准方向的文本。已报告禁止的方向不能手动或自动同步文本。服务端必须对实际 RFB 数据独立执行方向权限，不能信任客户端元数据。RFB ExtendedClipboard 的 Request/Peek 是反方向的控制消息，不携带内容。Caps 是协商消息，Notify/Provide 按数据方向控制。SFTP 文件传输权限不由此扩展变更。
 
 ## 6. SSH 允许面与保活
 

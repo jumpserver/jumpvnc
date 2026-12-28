@@ -2,16 +2,12 @@ import { t } from './i18n.js';
 
 const normalize = text => text.replace(/\r\n|\r/g, '\n');
 
-export function updateClipboardControls($, rfb, manualOnly, automatic) {
+export function updateClipboardControls($, rfb, automatic) {
   for (const [direction, id, action] of [['toRemote', 'remote', 'send'], ['toLocal', 'local', 'copy']]) {
     const policy = rfb.clipboardPolicy?.[direction];
-    const allowed = rfb.clipboardAllowed(direction);
-    const control = $('clipboard-auto-' + id);
-    control.disabled = !allowed || manualOnly;
-    control.checked = !control.disabled && automatic(direction);
     $('clipboard-policy-' + id).textContent = policy === false ? t('viewer.clipboard.denied') :
       policy === true ? t('viewer.clipboard.allowed') : t('viewer.clipboard.unknown');
-    $('clipboard-' + action).disabled = !allowed;
+    $('clipboard-' + action).disabled = !rfb.clipboardAllowed(direction);
   }
   const blocked = $('clipboard-send').disabled && $('clipboard-copy').disabled;
   $('clipboard-text').disabled = blocked;
@@ -19,20 +15,14 @@ export function updateClipboardControls($, rfb, manualOnly, automatic) {
     $('clipboard-text').value = '';
     return t('viewer.clipboard.blocked');
   }
-  if (manualOnly) return t('viewer.clipboard.fileManual');
-  const outgoing = $('clipboard-auto-remote').checked;
-  const incoming = $('clipboard-auto-local').checked;
-  if (outgoing && incoming) return t('viewer.clipboard.autoSync');
-  if (outgoing) return t('prefs.clipboardToRemote');
-  if (incoming) return t('prefs.clipboardToLocal');
-  return t('viewer.clipboard.manual');
+  return automatic ? t('viewer.clipboard.autoSync') : t('viewer.clipboard.manual');
 }
 
 // Serialize native reads/writes so a delayed read cannot echo a remote update.
 export function clipboardSync({
   read, prepare, send, automatic = () => true, allowed = () => true, changed = () => {}, report = () => {},
 }) {
-  const autoSend = () => allowed('toRemote') && automatic('toRemote');
+  const autoSend = () => allowed('toRemote') && automatic();
   let stopped = false;
   let paused = false;
   let lastText;
@@ -86,7 +76,7 @@ export function clipboardSync({
         if (paused || !allowed('toLocal')) return;
         const text = normalize(value);
         changed(text);
-        if (!manual && !automatic('toLocal')) return;
+        if (!manual && !automatic()) return;
         if (await prepare(text, true) && !stopped) {
           lastText = text;
           report(t('viewer.clipboard.syncedToLocal'));
@@ -97,7 +87,7 @@ export function clipboardSync({
       return enqueue(async () => {
         if (paused || !allowed('toRemote')) return;
         const text = normalize(value);
-        if (!await prepare(text, automatic('toRemote')) || stopped || paused || !allowed('toRemote')) return;
+        if (!await prepare(text, automatic()) || stopped || paused || !allowed('toRemote')) return;
         send(text);
         lastText = text;
         report(t('viewer.clipboard.sent'));

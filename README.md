@@ -151,8 +151,9 @@ On macOS, open the DMG for your chip and drag JumpVNC into Applications. On Wind
 
 - On a locked Windows desktop, enter your Windows credentials on the remote sign-in screen.
 - After the desktop opens, click **File transfer** in the title bar to browse remote directories. Drag files from your computer into the panel to upload, or select a file and download it. File management requires SFTP to be enabled on the server.
-- Use **Settings** to switch between **Sharp** and **Video** modes. You can also set automatic text sync separately for each direction. **Tools → Clipboard** shows the permissions reported by the server. You can still send or copy text manually in permitted directions.
-- To allow pasting commands into a server while preventing text from being copied back, set `vnc.disable_clipboard_to_local: true` in the server configuration and restart the service. Set `vnc.disable_clipboard_to_remote: true` to prevent pasting instead. Both restrictions default to off. SFTP file permissions are independent.
+- In Viewer **Settings**, switch between **Sharp** and **Video** modes or turn automatic text clipboard sync on or off. **Tools → Clipboard** shows the permissions reported by the server. With sync off, you can still send or copy text manually in permitted directions.
+- In the Windows Server panel, open **Settings → Clipboard**. Both directions are allowed by default. To let users paste commands into the server without copying text back to the Viewer, clear **Allow copy** and keep **Allow paste** selected. Saving restarts the running service and disconnects current sessions.
+- In the server configuration under `vnc`, set `disable_clipboard_to_local: true` to block copying or `disable_clipboard_to_remote: true` to block pasting. Restart the service after editing the file. SFTP file permissions are independent.
 
 On the Windows console, right-click the JumpVNC tray icon and choose **远程连接** (Remote connections) to see source addresses and connection durations and to disconnect selected or all desktop sessions. For an installed service, only the elevated management window shows **设置** (Settings).
 

@@ -105,6 +105,7 @@ type managementWindow struct {
 	passwordRevealed                                                bool
 	classRegistered                                                 bool
 	layout                                                          panelLayout
+	clipboard                                                       clipboardPage
 	remote                                                          remotePage
 	about                                                           aboutPage
 }
@@ -205,6 +206,7 @@ func (t *windowsTray) updatePanel() {
 	setControlEnabled(t.panel.restart, t.service.canStop())
 	setControlEnabled(t.panel.lastError, t.service.currentError() != nil || t.registration != nil)
 	canApply := t.canApplyPanelSettings()
+	t.updateClipboardSave()
 	if t.panel.confirmSave != 0 {
 		setControlEnabled(t.panel.confirmSave, canApply && t.panel.rootEnabled)
 	}
@@ -260,7 +262,7 @@ func (t *windowsTray) panelProc(hwnd uintptr, message uint32, wParam, lParam uin
 	case 0x0138, 0x0134: // WM_CTLCOLORSTATIC, WM_CTLCOLORLISTBOX
 		return t.panel.controlBrush(wParam, lParam)
 	case 0x0135: // WM_CTLCOLORBTN
-		if lParam == t.panel.about.automatic {
+		if lParam == t.panel.about.automatic || lParam == t.panel.clipboard.copy || lParam == t.panel.clipboard.paste {
 			return t.panel.controlBrush(wParam, lParam)
 		}
 	case 0x002b: // WM_DRAWITEM
@@ -326,7 +328,7 @@ func (t *windowsTray) panelProc(hwnd uintptr, message uint32, wParam, lParam uin
 				t.refreshPanelSettings(true)
 			}
 			t.showConnections(false)
-		case idSectionService, idSectionSSH, idSectionPassword, idSectionFiles, idSectionAccess, idSectionAdvanced, idSectionConfirm:
+		case idSectionService, idSectionSSH, idSectionPassword, idSectionFiles, idSectionAccess, idSectionAdvanced, idSectionConfirm, idSectionClipboard:
 			if !t.panel.remote.visible {
 				t.setPanelPage(command)
 			}
@@ -342,6 +344,10 @@ func (t *windowsTray) panelProc(hwnd uintptr, message uint32, wParam, lParam uin
 			}
 		case idConfirmSave:
 			t.saveConnectionSettings()
+		case idClipboardCopy, idClipboardPaste:
+			t.updateClipboardSave()
+		case idClipboardSave:
+			t.saveClipboardSettings()
 		case idSSHSave:
 			t.savePanelSSH()
 		case idConnectionCopy, idAccessPassword:
