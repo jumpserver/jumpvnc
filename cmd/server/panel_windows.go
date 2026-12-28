@@ -161,7 +161,15 @@ func (t *windowsTray) createPanel() error {
 	}
 	const style = wsCaption | wsSysMenu | wsThickFrame | wsMinimizeBox | wsMaximizeBox | wsClipChildren
 	rect := panelRect{Right: managementWidth, Bottom: managementHeight}
-	if ok, _, err := adjustWindowRectEx.Call(uintptr(unsafe.Pointer(&rect)), style, 0, 0); ok == 0 {
+	// Match the frame to the controls' 96-DPI logical coordinates at any display scale.
+	var ok uintptr
+	var err error
+	if adjust := user32.NewProc("AdjustWindowRectExForDpi"); adjust.Find() == nil {
+		ok, _, err = adjust.Call(uintptr(unsafe.Pointer(&rect)), style, 0, 0, 96)
+	} else {
+		ok, _, err = adjustWindowRectEx.Call(uintptr(unsafe.Pointer(&rect)), style, 0, 0)
+	}
+	if ok == 0 {
 		return fmt.Errorf("size management window: %w", err)
 	}
 	// CreateWindowEx already asks for the minimum outer size during creation.
