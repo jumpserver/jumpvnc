@@ -18,7 +18,5 @@ vnc:
   executable: backends/windows/svnc-desktop.exe
   password_file: vnc-password.txt
   view_only: false
-  # Windows service only. All authorized desktop connections share the selected session.
-  connect_to_rdp_session: false
 
 audit: true

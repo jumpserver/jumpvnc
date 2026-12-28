@@ -123,9 +123,11 @@ Windows 服务名和显示名均为 `JumpVNC`，默认安装目录为 `%ProgramF
 Get-Service JumpVNC
 ```
 
-用 SVNC 连接。Windows 停留在登录或锁屏界面时，在原生界面输入 Windows 凭据。若目标要求 `Ctrl+Alt+Del`，将鼠标移到 Viewer 的悬浮「工具」按钮上，点击快捷栏中的「Ctrl+Alt+Del」，并在 Windows 组策略的「Windows 登录选项」里允许服务发送软件安全注意序列。服务通过 Windows `SendSAS` API 请求该操作，由 Windows 执行组策略。Agent 和抓屏日志分别写入 `service.yaml.service.log` 与 `service.yaml.desktop.log`。
+用 SVNC 连接。Windows 停留在登录或锁屏界面时，在原生界面输入 Windows 凭据。若物理控制台要求 `Ctrl+Alt+Del`，将鼠标移到 Viewer 的悬浮「工具」按钮上，点击快捷栏中的「Ctrl+Alt+Del」，并在 Windows 组策略的「Windows 登录选项」里允许服务发送软件安全注意序列。服务通过 Windows `SendSAS` API 请求该操作，由 Windows 执行组策略。Agent 和抓屏日志分别写入 `service.yaml.service.log` 与 `service.yaml.desktop.log`。
 
 在目标机断开物理显示器并冷启动，全程不连接 RDP，依次验证登录界面、登录、锁屏与解锁、注销后的重新登录。还需验证崩溃重启与手动停止服务后端口回收。
+
+测试 RDP 共享时，在 RDP 桌面打开可识别的测试窗口，分别在 RDP 在线、断开、重新登录后通过 SVNC 连接。应依次看到同一测试窗口、物理控制台、当前 RDP 桌面。启用「始终确认」时，锁屏或未登录的桌面应拒绝连接。更换桌面后，旧桌面的确认不能用于新连接。
 
 ### 独立版 Windows 解锁
 
