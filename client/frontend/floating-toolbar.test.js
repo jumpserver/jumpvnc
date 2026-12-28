@@ -1,6 +1,76 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { menuPosition, railPosition, syncSecureAttention } from './floating-toolbar.js';
+import { floatingToolbar, menuPosition, railPosition, syncSecureAttention } from './floating-toolbar.js';
+import { t } from './i18n.js';
+
+function fixture(ctx) {
+  globalThis.window = new EventTarget();
+  globalThis.innerHeight = 720;
+  globalThis.ResizeObserver = globalThis.MutationObserver = class { observe() {} };
+  ctx.after(() => {
+    for (const key of ['window', 'innerHeight', 'ResizeObserver', 'MutationObserver']) delete globalThis[key];
+  });
+  const nodes = {};
+  const $ = id => nodes[id] ??= Object.assign(new EventTarget(), {
+    querySelectorAll: () => [], querySelector: () => null, options: [],
+    setAttribute(name, value) { this[name] = value; },
+  });
+  const rail = Object.assign($('floating-toolbar'), {
+    hidden: true, style: {}, classList: { toggle(name, value) { this[name] = value; } },
+    offsetWidth: 440, getBoundingClientRect: () => ({ width: 440, height: 40 }),
+  });
+  $('vnc-screen').clientWidth = 1000;
+  $('tools-trigger').offsetHeight = 32;
+  return { $, rail, toolbar: floatingToolbar($, {}, () => {}) };
+}
+
+test('new sessions show shortcuts by default and reconnects keep the chosen pin state', ctx => {
+  const { $, rail, toolbar } = fixture(ctx);
+  const pin = $('toolbar-pin');
+  function check(pinned) {
+    assert.equal(rail.classList.pinned, pinned);
+    assert.equal($('tool-shortcuts').hidden, !pinned);
+    assert.equal(pin['aria-pressed'], String(pinned));
+    assert.equal(pin['aria-label'], t(pinned ? 'viewer.toolbar.unpin' : 'viewer.toolbar.pin'));
+    assert.equal($('tools-trigger').title, t(pinned ? 'viewer.toolbar.controls' : 'viewer.toolbar.drag'));
+  }
+  toolbar.setConnected(true);
+  check(true);
+  pin.dispatchEvent(new Event('click'));
+  check(false);
+  toolbar.setConnected(false);
+  toolbar.setConnected(true);
+  check(false);
+  pin.dispatchEvent(new Event('click'));
+  check(true);
+});
+
+test('a delayed click after dragging the floating icon does not open the menu', ctx => {
+  ctx.mock.timers.enable({ apis: ['setTimeout'] });
+  const { $, toolbar } = fixture(ctx);
+  const trigger = $('tools-trigger');
+  trigger.getBoundingClientRect = () => ({ left: 600, top: 160 });
+  trigger.setPointerCapture = () => {};
+  const dialog = $('control-center');
+  dialog.prepend = () => {};
+  dialog.showModal = ctx.mock.fn();
+  const fire = (type, clientX = 600, detail = 1) => trigger.dispatchEvent(Object.assign(new Event(type),
+    { pointerId: 1, isPrimary: true, button: 0, clientX, clientY: 160, detail }));
+  toolbar.setConnected(true);
+  $('toolbar-pin').dispatchEvent(new Event('click'));
+  fire('pointerdown');
+  fire('pointermove', 450);
+  fire('lostpointercapture', 450);
+  ctx.mock.timers.tick(20);
+  fire('click', 450);
+  assert.equal(dialog.showModal.mock.callCount(), 0);
+  fire('click', 450, 0); // Keyboard activation.
+  assert.equal(dialog.showModal.mock.callCount(), 1);
+  fire('pointerdown', 450);
+  fire('lostpointercapture', 450);
+  fire('click', 450);
+  assert.equal(dialog.showModal.mock.callCount(), 2);
+});
 
 test('Ctrl+Alt+Del follows the remote Windows desktop across renames and reconnects', () => {
   const button = {};

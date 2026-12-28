@@ -58,7 +58,10 @@ button.danger:hover:enabled { background: #fff4f4; }
 }
 :is(#control-center, #floating-toolbar) hr { height: 1px; border: 0; margin: 6px 8px; background: var(--border); }
 #floating-toolbar, #tool-shortcuts { display: flex; flex-direction: column; gap: 3px; align-items: center; }
-#floating-toolbar { padding: 4px; z-index: 4; width: max-content; user-select: none; }
+#floating-toolbar {
+  padding: 4px; z-index: 4; width: max-content; user-select: none;
+  box-shadow: inset 0 0 0 1px var(--border), var(--shadow);
+}
 #floating-toolbar.up, #floating-toolbar.up #tool-shortcuts { flex-direction: column-reverse; }
 #floating-toolbar.pinned, #floating-toolbar.pinned #tool-shortcuts { flex-direction: row; }
 #floating-toolbar button {
@@ -70,8 +73,9 @@ button.danger:hover:enabled { background: #fff4f4; }
 #tools-trigger { cursor: grab; color: var(--accent); touch-action: none; }
 #tools-trigger:active { cursor: grabbing; }
 #floating-toolbar.pinned #tools-trigger { cursor: pointer; }
-#floating-toolbar #tools-trigger svg { width: 18px; height: 18px; }
-#floating-toolbar #tools-trigger[aria-expanded="true"] { background: var(--accent); color: #fff; }
+#tools-trigger img { flex: none; pointer-events: none; }
+#floating-toolbar:not(.pinned) #tools-trigger img { width: calc(var(--hit) + 4px); height: auto; }
+#floating-toolbar:has(#tool-shortcuts[hidden]) { background: transparent; box-shadow: none; }
 #toolbar-pin { color: var(--muted); }
 #toolbar-pin[aria-pressed="true"] svg:first-child, #toolbar-pin[aria-pressed="false"] svg:last-child,
 #toggle-fullscreen.fullscreen svg:first-child, #toggle-fullscreen:not(.fullscreen) svg:nth-child(2) { display: none; }
@@ -95,7 +99,7 @@ button.danger:hover:enabled { background: #fff4f4; }
   border-top: 1.5px solid; border-right: 1.5px solid; transform: rotate(45deg); color: var(--muted);
 }
 .tool-value { flex: 1; font-size: 12px; color: var(--muted); text-align: right; font-variant-numeric: tabular-nums; }
-#control-center #tool-menu [aria-expanded="true"], #floating-toolbar #files-toggle[aria-expanded="true"] {
+#control-center #tool-menu [aria-expanded="true"], #floating-toolbar :is(#tools-trigger, #files-toggle)[aria-expanded="true"] {
   background: var(--selected); color: var(--accent); font-weight: 500;
 }
 #tool-menu [aria-expanded="true"] :is(.tool-value, svg), #tool-menu [aria-expanded="true"]::after { color: inherit; }
@@ -274,7 +278,7 @@ body:has(#floating-toolbar.pinned) #end-pan { top: 58px; }
 form[data-protocol="vnc"] .connection-advanced { border: 0; padding: 0; }
 form[data-protocol="vnc"] .connection-advanced > summary { display: none; }
 
-label { display: grid; gap: 7px; color: #747c87; }
+label { display: grid; gap: 7px; color: #59676a; }
 input:not([type="checkbox"], [type="range"]), select, textarea { width: 100%; min-width: 0; padding: 8px 9px; color: #39424f; background: #fff; border: 1px solid #dce1e7; border-radius: 5px; }
 .select-field { position: relative; min-width: 0; }
 .select-field > select { display: block; appearance: none; padding-inline-end: 30px; cursor: pointer; }
@@ -565,7 +569,7 @@ body:has(#unlock-prompt[open]) #unlock-dialog { visibility: hidden; }
 #clipboard-dialog .primary:hover { background: #0c6754; }
 #clipboard-text { resize: vertical; line-height: 1.6; }
 #clipboard-status[data-error="true"] { color: #c43838; }
-#host-key-dialog p { margin: 14px 0; line-height: 1.6; color: #747c87; }
+#host-key-dialog p { margin: 14px 0; line-height: 1.6; color: #59676a; }
 #host-key-fingerprint { display: block; padding: 12px; border-radius: 6px; background: #f3f4f6; overflow-wrap: anywhere; font-size: 11px; }
 #credentials-dialog { width: min(400px, calc(100vw - 32px)); }
 :is(#credentials-dialog, #connection-dialog) { padding: 16px; border-color: var(--border); box-shadow: var(--shadow); }
