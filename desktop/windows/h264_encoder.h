@@ -15,6 +15,7 @@
 #include <cstdint>
 #include <vector>
 #include <string>
+#include "../video_region.h"
 
 // Prefer installed hardware MFTs; retain the built-in synchronous encoder as a
 // fallback. One input picture is outstanding, so driver buffering stays bounded.
@@ -28,7 +29,8 @@ public:
     ~H264Encoder();
     bool init(unsigned width, unsigned height, bool preferHardware = true);
     bool encode(const uint8_t* bgra, size_t pitch, int64_t time100ns,
-                std::vector<uint8_t>& annexB);
+                std::vector<uint8_t>& annexB, VideoRect dirty);
+    uint64_t convertMicros() const { return convertMicros_; }
     unsigned width() const { return width_; }
     unsigned height() const { return height_; }
     HRESULT error() const { return error_; }
@@ -52,6 +54,7 @@ private:
     unsigned width_ = 0, height_ = 0;
     HRESULT error_ = S_OK;
     std::vector<uint8_t> nv12_;
+    uint64_t convertMicros_ = 0;
     bool first_ = true;
     bool hardware_ = false;
     unsigned inputCredits_ = 0, outputCredits_ = 0;

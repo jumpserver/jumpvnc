@@ -133,6 +133,48 @@ test('backpressure suspends prefetch while each complete update still gets its n
   assert.equal(sent.length, afterSwitch);
 });
 
+test('network pressure cancels queued prefetch until the first healthy reply', t => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const { client, sent } = fixture();
+  applyQuality(client, 'auto');
+  sent.length = 0;
+  client._normalMsg();
+  client.setNetworkPressure(true);
+  t.mock.timers.tick(100);
+  assert.equal(sent.length, 1);
+  client._normalMsg();
+  t.mock.timers.tick(100);
+  assert.equal(sent.length, 2);
+  assert(sent.every(({ refresh }) => refresh[1]));
+  client.setNetworkPressure(false);
+  t.mock.timers.tick(100);
+  assert.equal(sent.length, 2);
+  client._normalMsg();
+  t.mock.timers.tick(33);
+  assert.equal(sent.length, 4);
+  client._disconnect();
+});
+
+test('a fragmented reply cancels the previous prefetch even below the receive threshold', t => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const { client, sent } = fixture();
+  applyQuality(client, 'auto');
+  sent.length = 0;
+  client._normalMsg();
+  client._sock.buffered = 4096;
+  client.complete = false;
+  assert.equal(client._normalMsg(), false);
+  t.mock.timers.tick(100);
+  assert.equal(sent.length, 1);
+  client._FBU.rects = 1;
+  client._sock.buffered = 0;
+  client.complete = true;
+  assert.equal(client._normalMsg(), true);
+  t.mock.timers.tick(33);
+  assert.equal(sent.length, 3);
+  client._disconnect();
+});
+
 test('audio, incomplete updates and continuous updates never start video prefetch', t => {
   t.mock.timers.enable({ apis: ['setInterval'] });
   const { client, sent } = fixture();
@@ -281,8 +323,10 @@ test('bitrate and frame rate travel together before H.264, only on a real target
   assert.equal(offer[offer.indexOf(50) - 1], 0x4a510e0f);
   applyQuality(client, '14', 15, 3);
   assert.equal(sent.length, 2);
-  applyQuality(client, 'auto', 15, 0);
+  applyQuality(client, 'auto', 15, 1);
   assert(sent.at(-2).list.includes(0x4a51030f));
+  applyQuality(client, 'auto', 15, 0);
+  assert(sent.at(-2).list.includes(0x4a51010f));
   applyQuality(client, 'sharp');
   assert(!sent.at(-2).list.some(code => (code >>> 16) === 0x4a51));
 });

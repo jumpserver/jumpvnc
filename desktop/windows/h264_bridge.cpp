@@ -5,7 +5,9 @@
 #include "h264_bridge.h"
 #include "../performance_status.h"
 #include "h264_encoder.h"
-#include "video_region.h"
+extern "C" {
+#include <rfb/rfbregion.h>
+}
 #include <cstdio>
 #include <algorithm>
 #include <map>
@@ -21,7 +23,8 @@ struct VideoClient {
     bool writeOverBudget = false;
     ULONGLONG lastFrame = 0;
     ULONGLONG reportAt = GetTickCount64();
-    uint64_t bytes = 0, frames = 0, encodeMs = 0;
+    uint64_t bytes = 0, frames = 0, encodeUs = 0, convertUs = 0, reinitUs = 0;
+    unsigned resets = 0;
     int fallback = rfbEncodingRaw;
     uint64_t generation = 0;
 };
@@ -77,7 +80,9 @@ extern "C" rfbBool svncH264Send(rfbClientPtr cl, int x, int y, int w, int h) {
                video.encoder.height() != static_cast<unsigned>(rect.height()) ||
                video.left != rect.left || video.top != rect.top)) {
         video.encoder.fps = fps;
+        const auto started = PerformanceClock::now();
         ok = video.encoder.init(rect.width(), rect.height(), video.encoder.hardware());
+        video.reinitUs += performanceMicros(started);
         video.left = rect.left;
         video.top = rect.top;
         video.reset = true;
@@ -86,9 +91,14 @@ extern "C" rfbBool svncH264Send(rfbClientPtr cl, int x, int y, int w, int h) {
     video.lastFrame = now;
     std::vector<uint8_t> bytes;
     const auto pixels = reinterpret_cast<const uint8_t*>(cl->screen->frameBuffer);
+    // Use the client's accumulated damage, including any frames skipped for pacing.
+    // A partial request or a cursor painted into the framebuffer needs a fresh image.
+    VideoRect dirty{};
+    if (cl->enableCursorShapeUpdates && sraRgnEmpty(cl->modifiedRegion))
+        dirty = {x - rect.left, y - rect.top, x + w - rect.left, y + h - rect.top};
     const auto encodeStarted = PerformanceClock::now();
-    ok = ok && video.encoder.encode(pixels + size_t(rect.top) * cl->screen->paddedWidthInBytes + rect.left * 4,
-                                     cl->screen->paddedWidthInBytes, now * 10000, bytes);
+    ok = ok && video.encoder.encode(rect.pixels(pixels, cl->screen->paddedWidthInBytes),
+                                     cl->screen->paddedWidthInBytes, now * 10000, bytes, dirty);
     if (!ok) {
         const int fallback = video.fallback;
         fprintf(stderr, "h264.failed hr=0x%08lx; switching to encoding=%d\n",
@@ -101,20 +111,25 @@ extern "C" rfbBool svncH264Send(rfbClientPtr cl, int x, int y, int w, int h) {
     }
     const auto encodeMicros = performanceMicros(encodeStarted);
     const auto encodeMs = GetTickCount64() - now;
-    video.encodeMs += encodeMs;
+    video.encodeUs += encodeMicros;
+    video.convertUs += video.encoder.convertMicros();
     if (video.generation != video.encoder.generation()) {
+        ++video.resets;
         video.generation = video.encoder.generation();
         video.reset = true;
     }
     video.bytes += bytes.size();
     ++video.frames;
     if (now - video.reportAt >= 5000) {
-        fprintf(stderr, "h264.stats hardware=%d fps=%.1f mbps=%.3f encode_ms=%.1f rect=%d,%d %dx%d\n",
+        fprintf(stderr, "h264.stats hardware=%d fps=%.1f mbps=%.3f encode_ms=%.1f rect=%d,%d %dx%d"
+                        " convert_ms=%.2f resets=%u reinit_total_ms=%.2f\n",
                 static_cast<int>(video.encoder.hardware()),
                 video.frames * 1000.0 / (now - video.reportAt),
                 video.bytes * 8.0 / (now - video.reportAt) / 1000,
-                video.encodeMs * 1.0 / video.frames, rect.left, rect.top, rect.width(), rect.height());
-        video.frames = video.bytes = video.encodeMs = 0;
+                video.encodeUs / 1000.0 / video.frames, rect.left, rect.top, rect.width(), rect.height(),
+                video.convertUs / 1000.0 / video.frames, video.resets, video.reinitUs / 1000.0);
+        video.frames = video.bytes = video.encodeUs = video.convertUs = video.reinitUs = 0;
+        video.resets = 0;
         video.reportAt = now;
     }
     // Flush any cursor/resize metadata before writing the video rectangle.
@@ -132,7 +147,7 @@ extern "C" rfbBool svncH264Send(rfbClientPtr cl, int x, int y, int w, int h) {
     unsigned flags = video.reset ? 2 : 0;
     if (video.reportEncoder) flags |= video.encoder.hardware() ? 0x200 : 0x100;
     if (video.requestedFps) {
-        flags |= (video.encoder.bitrate / 1000000) << 24 | video.encoder.fps << 16;
+        flags |= SVNC_VIDEO_LOW_BITRATE | (video.encoder.bitrate / 1000000) << 24 | video.encoder.fps << 16;
         if (video.writeOverBudget || encodeMs * video.encoder.fps > 1000) flags |= 0x800;
         if (svncMaxVideoFps() == 60) flags |= 0x400;
     }

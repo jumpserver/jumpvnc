@@ -8,10 +8,12 @@
 #include <X11/Xutil.h>
 #include <X11/extensions/XTest.h>
 #include <X11/extensions/Xfixes.h>
+#include <X11/extensions/damagewire.h>
 #include <X11/keysym.h>
 #include <algorithm>
 #include <cstdlib>
 #include <cstring>
+#include <dlfcn.h>
 #include <map>
 #include <string>
 #include <vector>
@@ -171,6 +173,7 @@ public:
             shutdown();
             return false;
         }
+        initDamage();
         return true;
     }
 
@@ -180,26 +183,86 @@ public:
             XCloseDisplay(display_);
             display_ = nullptr;
         }
+        // Xlib calls the extension's close hook while closing the display.
+        if (damageLib_) dlclose(damageLib_);
+        damageLib_ = nullptr;
+        damage_ = None;
     }
 
     bool processEvents(rfbScreenInfoPtr screen, std::vector<char> &) override {
         while (XPending(display_)) {
             XEvent e;
             XNextEvent(display_, &e);
+            if (damage_ && e.type == damageEvent_ + XDamageNotify) damaged_ = true;
             clipboard_.event(e);
         }
         clipboard_.poll(screen);
         return true;
     }
 
+    void onAuthenticatedClientsChanged(unsigned, bool joined) override {
+        if (joined) nextFull_ = 0;
+    }
+
     bool capture(rfbScreenInfoPtr screen, std::vector<char> &pixels) override {
         int width, height;
-        if (!dimensions(width, height)) return false;
+        if (!dimensions(width, height)) {
+            nextFull_ = 0;
+            return false;
+        }
+        const auto now = svncMonotonicMillis();
+        const bool full = !damage_ || now >= nextFull_ || width != screen->width || height != screen->height;
+        if (!full && !damaged_) return true;
         svncResizeFramebuffer(screen, pixels, width, height);
         XSync(display_, False);
         gXError = 0;
+        if (damage_) {
+            // Drain atomically before reading. Writes during XGetImage trigger the next notification.
+            damaged_ = false;
+            subtract_(display_, damage_, None, damageRegion_);
+            int count = 0;
+            XRectangle bounds{};
+            XRectangle *rects = XFixesFetchRegionAndBounds(display_, damageRegion_, &count, &bounds);
+            if (rects) XFree(rects);
+            if (gXError) {
+                damage_ = None;
+                gXError = 0;
+            } else if (!full) {
+                if (!count) return true;
+                // A single read also bounds the number of X round trips during scrolling.
+                if (bounds.x >= 0 && bounds.y >= 0 && bounds.width && bounds.height &&
+                    bounds.x + bounds.width <= width && bounds.y + bounds.height <= height &&
+                    readPixels(screen, pixels, bounds.x, bounds.y, bounds.width, bounds.height)) return true;
+                gXError = 0;
+            }
+        }
+        // Reconcile missing damage events, and rebuild immediately after capture failure.
+        const bool ok = readPixels(screen, pixels, 0, 0, width, height);
+        nextFull_ = ok ? now + 2000 : 0;
+        return ok;
+    }
+
+private:
+    void initDamage() {
+        // The original X11-only installation also works without libXdamage.
+        damageLib_ = dlopen("libXdamage.so.1", RTLD_NOW | RTLD_LOCAL);
+        if (!damageLib_) return;
+        auto query = reinterpret_cast<Bool (*)(Display *, int *, int *)>(dlsym(damageLib_, "XDamageQueryExtension"));
+        auto create = reinterpret_cast<XID (*)(Display *, Drawable, int)>(dlsym(damageLib_, "XDamageCreate"));
+        subtract_ = reinterpret_cast<decltype(subtract_)>(dlsym(damageLib_, "XDamageSubtract"));
+        int error, major, minor;
+        if (!query || !create || !subtract_ || !query(display_, &damageEvent_, &error) ||
+            !XFixesQueryVersion(display_, &major, &minor) || major < 2) return;
+        gXError = 0;
+        damageRegion_ = XFixesCreateRegion(display_, nullptr, 0);
+        damage_ = create(display_, root_, XDamageReportNonEmpty);
+        XSync(display_, False);
+        if (gXError || !damageRegion_) damage_ = None;
+    }
+
+    bool readPixels(rfbScreenInfoPtr screen, std::vector<char> &pixels, int left, int top, int width, int height) {
         const auto started = PerformanceClock::now();
-        XImage *image = XGetImage(display_, root_, 0, 0, width, height, AllPlanes, ZPixmap);
+        XImage *image = XGetImage(display_, root_, left, top, width, height, AllPlanes, ZPixmap);
         if (!image || gXError) {
             if (image) XDestroyImage(image);
             return false;
@@ -231,27 +294,28 @@ public:
         svncPerformanceCapture(3, performanceMicros(started));
         const char *data = direct ? image->data : converted.data();
         size_t stride = direct ? static_cast<size_t>(image->bytes_per_line) : static_cast<size_t>(width) * 4;
+        char *dest = pixels.data() + (static_cast<size_t>(top) * screen->width + left) * 4;
         for (int y = 0; y < height; y += 64) {
             int bottom = std::min(y + 64, height), run = -1;
             for (int x = 0; x < width; x += 64) {
                 int right = std::min(x + 64, width);
                 bool changed = false;
                 for (int row = y; row < bottom && !changed; ++row) {
-                    changed = memcmp(pixels.data() + (static_cast<size_t>(row) * width + x) * 4,
+                    changed = memcmp(dest + (static_cast<size_t>(row) * screen->width + x) * 4,
                                      data + row * stride + x * 4, (right - x) * 4) != 0;
                 }
                 if (changed) {
                     for (int row = y; row < bottom; ++row) {
-                        memcpy(pixels.data() + (static_cast<size_t>(row) * width + x) * 4,
+                        memcpy(dest + (static_cast<size_t>(row) * screen->width + x) * 4,
                                data + row * stride + x * 4, (right - x) * 4);
                     }
                     if (run < 0) run = x;
                 } else if (run >= 0) {
-                    rfbMarkRectAsModified(screen, run, y, x, bottom);
+                    rfbMarkRectAsModified(screen, left + run, top + y, left + x, top + bottom);
                     run = -1;
                 }
             }
-            if (run >= 0) rfbMarkRectAsModified(screen, run, y, width, bottom);
+            if (run >= 0) rfbMarkRectAsModified(screen, left + run, top + y, left + width, top + bottom);
         }
         XDestroyImage(image);
         return true;
@@ -352,7 +416,6 @@ public:
         if (canWriteClipboard()) clipboard_.setText(utf8Text);
     }
 
-private:
     bool dimensions(int &width, int &height) {
         XWindowAttributes attributes{};
         if (!XGetWindowAttributes(display_, root_, &attributes) || attributes.visual->c_class != TrueColor)
@@ -365,6 +428,13 @@ private:
 
     Display *display_ = nullptr;
     Window root_ = 0;
+    void *damageLib_ = nullptr;
+    void (*subtract_)(Display *, XID, XserverRegion, XserverRegion) = nullptr;
+    XID damage_ = None;
+    XserverRegion damageRegion_ = None;
+    int damageEvent_ = 0;
+    bool damaged_ = false;
+    uint64_t nextFull_ = 0;
     X11Clipboard clipboard_;
     std::map<KeyCode, unsigned> keyOwners_;
     unsigned buttonOwners_[7]{};

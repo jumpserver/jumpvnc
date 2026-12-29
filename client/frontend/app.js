@@ -202,7 +202,10 @@ function selectQuality(save = false) {
   const select = $('quality-profile');
   const pref = qualityPreference(select.value, $('frame-rate').value);
   adaptiveQuality = new AdaptiveQuality();
-  if (client) applyQuality(client, pref.name, pref.fps);
+  if (client) {
+    client.setNetworkPressure(false);
+    applyQuality(client, pref.name, pref.fps);
+  }
   showVideoTarget(null);
   toolbar.refresh();
   if (save && qualityKey) {
@@ -348,8 +351,10 @@ function startPerformance(rfb, id, transport) {
     if (current) {
       const name = $('quality-profile').value, fps = Number($('frame-rate').value);
       const previous = adaptiveQuality.lastChange;
-      if (name !== 'sharp' && (name === 'auto' || !fps) &&
-          adaptiveQuality.update(current, transport === 'vnc' ? null : rttMillis, receiveMbps, rfb.videoMbps, rfb.videoFps)) {
+      const changed = adaptiveQuality.update(current, transport === 'vnc' ? null : rttMillis,
+        receiveMbps, rfb.videoMbps, rfb.videoFps, name === 'auto', !fps);
+      rfb.setNetworkPressure(adaptiveQuality.networkPressure);
+      if (changed) {
         const mbps = rfb.videoMbps, videoFps = rfb.videoFps;
         applyQuality(rfb, name, fps, adaptiveQuality.tier);
         // A fixed frame rate or bitrate can leave two adjacent tiers identical.

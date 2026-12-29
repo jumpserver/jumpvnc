@@ -99,11 +99,17 @@ export function videoRFB(BaseRFB, encodings, supportsH264) {
       }
     }
 
+    setNetworkPressure(active) {
+      this._networkPressure = active;
+      if (active) this._stopVideoRequests();
+    }
+
     _framebufferUpdate() {
+      // Let the server merge newer changes while this reply is still arriving.
+      if (this._videoRequestTimer != null) this._stopVideoRequests();
       const complete = super._framebufferUpdate();
-      if (complete && !this._background && this.videoMbps && !this._enabledContinuousUpdates) {
+      if (complete && this.videoMbps && !this._networkPressure && !this._background && !this._enabledContinuousUpdates) {
         // noVNC sends the normal request immediately. A throttled WebView timer must never gate it.
-        this._stopVideoRequests();
         this._requestsSinceUpdate = 0;
         this._videoRequestTimer = setInterval(() => this._requestVideoUpdate(), Math.floor(1000 / (this.videoTarget?.fps || this.videoFps)));
       }

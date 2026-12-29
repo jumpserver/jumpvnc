@@ -115,8 +115,8 @@ func backendFrame(t *testing.T, p *rfbProbe, encodings []uint32, want uint32, re
 		}
 		actual := binary.BigEndian.Uint32(video[4:])
 		if len(target) != 0 {
-			flags |= target[0]
-			actual &^= 0xc00 // Capture capability and per-frame budget telemetry.
+			flags |= target[0] | 0x1000 // Also advertises the 1 Mbps tier.
+			actual &^= 0xc00            // Capture capability and per-frame budget telemetry.
 		}
 		if length == 0 || length > 16*1024*1024 || actual != flags {
 			t.Fatal("new encoder did not return a bounded reset access unit")
@@ -199,6 +199,7 @@ func TestLibVNCH264QualityNegotiation(t *testing.T) {
 	h264TestFrame(t, second, []uint32{0x4a51081e, 50, 0}, 50, 8<<24|30<<16)
 	h264TestFrame(t, first, []uint32{0x4a510e1e, 50, 0}, 50, 14<<24|30<<16)
 	h264TestFrame(t, second, nil, 50, 8<<24|30<<16)
+	h264TestFrame(t, first, []uint32{0x4a51010f, 50, 0}, 50, 1<<24|15<<16)
 	h264TestFrame(t, first, []uint32{0x4a51ffff, 50, 0}, 50)
 	h264TestFrame(t, second, []uint32{0}, 0)
 }

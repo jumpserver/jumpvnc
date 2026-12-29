@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "h264_encoder.h"
+#include "h264_nv12.h"
+#include <chrono>
 #include <mfapi.h>
 #include <mferror.h>
 #include <wmcodecdsp.h>
@@ -126,6 +128,7 @@ bool H264Encoder::initSoftware(unsigned width, unsigned height) {
         height_ = height;
         nv12_.resize(size_t(width) * height * 3 / 2);
         nextPts_ = 0;
+        first_ = true;
         name_ = "x264-ultrafast";
         ++generation_;
         return check(S_OK);
@@ -198,30 +201,15 @@ bool H264Encoder::configure(unsigned width, unsigned height) {
     return true;
 }
 
-static uint8_t clip(int value) { return static_cast<uint8_t>(std::clamp(value, 0, 255)); }
-
 bool H264Encoder::encode(const uint8_t* bgra, size_t pitch, int64_t time100ns,
-                         std::vector<uint8_t>& annexB) {
+                         std::vector<uint8_t>& annexB, VideoRect dirty) {
     annexB.clear();
     if (!bgra || pitch < static_cast<size_t>(width_) * 4 || !width_ || !height_)
         return check(E_INVALIDARG);
-    // BT.601 limited-range NV12. Chroma averages all four source pixels.
-    for (unsigned y = 0; y < height_; y += 2) {
-        for (unsigned x = 0; x < width_; x += 2) {
-            int r = 0, g = 0, b = 0;
-            for (unsigned dy = 0; dy < 2; ++dy) {
-                const uint8_t* p = bgra + (y + dy) * pitch + x * 4;
-                for (unsigned dx = 0; dx < 2; ++dx, p += 4) {
-                    nv12_[static_cast<size_t>(y + dy) * width_ + x + dx] =
-                        clip(((66 * p[2] + 129 * p[1] + 25 * p[0] + 128) >> 8) + 16);
-                    r += p[2]; g += p[1]; b += p[0];
-                }
-            }
-            size_t uv = static_cast<size_t>(width_) * height_ + (y / 2) * width_ + x;
-            nv12_[uv] = clip(((-38 * r - 74 * g + 112 * b + 512) >> 10) + 128);
-            nv12_[uv + 1] = clip(((112 * r - 94 * g - 18 * b + 512) >> 10) + 128);
-        }
-    }
+    const auto started = std::chrono::steady_clock::now();
+    updateNV12(nv12_.data(), bgra, pitch, width_, height_, first_ ? VideoRect{} : dirty);
+    convertMicros_ = std::chrono::duration_cast<std::chrono::microseconds>(
+        std::chrono::steady_clock::now() - started).count();
     if (submit(time100ns, annexB)) return true;
     if (!hardware_) return false;
     fprintf(stderr, "h264.hardware_failed encoder=%s hr=0x%08lx; retrying in software\n",
@@ -273,6 +261,7 @@ bool H264Encoder::submit(int64_t time100ns, std::vector<uint8_t>& annexB) {
         const int size = x264_encoder_encode(x264_, &nals, &count, &picture, &output);
         if (size <= 0 || size > 16 * 1024 * 1024 || !count) return check(E_UNEXPECTED);
         annexB.assign(nals[0].p_payload, nals[0].p_payload + size);
+        first_ = false;
         return true;
     }
 #endif

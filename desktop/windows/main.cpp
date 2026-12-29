@@ -344,7 +344,8 @@ static enum rfbNewClientAction connected(rfbClientPtr cl) {
     return RFB_CLIENT_ACCEPT;
 }
 static bool validSize(int width, int height) {
-    return width > 0 && height > 0 && width <= 16384 && height <= 16384 && (size_t)width * height <= 64000000;
+    return width > 0 && height > 0 && width <= CaptureTiles::limit && height <= CaptureTiles::limit &&
+           (size_t)width * height <= 64000000;
 }
 struct GdiCapture {
     HDC screen = nullptr, memory = nullptr;
@@ -400,15 +401,44 @@ struct GdiCapture {
                BitBlt(memory, 0, 0, width, height, screen, 0, 0, SRCCOPY | CAPTUREBLT) && GdiFlush();
     }
 };
+struct CaptureStats {
+    ULONGLONG since = 0;
+    uint64_t capture = 0, publish = 0;
+    unsigned frames = 0, changed = 0, partial = 0;
+
+    void add(bool gdi, int width, int height, uint64_t micros, uint64_t publishMicros, bool dirty, bool local) {
+        const auto now = GetTickCount64();
+        if (!since) since = now;
+        capture += micros;
+        publish += publishMicros;
+        ++frames;
+        changed += dirty;
+        partial += local;
+        if (now - since < 5000) return;
+        fprintf(stderr, "capture.stats method=%s size=%dx%d fps=%.1f capture_ms=%.2f publish_ms=%.2f "
+                        "frames=%u changed=%u partial=%u\n",
+                gdi ? "gdi" : "dxgi", width, height, frames * 1000.0 / (now - since),
+                capture / 1000.0 / frames, publish / 1000.0 / frames, frames, changed, partial);
+        *this = {};
+        since = now;
+    }
+};
+
 struct Capture {
     ComPtr<ID3D11Device> device;
     ComPtr<ID3D11DeviceContext> context;
     ComPtr<IDXGIOutputDuplication> duplication;
     ComPtr<ID3D11Texture2D> staging;
     GdiCapture gdi;
+    bool havePixels = false;
+    CapturePace pace;
+    CaptureStats stats;
     bool dxgiCursorInFrame = false;
     int width = 0, height = 0;
     void reset() {
+        havePixels = false;
+        pace = {};
+        stats = {};
         duplication.Reset();
         dxgiCursorInFrame = false;
         staging.Reset();
@@ -486,15 +516,58 @@ struct Capture {
         }
         return false;
     }
+    bool due(ULONGLONG now, bool input) {
+        LASTINPUTINFO last{sizeof(LASTINPUTINFO), pace.lastInput};
+        if (gdi.pixels) {
+            // Include physical/RDP input as well as keys and buttons from this connection.
+            GetLastInputInfo(&last);
+            if (input) pace.active = now;
+        }
+        return pace.begin(now, gdi.pixels != nullptr, last.dwTime);
+    }
+
+    bool selectTiles(const DXGI_OUTDUPL_FRAME_INFO &info, CaptureTiles &tiles) {
+        if (!havePixels || !info.TotalMetadataBufferSize) return false;
+        // Bound both metadata work and GPU commands. Any incomplete description needs a full copy.
+        DXGI_OUTDUPL_MOVE_RECT moves[256];
+        RECT dirty[256];
+        UINT moveBytes = 0, dirtyBytes = 0;
+        if (info.TotalMetadataBufferSize > sizeof(moves) + sizeof(dirty) ||
+            FAILED(duplication->GetFrameMoveRects(sizeof(moves), moves, &moveBytes)) ||
+            FAILED(duplication->GetFrameDirtyRects(sizeof(dirty), dirty, &dirtyBytes)) ||
+            moveBytes > sizeof(moves) || dirtyBytes > sizeof(dirty) ||
+            moveBytes % sizeof(*moves) || dirtyBytes % sizeof(*dirty)) return false;
+        for (size_t i = 0; i < moveBytes / sizeof(*moves); ++i) {
+            const auto &r = moves[i].DestinationRect;
+            const auto &p = moves[i].SourcePoint;
+            if (!tiles.move(width, height, p.x, p.y, r.left, r.top, r.right, r.bottom)) return false;
+        }
+        for (size_t i = 0; i < dirtyBytes / sizeof(*dirty); ++i) {
+            const auto &r = dirty[i];
+            if (!tiles.add(width, height, r.left, r.top, r.right, r.bottom)) return false;
+        }
+        return tiles.sparse(width, height);
+    }
+
     int update(rfbScreenInfoPtr screen) {
         const auto started = PerformanceClock::now();
-        auto publish = [&](const char *pixels, size_t pitch) {
+        auto publish = [&](const char *pixels, size_t pitch, const CaptureTiles *selected = nullptr) {
             const auto micros = performanceMicros(started);
             const auto method = gdi.pixels ? CaptureMethod::GDI : CaptureMethod::DXGI;
-            if (!screen)
-                return desktopLink.publish(pixels, pitch, width, height, method, micros) ? 1 : -1;
-            svncPerformanceCapture(static_cast<uint8_t>(method), micros);
-            return updatePixels(screen, pixels, pitch);
+            bool changed = false;
+            if (!screen) {
+                if (!desktopLink.publish(pixels, pitch, width, height, method, micros, selected, changed)) return -1;
+            } else {
+                svncPerformanceCapture(static_cast<uint8_t>(method), micros);
+                CaptureTiles tiles;
+                changed = tiles.update(screen->frameBuffer, pixels, pitch, width, height, selected, !havePixels);
+                mark(screen, tiles, changed);
+            }
+            havePixels = true;
+            if (changed) pace.active = pace.started;
+            stats.add(gdi.pixels != nullptr, width, height, micros, performanceMicros(started) - micros,
+                      changed, selected != nullptr);
+            return 1;
         };
         if (gdi.pixels) {
             if (!gdi.update())
@@ -521,49 +594,34 @@ struct Capture {
             duplication->ReleaseFrame();
             return -1;
         }
-        context->CopyResource(staging.Get(), texture.Get());
+        CaptureTiles tiles;
+        const bool partial = selectTiles(info, tiles);
+        if (partial) {
+            tiles.runs(width, height, [&](int left, int top, int right, int bottom) {
+                D3D11_BOX box{UINT(left), UINT(top), 0, UINT(right), UINT(bottom), 1};
+                context->CopySubresourceRegion(staging.Get(), 0, box.left, box.top, 0, texture.Get(), 0, &box);
+            });
+        } else {
+            context->CopyResource(staging.Get(), texture.Get());
+        }
         D3D11_MAPPED_SUBRESOURCE map{};
         hr = context->Map(staging.Get(), 0, D3D11_MAP_READ, 0, &map);
         if (FAILED(hr)) {
             duplication->ReleaseFrame();
             return -1;
         }
-        int result = publish(static_cast<const char *>(map.pData), map.RowPitch);
+        int result = publish(static_cast<const char *>(map.pData), map.RowPitch, partial ? &tiles : nullptr);
         context->Unmap(staging.Get(), 0);
         duplication->ReleaseFrame();
         return result;
     }
-    int updatePixels(rfbScreenInfoPtr screen, const char *pixels, size_t pitch) const {
-        // Coalesce changed 64x64 tiles into horizontal runs. Never send unchanged pixels.
-        bool frameChanged = false;
-        for (int y = 0; y < height; y += 64) {
-            int y2 = std::min(y + 64, height), run = -1;
-            for (int x = 0; x < width; x += 64) {
-                int x2 = std::min(x + 64, width);
-                bool changed = false;
-                for (int row = y; row < y2 && !changed; row++)
-                    changed =
-                        memcmp(screen->frameBuffer + ((size_t)row * width + x) * 4,
-                               pixels + (size_t)row * pitch + x * 4, (x2 - x) * 4) != 0;
-                if (changed) {
-                    frameChanged = true;
-                    for (int row = y; row < y2; row++)
-                        memcpy(screen->frameBuffer + ((size_t)row * width + x) * 4,
-                               pixels + (size_t)row * pitch + x * 4, (x2 - x) * 4);
-                    if (run < 0)
-                        run = x;
-                } else if (run >= 0) {
-                    rfbMarkRectAsModified(screen, run, y, x, y2);
-                    run = -1;
-                }
-            }
-            if (run >= 0)
-                rfbMarkRectAsModified(screen, run, y, width, y2);
-        }
+    void mark(rfbScreenInfoPtr screen, const CaptureTiles &tiles, bool changed) const {
         ++sasCapture.frames;
-        if (frameChanged)
-            ++sasCapture.changedFrames;
-        return 1;
+        if (!changed) return;
+        ++sasCapture.changedFrames;
+        tiles.runs(width, height, [&](int x, int y, int right, int bottom) {
+            rfbMarkRectAsModified(screen, x, y, right, bottom);
+        });
     }
 };
 static void serverFormat(rfbScreenInfoPtr screen) {
@@ -727,12 +785,13 @@ static bool pollHost(rfbScreenInfoPtr s, std::vector<char> &pixels, Capture &cap
     CaptureMethod method = captureMethod;
     uint64_t captureMicros = 0;
     if (!desktopLink.poll(s->clientHead != nullptr, changed,
-        [&](const char *src, int width, int height, CaptureMethod source, uint64_t micros) {
+        [&](const char *src, int width, int height, CaptureMethod source, uint64_t micros, const CaptureTiles &pending) {
             if (!validSize(width, height)) return false;
             capture.width = width;
             capture.height = height;
             if (s->width != width || s->height != height) return false;
-            capture.updatePixels(s, src, size_t(width) * 4);
+            pending.copy(s->frameBuffer, src, size_t(width) * 4, width, height);
+            capture.mark(s, pending, true);
             method = source;
             captureMicros = micros;
             received = true;
@@ -838,7 +897,7 @@ int wmain(int argc, wchar_t **argv) {
                        "console_session=%lu capture=%s\n",
             LIBVNCSERVER_PACKAGE_VERSION, width, height, options.port, (int)viewOnly, options.consoleSession,
             captureReady ? (capture.gdi.pixels ? "gdi" : "dxgi") : "pending");
-    ULONGLONG nextCapture = 0, nextClipboard = 0, nextRecovery = 0;
+    ULONGLONG nextClipboard = 0, nextRecovery = 0;
     ULONGLONG firstFrameDeadline = GetTickCount64() + 2000;
     bool tryGdi = false;
     WorkerInput workerInput;
@@ -927,8 +986,10 @@ int wmain(int argc, wchar_t **argv) {
             }
             tryGdi = false;
         }
-        if (captureReady && (clients || (consoleCapture && !desktopAvailable)) && now >= nextCapture) {
-            nextCapture = now + (capture.gdi.pixels ? 33 : 16);
+        if (!clients && desktopAvailable) {
+            capture.pace = {};
+            capture.stats = {};
+        } else if (captureReady && (clients || consoleCapture) && capture.due(now, worker && !workerInput.events.empty())) {
             int result = capture.update(s);
             if (result > 0) {
                 desktopAvailable = true;

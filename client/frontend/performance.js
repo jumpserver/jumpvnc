@@ -1,4 +1,6 @@
+const initialTier = 2;
 const tiers = [
+  { mbps: 1, fps: 15 },
   { mbps: 3, fps: 15 }, { mbps: 6, fps: 30 }, { mbps: 8, fps: 30 }, { mbps: 14, fps: 60 },
 ];
 
@@ -9,7 +11,7 @@ export function qualityPreference(name, fps) {
   };
 }
 
-export function applyQuality(rfb, name, fps = 0, tier = 1) {
+export function applyQuality(rfb, name, fps = 0, tier = initialTier) {
   const preference = qualityPreference(name, fps);
   const mbps = preference.name === 'sharp' ? 0 : Number(preference.name) || tiers[tier].mbps;
   rfb.setVideoTarget(mbps, preference.fps || tiers[tier].fps);
@@ -37,13 +39,13 @@ export function connectionStatus(signals) {
 // Retain metrics only. The connection profile and the Go session ID stay out of the export.
 export function recordDiagnostic(log, sample, network, { transport, managed, receiveMbps, signals, adjustment }) {
   const { width, height, seconds, updatesPerSecond, encodings, captureMethod, encoderMode, videoTarget,
-    server, overBudgetFrames, decodeMillis, paintMillis, waitMillis, queue, peakQueue, receiveBacklog } = sample;
+    server, overBudgetFrames, receiveMillis, decodeMillis, paintMillis, waitMillis, queue, peakQueue, receiveBacklog } = sample;
   log.push({
     time: new Date().toISOString(), transport, managed, signals, adjustment,
     network: { receiveMbps, receivedBytes: network?.receivedBytes, sentBytes: network?.sentBytes,
       elapsedSeconds: network?.elapsedSeconds, rttMillis: network?.rttMillis ?? null },
     width, height, seconds, updatesPerSecond, encodings, captureMethod, encoderMode, videoTarget,
-    server, overBudgetFrames, decodeMillis, paintMillis, waitMillis, queue, peakQueue, receiveBacklog,
+    server, overBudgetFrames, receiveMillis, decodeMillis, paintMillis, waitMillis, queue, peakQueue, receiveBacklog,
   });
   if (log.length > 60) log.shift();
 }
@@ -95,28 +97,47 @@ export class ConnectionQuality {
 
 // Sample once per metrics window. Only adapt after the peer confirms the target.
 export class AdaptiveQuality {
-  tier = 1;
+  tier = initialTier;
   busy = 0;
   healthy = 0;
   baseRTT = Infinity;
   lastChange = null;
+  networkPressure = false;
+  congested = 0;
+  clear = 0;
 
-  update(sample, rtt, receiveMbps, requestedMbps, requestedFps) {
+  update(sample, rtt, receiveMbps, requestedMbps, requestedFps, autoBitrate = true, autoFps = true) {
     if (rtt != null) this.baseRTT = Math.min(this.baseRTT, rtt);
     const target = sample.videoTarget;
     const frames = sample.encodings.find(([name]) => name === 'H.264')?.[1] || 0;
-    if (!target || !frames || target.mbps !== requestedMbps ||
+    if (!target || target.mbps !== requestedMbps ||
         target.fps !== Math.min(requestedFps, target.maxFps)) {
-      this.busy = this.healthy = 0;
+      this.busy = this.healthy = this.congested = this.clear = 0;
+      if (!target) this.networkPressure = false;
       return false;
     }
     const reasons = pressureSignals(sample, rtt, this.baseRTT);
+    if (sample.receiveMillis > Math.max(80, 2000 / target.fps)) reasons.push('slowReceive');
+    const traffic = frames || sample.receiveBacklog;
+    const limited = traffic && (reasons.includes('slowReceive') || reasons.includes('receiveBacklog') ||
+      (reasons.includes('rttRise') && receiveMbps >= 0.5));
+    this.congested = limited ? this.congested + 1 : 0;
+    this.clear = limited || reasons.includes('rttRise') ? 0 : this.clear + 1;
+    if (this.congested >= 2) this.networkPressure = true;
+    if (this.clear >= 4) this.networkPressure = false;
+    if (!traffic || (!autoBitrate && !autoFps)) {
+      this.busy = this.healthy = 0;
+      return false;
+    }
     const pressure = reasons.length > 0;
     const motion = sample.updatesPerSecond >= target.fps * 0.65 || receiveMbps >= target.mbps * 0.75;
     this.busy = pressure ? this.busy + 1 : 0;
     this.healthy = motion && !pressure ? this.healthy + 1 : 0;
     const step = this.busy >= 2 ? -1 : this.healthy >= 8 ? 1 : 0;
-    const next = Math.max(0, Math.min(tiers.length - 1, this.tier + step));
+    // The legacy floor is 3 Mbps. CPU pressure alone should not sacrifice more detail.
+    const canLower = autoBitrate && target.lowBitrate && this.congested >= 2;
+    const floor = canLower ? 0 : Math.min(1, this.tier);
+    const next = Math.max(floor, Math.min(tiers.length - 1, this.tier + step));
     if (next === this.tier) return false;
     this.lastChange = { direction: step < 0 ? 'lowered' : 'raised', reasons };
     this.tier = next;
