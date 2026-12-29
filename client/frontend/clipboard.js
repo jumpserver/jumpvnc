@@ -3,18 +3,19 @@ import { t } from './i18n.js';
 const normalize = text => text.replace(/\r\n|\r/g, '\n');
 
 export function updateClipboardControls($, rfb, automatic) {
-  for (const [direction, id, action] of [['toRemote', 'remote', 'send'], ['toLocal', 'local', 'copy']]) {
-    const policy = rfb.clipboardPolicy?.[direction];
-    $('clipboard-policy-' + id).textContent = policy === false ? t('viewer.clipboard.denied') :
-      policy === true ? t('viewer.clipboard.allowed') : t('viewer.clipboard.unknown');
-    $('clipboard-' + action).disabled = !rfb.clipboardAllowed(direction);
-  }
-  const blocked = $('clipboard-send').disabled && $('clipboard-copy').disabled;
+  const send = rfb.clipboardAllowed('toRemote');
+  const copy = rfb.clipboardAllowed('toLocal');
+  $('clipboard-send').disabled = !send;
+  $('clipboard-copy').disabled = !copy;
+  const blocked = !send && !copy;
   $('clipboard-text').disabled = blocked;
   if (blocked) {
+    $('clipboard-policy').textContent = '';
     $('clipboard-text').value = '';
     return t('viewer.clipboard.blocked');
   }
+  $('clipboard-policy').textContent = !rfb.clipboardPolicy ? t('viewer.clipboard.unknown') :
+    !send ? t('viewer.clipboard.copyOnly') : !copy ? t('viewer.clipboard.sendOnly') : t('viewer.clipboard.both');
   return automatic ? t('viewer.clipboard.autoSync') : t('viewer.clipboard.manual');
 }
 

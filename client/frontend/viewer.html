@@ -436,16 +436,23 @@
             <div class="dialog-buttons"><button id="connection-cancel" type="button" data-i18n="viewer.connection.cancel">取消</button><button id="save-connection" type="button" data-i18n="viewer.connection.save">保存</button><button id="connect" class="primary" type="submit" data-i18n="viewer.connection.connect">连接</button></div>
           </form>
   </dialog>
-  <dialog id="clipboard-dialog">
+  <dialog id="clipboard-dialog" aria-labelledby="clipboard-title" aria-describedby="clipboard-policy clipboard-status">
     <form method="dialog">
-      <h2 data-i18n="viewer.clipboard.dialogTitle">文本剪贴板</h2>
-      <dl class="clipboard-directions">
-        <dt data-i18n="viewer.clipboard.toRemote">本机 → 远端</dt><dd id="clipboard-policy-remote"></dd>
-        <dt data-i18n="viewer.clipboard.toLocal">远端 → 本机</dt><dd id="clipboard-policy-local"></dd>
-      </dl>
-      <textarea id="clipboard-text" aria-label="剪贴板文本" data-i18n-aria-label="viewer.clipboard.textLabel" rows="8"></textarea>
-      <p id="clipboard-status" role="status" aria-live="polite"></p>
-      <div class="dialog-buttons"><button value="close" data-i18n="common.close">关闭</button><button type="button" id="clipboard-copy" data-i18n="viewer.clipboard.copy">复制到本机</button><button type="button" id="clipboard-send" class="primary" data-i18n="viewer.clipboard.send">发送到远端</button></div>
+      <header>
+        <h2 id="clipboard-title" data-i18n="viewer.clipboard.dialogTitle">文本剪贴板</h2>
+        <span id="clipboard-policy"></span>
+        <button value="close" class="icon-button" aria-label="关闭" data-i18n-aria-label="common.close" data-i18n-title="common.close">
+          <svg aria-hidden="true"><use href="#unlock-close-icon"/></svg>
+        </button>
+      </header>
+      <textarea id="clipboard-text" aria-label="剪贴板文本" data-i18n-aria-label="viewer.clipboard.textLabel" rows="8" autofocus></textarea>
+      <footer>
+        <p id="clipboard-status" role="status" aria-live="polite"></p>
+        <div class="dialog-buttons">
+          <button type="button" id="clipboard-copy" data-i18n="viewer.clipboard.copy">复制到本机</button>
+          <button type="button" id="clipboard-send" data-i18n="viewer.clipboard.send">发送到远端</button>
+        </div>
+      </footer>
     </form>
   </dialog>
   <dialog id="folder-dialog">
