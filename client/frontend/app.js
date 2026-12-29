@@ -46,13 +46,18 @@ const unlock = unlockControls($, call, () => {
   clipboard?.pause(paused);
   if (paused) call('ProtectUnlockClipboard', id).catch(() => {});
 });
-const toolbar = floatingToolbar($, unlock, display.focus);
+const toolbar = floatingToolbar($, unlock, display.focus, expanded => {
+  window.mygo.call('Manager.SetToolbarExpanded', expanded).catch(console.error);
+});
 const setSoundDesktop = soundControls($('sound-toggle'), $('sound-controls'));
 const confirmDisconnect = $('disconnect-confirm');
 
 let client;
 let foreground = false;
 let foregroundRevision = 0;
+window.mygo.on('toolbar-grip', action => {
+  if (foreground) toolbar.grip(action);
+});
 window.mygo.on('desktop-foreground', active => {
   if (foreground === active) return;
   foreground = active;
@@ -1073,6 +1078,7 @@ $('send-secure-attention').addEventListener('click', () => {
 });
 $('files-close').addEventListener('click', () => showPanel(null));
 window.mygo.on('desktop-fullscreen', active => {
+  toolbar.setFullScreen(active);
   $('exit-fullscreen').hidden = !active;
   const toggle = $('toggle-fullscreen');
   toggle.classList.toggle('fullscreen', active);

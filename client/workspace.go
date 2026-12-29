@@ -5,7 +5,9 @@ import (
 	"crypto/rand"
 	"fmt"
 	"log"
+	"runtime"
 	"slices"
+	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -20,6 +22,7 @@ var networkStatus = mygo.NewEvent[float32]("tab-network-status")
 var toggleFiles = mygo.NewEvent[bool]("toggle-file-transfer")
 var desktopForeground = mygo.NewEvent[bool]("desktop-foreground")
 var desktopFullScreen = mygo.NewEvent[bool]("desktop-fullscreen")
+var toolbarGrip = mygo.NewEvent[string]("toolbar-grip")
 var viewerFileDrop = mygo.NewEvent[mygo.FileDropEvent]("viewer-file-drop")
 var libraryTitleBar = mygo.NewEvent[libraryHeader]("library-titlebar")
 var libraryShown = mygo.NewEvent[bool]("library-shown")
@@ -44,7 +47,16 @@ var (
 	filesIcon          = tabIcon("M4 4h5l3 3h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z M12 17v-7m-3 3 3-3 3 3")
 	exitFullScreenIcon = tabIcon("M3 9h6V3 M15 3v6h6 M21 15h-6v6 M9 21v-6H3")
 	closeIcon          = tabIcon("M6 6l12 12 M18 6L6 18")
+	gripDown           = toolbarGripIcon("M39.5 3l4.5 3 4.5-3")
+	gripUp             = toolbarGripIcon("M39.5 6l4.5-3 4.5 3")
 )
+
+func toolbarGripIcon(arrow string) *ui.SVG {
+	return ui.MustParseSVG([]byte(`<svg viewBox="0 0 88 8">
+		<path fill="currentColor" d="M0 8C11 8 11 1 23 1H65C77 1 77 8 88 8Z"/>
+		<path d="` + arrow + `" fill="none" stroke="white" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>
+	</svg>`))
+}
 
 func tabIcon(path string) *ui.SVG {
 	return ui.MustParseSVG([]byte(`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="` + path + `"/></svg>`))
@@ -60,6 +72,8 @@ type workspaceTab struct {
 	filesAvailable bool
 	filesOpen      bool
 	transferring   bool
+	reveal         bool
+	toolbarOpen    bool
 }
 
 func (m *Manager) showWindow() {
@@ -232,10 +246,28 @@ func (m *Manager) SetTabSignal(ctx context.Context, online bool, signal int) {
 			}
 			if tab.online != online || tab.signal != signal {
 				tab.online, tab.signal = online, signal
+				if !online {
+					tab.toolbarOpen = false
+				}
 				m.syncLibraryBar()
 				m.window.Invalidate()
 			}
 			return
+		}
+	})
+}
+
+func (m *Manager) SetToolbarExpanded(ctx context.Context, expanded bool) {
+	page := mygo.CallerPage(ctx)
+	mygo.RunOnMain(func() {
+		for i, tab := range m.tabs {
+			if i > 0 && tab.view.Page() == page && tab.toolbarOpen != expanded {
+				tab.toolbarOpen = expanded
+				if tab == m.selectedDesktop() {
+					m.window.Invalidate()
+				}
+				return
+			}
 		}
 	})
 }
@@ -404,8 +436,9 @@ func (m *Manager) drawTab(c *ui.Context, tabs ui.TabsParts, i int, item *workspa
 	if active {
 		ink = ui.Hex("#233132")
 		group.Background(ui.Hex("#ffffff"))
-		if m.viewer.front != item.view.Page() {
+		if item.reveal || m.viewer.front != item.view.Page() {
 			group.ScrollIntoView()
+			item.reveal = false
 		}
 	} else if group.Hovered() {
 		group.Background(ui.Hex("#f1f4f4"))
@@ -499,9 +532,63 @@ func (m *Manager) drawFullScreenExit(c *ui.Context) {
 	}
 }
 
+func (m *Manager) drawToolbarGrip(c *ui.Context, tab *workspaceTab) {
+	const width, height = 120, 8
+	windowWidth, _ := c.Size()
+	label := "桌面工具栏"
+	if m.locale == "en" {
+		label = "Desktop toolbar"
+	}
+	primary := ui.Hex("#117863")
+	button := ui.ButtonBase(c.Key("toolbar-grip-"+tab.id)).Absolute().Left((windowWidth-width)/2).Bottom(0).
+		Size(width, height).Radius(4).Label(label).Expanded(tab.toolbarOpen).FocusRingColor(primary).FocusRingOffset(-1)
+	hovered := button.Hovered()
+	if hovered && runtime.GOOS == "darwin" {
+		// WKWebView takes over mouse movement below the native strip without
+		// sending a leave to the host view. Recheck only while on the grip.
+		button.PointerPosition()
+		hovered = mygo.Screen.CursorScreenPoint().Y < m.window.ContentBounds().Y+tabBarHeight
+		if hovered {
+			c.After(80 * time.Millisecond)
+		}
+	}
+	if hovered || button.FocusVisible() {
+		primary = ui.Hex("#0c6656")
+	}
+	icon := gripDown
+	if tab.toolbarOpen {
+		icon = gripUp
+	}
+	button.Children(func() { ui.Image(c, icon).Size(88, height).TextColor(primary) })
+	wasHovered := ui.Local(button, "hovered", func() bool { return false })
+	if hovered != *wasHovered {
+		*wasHovered = hovered
+		action := "leave"
+		if hovered {
+			action = "enter"
+		}
+		toolbarGrip.EmitPage(tab.view.Page(), action)
+	}
+	if button.Clicked() {
+		action := "toggle"
+		if button.FocusVisible() {
+			action = "keyboard"
+		}
+		tab.view.Focus()
+		toolbarGrip.EmitPage(tab.view.Page(), action)
+	}
+}
+
 func (m *Manager) drawTabBar(c *ui.Context, bar ui.TitleBar, fullScreen bool) {
 	toClose := -1
-	ui.Row(c).Height(tabBarHeight).Shrink(0).Padding(0, bar.Right+8, 0, bar.Left+8).
+	tab := m.selectedDesktop()
+	var bottom float32
+	if tab != nil {
+		// Move the 30px controls up 2px. The last 8px belong to the grip,
+		// outside the scrollable tabs and above the remote WebView.
+		bottom = 4
+	}
+	ui.Row(c).Height(tabBarHeight).Shrink(0).Padding(0, bar.Right+8, bottom, bar.Left+8).
 		AlignItems(ui.Center).Background(ui.Hex("#ecf0f0")).DragWindow().Children(func() {
 		ui.ScrollHorizontal(c).Grow(1).Height(36).AlignItems(ui.Center).Children(func() {
 			tabs := ui.TabsBase(c, &m.selected, len(m.tabs))
@@ -513,10 +600,14 @@ func (m *Manager) drawTabBar(c *ui.Context, bar ui.TitleBar, fullScreen bool) {
 				}
 			})
 		})
+		m.drawTabPicker(c)
 		if fullScreen {
 			m.drawFullScreenExit(c)
 		} else {
 			m.drawTabFiles(c)
+		}
+		if tab != nil && tab == m.selectedDesktop() {
+			m.drawToolbarGrip(c, tab)
 		}
 	})
 	if toClose != -1 {

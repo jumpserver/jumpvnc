@@ -1,14 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { floatingToolbar, menuPosition, railPosition, syncSecureAttention } from './floating-toolbar.js';
+import { floatingToolbar, menuPosition, syncSecureAttention } from './floating-toolbar.js';
 import { t } from './i18n.js';
 
 function fixture(ctx) {
   globalThis.window = new EventTarget();
+  globalThis.innerWidth = 1000;
   globalThis.innerHeight = 720;
   globalThis.ResizeObserver = globalThis.MutationObserver = class { observe() {} };
   ctx.after(() => {
-    for (const key of ['window', 'innerHeight', 'ResizeObserver', 'MutationObserver']) delete globalThis[key];
+    for (const key of ['window', 'innerWidth', 'innerHeight', 'ResizeObserver', 'MutationObserver']) delete globalThis[key];
   });
   const nodes = {};
   const $ = id => nodes[id] ??= Object.assign(new EventTarget(), {
@@ -17,59 +18,129 @@ function fixture(ctx) {
   });
   const rail = Object.assign($('floating-toolbar'), {
     hidden: true, style: {}, classList: { toggle(name, value) { this[name] = value; } },
-    offsetWidth: 440, getBoundingClientRect: () => ({ width: 440, height: 40 }),
+    offsetWidth: 440, matches: () => false, getBoundingClientRect: () => ({ left: 280, bottom: 48 }),
   });
   $('vnc-screen').clientWidth = 1000;
-  $('tools-trigger').offsetHeight = 32;
-  return { $, rail, toolbar: floatingToolbar($, {}, () => {}) };
+  const dialog = $('control-center');
+  dialog.open = false;
+  dialog.close = () => { dialog.open = false; };
+  const expanded = [];
+  const toolbar = floatingToolbar($, {}, () => {}, visible => expanded.push(visible));
+  return { $, rail, toolbar, expanded };
 }
 
-test('new sessions show shortcuts by default and reconnects keep the chosen pin state', ctx => {
-  const { $, rail, toolbar } = fixture(ctx);
-  const pin = $('toolbar-pin');
-  function check(pinned) {
-    assert.equal(rail.classList.pinned, pinned);
-    assert.equal($('tool-shortcuts').hidden, !pinned);
-    assert.equal(pin['aria-pressed'], String(pinned));
-    assert.equal(pin['aria-label'], t(pinned ? 'viewer.toolbar.unpin' : 'viewer.toolbar.pin'));
-    assert.equal($('tools-trigger').title, t(pinned ? 'viewer.toolbar.controls' : 'viewer.toolbar.drag'));
-  }
+test('hover only opens after a pause, and crossing the gap to the toolbar keeps it visible', ctx => {
+  ctx.mock.timers.enable({ apis: ['setTimeout'] });
+  const { toolbar, rail, expanded } = fixture(ctx);
+  const tick = ms => ctx.mock.timers.tick(ms);
   toolbar.setConnected(true);
-  check(true);
-  pin.dispatchEvent(new Event('click'));
-  check(false);
-  toolbar.setConnected(false);
-  toolbar.setConnected(true);
-  check(false);
-  pin.dispatchEvent(new Event('click'));
-  check(true);
+  assert.equal(rail.hidden, true);
+  toolbar.grip('enter');
+  tick(299);
+  toolbar.grip('leave');
+  tick(500);
+  assert.deepEqual(expanded, []);
+  toolbar.grip('enter');
+  tick(300);
+  assert.deepEqual(expanded, [true]);
+  assert.deepEqual(rail.style, { left: '280px', top: '8px', visibility: '' });
+  toolbar.grip('toggle'); // A click arriving at the end of the hover delay.
+  assert.equal(rail.hidden, false);
+  toolbar.grip('leave');
+  tick(220);
+  rail.dispatchEvent(new Event('pointerenter'));
+  tick(500);
+  assert.equal(rail.hidden, false);
+  rail.dispatchEvent(new Event('pointerleave'));
+  tick(320);
+  assert.deepEqual(expanded, [true, false]);
 });
 
-test('a delayed click after dragging the floating icon does not open the menu', ctx => {
+test('closing a tab or disconnecting cancels delayed opens, including changes of full screen', ctx => {
   ctx.mock.timers.enable({ apis: ['setTimeout'] });
-  const { $, toolbar } = fixture(ctx);
-  const trigger = $('tools-trigger');
-  trigger.getBoundingClientRect = () => ({ left: 600, top: 160 });
-  trigger.setPointerCapture = () => {};
-  const dialog = $('control-center');
-  dialog.prepend = () => {};
-  dialog.showModal = ctx.mock.fn();
-  const fire = (type, clientX = 600, detail = 1) => trigger.dispatchEvent(Object.assign(new Event(type),
-    { pointerId: 1, isPrimary: true, button: 0, clientX, clientY: 160, detail }));
+  const { $, rail, toolbar, expanded } = fixture(ctx);
+  const grip = $('fullscreen-toolbar-grip');
   toolbar.setConnected(true);
-  $('toolbar-pin').dispatchEvent(new Event('click'));
-  fire('pointerdown');
-  fire('pointermove', 450);
-  fire('lostpointercapture', 450);
-  ctx.mock.timers.tick(20);
-  fire('click', 450);
-  assert.equal(dialog.showModal.mock.callCount(), 0);
-  fire('click', 450, 0); // Keyboard activation.
-  assert.equal(dialog.showModal.mock.callCount(), 1);
-  fire('pointerdown', 450);
-  fire('lostpointercapture', 450);
-  fire('click', 450);
-  assert.equal(dialog.showModal.mock.callCount(), 2);
+  assert.equal(grip.hidden, true);
+  toolbar.grip('enter');
+  toolbar.close();
+  ctx.mock.timers.tick(500);
+  toolbar.grip('enter');
+  toolbar.setFullScreen(true);
+  ctx.mock.timers.tick(500);
+  assert.equal(grip.hidden, false);
+  const enter = buttons => grip.dispatchEvent(Object.assign(new Event('pointerenter'), { pointerType: 'mouse', buttons }));
+  enter(1);
+  ctx.mock.timers.tick(500);
+  assert.deepEqual(expanded, []);
+  enter(0);
+  toolbar.setConnected(false);
+  ctx.mock.timers.tick(500);
+  assert.equal(grip.hidden, true);
+  assert.equal(rail.hidden, true);
+  toolbar.setConnected(true);
+  grip.dispatchEvent(Object.assign(new Event('click'), { detail: 1 }));
+  assert.equal(grip['aria-expanded'], 'true');
+  $('vnc-screen').dispatchEvent(new Event('pointerdown'));
+  assert.deepEqual(expanded, [true, false]);
+});
+
+test('click toggles the centered toolbar and pinning survives pointer exit and reconnection', ctx => {
+  ctx.mock.timers.enable({ apis: ['setTimeout'] });
+  const { $, rail, toolbar } = fixture(ctx);
+  const pin = $('toolbar-pin');
+  toolbar.setConnected(true);
+  assert.equal(pin['aria-pressed'], 'false');
+  assert.equal(pin.title, t('viewer.toolbar.pin'));
+  toolbar.grip('toggle');
+  assert.equal(rail.hidden, false);
+  toolbar.grip('toggle');
+  assert.equal(rail.hidden, true);
+  toolbar.grip('toggle');
+  pin.dispatchEvent(new Event('click'));
+  assert.equal(pin['aria-pressed'], 'true');
+  assert.equal(pin.title, t('viewer.toolbar.unpin'));
+  rail.dispatchEvent(new Event('pointerleave'));
+  ctx.mock.timers.tick(500);
+  assert.equal(rail.hidden, false);
+  toolbar.setConnected(false);
+  assert.equal(rail.hidden, true);
+  toolbar.setConnected(true);
+  assert.equal(rail.hidden, false);
+  pin.dispatchEvent(new Event('click'));
+  assert.equal(rail.hidden, true);
+});
+
+test('the toolbar stays under the grip until the files panel needs that space', ctx => {
+  const { $, rail, toolbar } = fixture(ctx);
+  toolbar.setConnected(true);
+  $('vnc-screen').clientWidth = 820;
+  toolbar.grip('toggle');
+  assert.equal(rail.style.left, '280px');
+  $('vnc-screen').clientWidth = 650;
+  window.dispatchEvent(new Event('resize'));
+  assert.equal(rail.style.left, '202px');
+});
+
+test('open menus and keyboard focus prevent a premature collapse', ctx => {
+  ctx.mock.timers.enable({ apis: ['setTimeout'] });
+  const { $, toolbar, rail } = fixture(ctx);
+  toolbar.setConnected(true);
+  const trigger = $('tools-trigger');
+  trigger.focus = ctx.mock.fn();
+  toolbar.grip('keyboard');
+  assert.equal(trigger.focus.mock.callCount(), 1);
+  rail.querySelector = () => trigger;
+  toolbar.grip('leave');
+  ctx.mock.timers.tick(500);
+  assert.equal(rail.hidden, false);
+  rail.querySelector = () => null;
+  $('control-center').open = true;
+  rail.dispatchEvent(new Event('pointerleave'));
+  ctx.mock.timers.tick(500);
+  assert.equal(rail.hidden, false);
+  toolbar.close();
+  assert.equal(rail.hidden, true);
 });
 
 test('Ctrl+Alt+Del follows the remote Windows desktop across renames and reconnects', () => {
@@ -97,40 +168,19 @@ const view = { width: 1180, height: 748 };
 const menu = { width: 210, height: 258 };
 const options = { width: 232 };
 
-test('opening shortcuts keeps a dragged handle at the same point near either edge', () => {
-  for (const y of [0, 1]) {
-    const point = { x: .98, y };
-    const small = railPosition(view, { width: 40, height: 40 }, 40, point, false);
-    const long = railPosition(view, { width: 40, height: 196 }, 40, point, false);
-    assert.equal(long.x, small.x);
-    assert.equal(long.up, y === 1);
-    assert.equal(long.y + (long.up ? 156 : 0), small.y);
-    assert.ok(long.y >= 8 && long.y + 196 <= view.height - 8);
-  }
-});
-
-test('pinning centres the toolbar without overwriting the floating position', () => {
-  const point = { x: 0, y: 1 };
-  const pinned = railPosition(view, { width: 440, height: 40 }, 40, point, true);
-  assert.deepEqual(pinned, { x: 370, y: 8, up: false });
-  const moved = railPosition({ width: 450, height: 310 }, { width: 40, height: 40 }, 40, point, false);
-  assert.deepEqual(moved, { x: 8, y: 262, up: false });
-});
-
-test('two menu levels open away from the handle and stay within the viewport', () => {
-  const right = menuPosition(view, { left: 1110, right: 1150, top: 658 }, menu, options, false);
-  assert.deepEqual(right, { x: 892, y: 482, subX: 652, stacked: false });
-  const left = menuPosition(view, { left: 8, right: 48, top: 16 }, menu, options, false);
-  assert.deepEqual(left, { x: 56, y: 16, subX: 274, stacked: false });
-  const below = menuPosition(view, { left: 320, right: 860, bottom: 48 }, menu, options, true);
+test('tool menus open below the rail and use whichever side has room', () => {
+  const left = menuPosition(view, { left: 8, bottom: 48 }, menu, options);
+  assert.deepEqual(left, { x: 8, y: 56, subX: 226, stacked: false });
+  const below = menuPosition(view, { left: 320, bottom: 48 }, menu, options);
   assert.deepEqual(below, { x: 320, y: 56, subX: 80, stacked: false });
 });
 
 test('small windows replace the first menu with a single level, without clipping', () => {
   for (const width of [320, 380, 480]) {
     const box = { width, height: 300 };
-    for (const left of [8, width - 48, width / 2]) {
-      const pos = menuPosition(box, { left, right: left + 40, top: 280 }, menu, options, false);
+    for (const railWidth of [120, 180, 208]) {
+      const left = (width - railWidth) / 2;
+      const pos = menuPosition(box, { left, bottom: 48 }, menu, options);
       assert.ok(pos.stacked);
       assert.ok(pos.x >= 8 && pos.x + menu.width <= width - 8);
       assert.ok(pos.subX >= 8 && pos.subX + options.width <= width - 8);

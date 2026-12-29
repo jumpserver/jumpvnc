@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -86,6 +87,46 @@ func TestLibraryHeaderFollowsOpenDesktops(t *testing.T) {
 	m.tabs = m.tabs[:1]
 	if len(m.libraryHeader(false).Tabs) != 0 {
 		t.Fatal("the library must hide its tabs after the last desktop closes")
+	}
+}
+
+func TestToolbarGripFitsBelowTabs(t *testing.T) {
+	m := Manager{tabs: []*workspaceTab{{}}, selected: 12, filesLabel: "文件传输", libraryLabel: "连接管理"}
+	for i := 1; i <= 12; i++ {
+		id := "测试桌面 " + strconv.Itoa(i)
+		m.tabs = append(m.tabs, &workspaceTab{id: id, serverID: id, title: id, online: true, filesAvailable: true})
+	}
+	tab := m.selectedDesktop()
+	for _, width := range []float32{880, 1180, 1537} {
+		view := ui.NewTester(func(c *ui.Context) {
+			tab.reveal = true // Exercise the scroll-to-selected path without a live WebView.
+			ui.Column(c).Fill().AlignItems(ui.Stretch).Children(func() {
+				m.drawTabBar(c, ui.TitleBar{Left: 70, Right: 104}, false)
+			})
+		}, int(width), 100)
+		for _, open := range []bool{false, true} {
+			tab.toolbarOpen = open
+			view.Frame()
+			button, ok := view.AccessByRole(ui.RoleButton, "桌面工具栏")
+			r := button.Bounds
+			if !ok || !button.Focusable || button.Expanded != open || r.Y != 34 || r.Y+r.H != 42 ||
+				r.W != 120 || r.X*2+r.W < width-1 || r.X*2+r.W > width+1 {
+				t.Fatalf("toolbar at width %v: %+v", width, button)
+			}
+			for _, name := range []string{tab.title, "全部会话 · 12", m.filesLabel} {
+				item, found := view.Access(name)
+				if !found || item.Bounds.Y+item.Bounds.H > r.Y || item.Bounds.X+item.Bounds.W > width-104 {
+					t.Fatalf("%s at width %v: %+v", name, width, item)
+				}
+			}
+			// A monochrome icon tints the white chevron the same color as its background.
+			image := view.Image()
+			x := int(width / 2)
+			above, below := image.RGBAAt(x, 37).R, image.RGBAAt(x, 39).R
+			if open && above <= below || !open && below <= above {
+				t.Fatalf("missing or inverted arrow, open=%t, red at tip and base: %d, %d", open, above, below)
+			}
+		}
 	}
 }
 
