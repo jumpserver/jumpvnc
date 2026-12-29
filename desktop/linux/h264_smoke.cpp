@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Synthetic pixels only; verify that every submitted picture decodes immediately.
 #include "h264_encoder.h"
+#include "../video_region.h"
 #include <chrono>
 #include <cstdio>
 #include <cstring>
@@ -24,15 +25,24 @@ int main(int argc, char** argv) {
     auto started = std::chrono::steady_clock::now();
     for (unsigned cycle = 0; cycle < 3; ++cycle) {
         // Exercise geometry resets and a fresh stream at an unchanged geometry.
-        const unsigned width = cycle == 0 ? 1280 : 802, height = cycle == 0 ? 720 : 602;
+        const int offset = static_cast<int>(cycle) * 128;
+        const VideoRect source{0, 0, cycle ? 802 + offset : 1280, cycle ? 602 + offset : 720};
+        const VideoRect dirty{offset, offset, source.right, source.bottom};
+        VideoRegion region;
+        region.select(source.width(), source.height(), source, 0);
+        region.select(source.width(), source.height(), dirty, 1000);
+        const auto rect = region.select(source.width(), source.height(), dirty, 2000);
+        if (!rect.contains(dirty) || !dirty.contains(rect)) return fail("unexpected software video region");
+        const unsigned width = rect.width(), height = rect.height();
         if (!encoder.init(width, height, strcmp(mode, "software"))) return fail(encoder.error());
         const bool inject = !strcmp(mode, "hardware-fallback");
         if (inject && !encoder.hardware()) return fail("hardware acceptance requires a real GPU encoder");
         const uint64_t generation = encoder.generation();
-        std::vector<uint8_t> pixels(static_cast<size_t>(width) * height * 4);
+        const size_t pitch = source.width() * 4;
+        std::vector<uint8_t> pixels(pitch * source.height());
         for (unsigned i = 0; i < 60; ++i) {
             for (unsigned y = 0; y < height; ++y) for (unsigned x = 0; x < width; ++x) {
-                auto* pixel = pixels.data() + (static_cast<size_t>(y) * width + x) * 4;
+                auto* pixel = pixels.data() + (y + offset) * pitch + (x + offset) * 4;
                 // Fixed red background, with a moving blue rectangle. The decoder
                 // must preserve channel order/range as well as reference pictures.
                 const bool moving = x > (i * 7) % (width - 200) && x < (i * 7) % (width - 200) + 200 && y < height / 2;
@@ -40,7 +50,8 @@ int main(int argc, char** argv) {
             }
             if (inject && i == 30) encoder.failHardwareForTest();
             std::vector<uint8_t> data;
-            if (!encoder.encode(pixels.data(), width * 4, i * 1000 / encoder.fps, data)) return fail(encoder.error());
+            if (!encoder.encode(rect.pixels(pixels.data(), pitch), pitch, i * 1000 / encoder.fps, data))
+                return fail(encoder.error());
             if (inject && i == 30 && (encoder.hardware() || encoder.generation() == generation))
                 return fail("hardware failure did not reset to software");
             if (av_new_packet(packet, static_cast<int>(data.size())) < 0) return fail("packet allocation failed");
@@ -50,7 +61,7 @@ int main(int argc, char** argv) {
             if (avcodec_receive_frame(decoder, decoded) < 0 || decoded->width != static_cast<int>(width) ||
                 decoded->height != static_cast<int>(height)) return fail("missing/delayed/wrong-sized decoded frame");
             // BT.709 limited-range red is approximately Y=63 U=102 V=240.
-            const unsigned x = width - 2, y = height - 2;
+            const unsigned x = 2, y = height - 16;
             if (decoded->format != AV_PIX_FMT_YUV420P ||
                 decoded->data[0][y * decoded->linesize[0] + x] < 50 ||
                 decoded->data[0][y * decoded->linesize[0] + x] > 76 ||

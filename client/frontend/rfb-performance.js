@@ -95,8 +95,9 @@ export function measureRFB(BaseRFB, clock = () => performance.now()) {
       if (encoding === 50 && this._sock.rQlen() >= 8) {
         const [, , , , mbps, fps, status] = this._sock.rQpeekBytes(8, false);
         const flags = status & 3;
-        if ([3, 6, 8, 14].includes(mbps) && [15, 30, 60].includes(fps)) {
+        if ([1, 3, 6, 8, 14].includes(mbps) && [15, 30, 60].includes(fps)) {
           videoTarget = { mbps, fps, maxFps: status & 4 ? 60 : 30 };
+          videoTarget.lowBitrate = Boolean(status & 16);
           overBudget = Boolean(status & 8);
         }
         encoderMode = flags === 2 ? 'Hardware' : flags === 1 ? 'Software' : 'Not reported';
@@ -107,6 +108,14 @@ export function measureRFB(BaseRFB, clock = () => performance.now()) {
         return complete;
       } finally {
         this.metrics.decode(encodingNames.get(encoding) || String(encoding), clock() - started, complete);
+        if (encoding === 50) {
+          // Wall time between fragments, excluding decode and paint.
+          if (!complete) this.fragmentStart ??= started;
+          else if (this.fragmentStart != null) {
+            this.receiveMillis = Math.max(this.receiveMillis || 0, started - this.fragmentStart);
+            this.fragmentStart = null;
+          }
+        }
         if (complete) {
           this.hadDataUpdate = true;
           if (encoding !== 1) {
@@ -140,12 +149,15 @@ export function measureRFB(BaseRFB, clock = () => performance.now()) {
     }
 
     performanceSnapshot() {
+      const receiveMillis = Math.max(this.receiveMillis || 0,
+        this.fragmentStart == null ? 0 : clock() - this.fragmentStart);
+      this.receiveMillis = 0;
       const overBudgetFrames = this.overBudgetFrames || 0;
       this.overBudgetFrames = 0;
       // Reports ride on pixel updates. Never carry measurements across an idle period.
       const server = this.serverQuality && clock() - this.reportedAt < 3000 ? this.serverQuality : null;
       return this.metrics.sample({
-        server, overBudgetFrames, videoTarget: this.videoTarget,
+        server, overBudgetFrames, receiveMillis, videoTarget: this.videoTarget,
         captureMethod: server?.method || this.captureMethod || 'Not reported',
         encoderMode: server?.encoder || this.encoderMode || 'Not reported',
         width: this._fbWidth, height: this._fbHeight,

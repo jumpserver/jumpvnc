@@ -358,15 +358,15 @@ test('automatic quality needs confirmed video, sustains pressure before dropping
   assert.equal(tick(120), false);
   assert.equal(tick(120), true);
   assert.deepEqual(auto.lastChange, { direction: 'lowered', reasons: ['rttRise'] });
-  assert.equal(auto.tier, 0);
+  assert.equal(auto.tier, 1);
   sample.videoTarget = { mbps: 3, fps: 15, maxFps: 30 };
   for (let i = 0; i < 7; i++) assert.equal(tick(20), false);
   assert.equal(tick(20), true);
   assert.deepEqual(auto.lastChange, { direction: 'raised', reasons: [] });
-  assert.equal(auto.tier, 1);
+  assert.equal(auto.tier, 2);
   sample.encodings = [];
   for (let i = 0; i < 15; i++) tick(300);
-  assert.equal(auto.tier, 1);
+  assert.equal(auto.tier, 2);
   sample.encodings = [['H.264', 20]];
   assert.equal(auto.update(sample, 300, 5, 14, 60), false);
   assert.equal(auto.update({ ...sample, videoTarget: null }, null, 5, 6, 30), false);
@@ -381,7 +381,7 @@ test('frame-budget pressure lowers the target without SSH RTT, including capture
   assert.equal(auto.update(sample, null, 1, 6, 60), false);
   assert.equal(auto.update(sample, null, 1, 6, 60), true);
   assert.deepEqual(auto.lastChange.reasons, ['serverBudget']);
-  assert.equal(auto.tier, 0);
+  assert.equal(auto.tier, 1);
 });
 
 test('saved connection display settings override global defaults, including automatic fps', () => {
@@ -391,4 +391,73 @@ test('saved connection display settings override global defaults, including auto
   assert.deepEqual(displayPreference('one', read), { name: 'sharp', fps: 0 });
   prefs.set('quality.one', 'unreadable');
   assert.deepEqual(displayPreference('one', read), { name: '14', fps: 60 });
+});
+
+test('a fragmented video rectangle reports receive time across windows and negotiates the weak link tier', () => {
+  class Base {
+    _display = { flip() {}, flush() {}, _renderQ: [] };
+    _FBU = { encoding: 50 };
+    _sock = { rQlen: () => 8, rQpeekBytes: () => Uint8Array.of(0, 0, 0, 1, 1, 15, 0x15, 2) };
+    _handleDataRect() { return this.complete; }
+  }
+  let now = 0;
+  const rfb = new (measureRFB(Base, () => now))();
+  rfb._handleDataRect();
+  now = 170;
+  assert.equal(rfb.performanceSnapshot().receiveMillis, 170);
+  rfb._handleDataRect();
+  now = 240;
+  rfb.complete = true;
+  rfb._handleDataRect();
+  const sample = rfb.performanceSnapshot();
+  assert.equal(sample.receiveMillis, 240);
+  assert.deepEqual(sample.videoTarget, { mbps: 1, fps: 15, maxFps: 60, lowBitrate: true });
+  now = 300;
+  assert.equal(rfb.performanceSnapshot().receiveMillis, 0);
+});
+
+test('only sustained network pressure on a capable peer lowers auto bitrate below 3 Mbps', () => {
+  for (const lowBitrate of [true, false]) {
+    const auto = new AdaptiveQuality();
+    const target = { mbps: 6, fps: 30, maxFps: 60, lowBitrate };
+    const sample = { videoTarget: target, encodings: [['H.264', 4]], updatesPerSecond: 4,
+      receiveMillis: 190, receiveBacklog: 0 };
+    const tick = () => auto.update(sample, null, 1.4, target.mbps, target.fps);
+    assert.equal(tick(), false);
+    assert.equal(auto.networkPressure, false);
+    assert.equal(tick(), true);
+    assert.equal(auto.networkPressure, true);
+    assert.equal(auto.update(sample, null, 1.4, 3, 15), false); // Peer's reply still in flight.
+    Object.assign(target, { mbps: 3, fps: 15 });
+    sample.encodings = [];
+    sample.receiveBacklog = 32000;
+    assert.equal(tick(), false);
+    assert.equal(tick(), lowBitrate);
+    assert.equal(auto.tier, lowBitrate ? 0 : 1);
+    if (lowBitrate) target.mbps = 1;
+    sample.receiveBacklog = sample.receiveMillis = 0;
+    for (let i = 0; i < 4; i++) {
+      assert.equal(tick(), false);
+      assert.equal(auto.networkPressure, i < 3);
+    }
+    sample.encodings = [['H.264', 12]];
+    sample.updatesPerSecond = 12;
+    for (let i = 0; i < 7; i++) assert.equal(tick(), false);
+    assert.equal(tick(), true);
+  }
+});
+
+test('fixed profiles still stop prefetch and slow encoding alone cannot force the weak link tier', () => {
+  const auto = new AdaptiveQuality();
+  const target = { mbps: 6, fps: 30, maxFps: 60, lowBitrate: true };
+  const sample = { videoTarget: target, encodings: [['H.264', 4]], updatesPerSecond: 4,
+    receiveMillis: 240, overBudgetFrames: 4 };
+  for (let i = 0; i < 4; i++) assert.equal(auto.update(sample, null, 1, 6, 30, false, false), false);
+  assert.equal(auto.networkPressure, true);
+  sample.receiveMillis = 0;
+  auto.update(sample, null, 1, 6, 30);
+  assert.equal(auto.update(sample, null, 1, 6, 30), true);
+  Object.assign(target, { mbps: 3, fps: 15 });
+  for (let i = 0; i < 4; i++) assert.equal(auto.update(sample, null, 1, 3, 15), false);
+  assert.equal(auto.tier, 1);
 });

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Synthetic motion only: never captures a desktop or injects input.
 #include "h264_encoder.h"
-#include "video_region.h"
+#include "h264_nv12.h"
 #include <cstdio>
 #include <chrono>
 #include <algorithm>
@@ -27,6 +27,23 @@ static bool hasResetPicture(const std::vector<uint8_t>& data) {
     return sps && pps && idr;
 }
 
+static bool checkNV12() {
+    constexpr int width = 18, height = 10, pitch = (width + 4) * 4;
+    std::vector<uint8_t> image(pitch * height), full(width * height * 3 / 2), cached(full.size());
+    updateNV12(cached.data(), image.data(), pitch, width, height, {});
+    for (VideoRect dirty : {VideoRect{1, 3, 7, 7}, {17, 9, 18, 10}, {3, 0, 16, 9}}) {
+        for (int y = dirty.top; y < dirty.bottom; ++y)
+            for (int x = dirty.left; x < dirty.right; ++x)
+                image[y * pitch + x * 4 + (x % 3)] ^= 255;
+        updateNV12(cached.data(), image.data(), pitch, width, height, dirty);
+        updateNV12(full.data(), image.data(), pitch, width, height, {});
+        if (full != cached) return false;
+    }
+    std::fill(cached.begin(), cached.end(), 0);
+    updateNV12(cached.data(), image.data(), pitch, width, height, {-1, 1, 3, 5});
+    return cached == full;
+}
+
 static bool checkVideoRegion() {
     VideoRegion region;
     const VideoRect full{0, 0, 1680, 1050}, movie{300, 200, 1360, 800};
@@ -48,6 +65,7 @@ static bool checkVideoRegion() {
 }
 
 int main(int argc, char** argv) {
+    if (!checkNV12()) { fprintf(stderr, "incremental NV12 mismatch\n"); return 12; }
     if (!checkVideoRegion()) { fprintf(stderr, "video region check failed\n"); return 10; }
     H264Runtime runtime;
     H264Encoder encoder;
@@ -94,7 +112,8 @@ int main(int argc, char** argv) {
 #ifdef SVNC_H264_TESTING
         if (fallback && i == 60) encoder.failHardwareForTest();
 #endif
-        if (!encoder.encode(image.data(), width * 4, static_cast<int64_t>(i) * 10000000 / 30, bytes)) {
+        if (!encoder.encode(image.data(), width * 4, static_cast<int64_t>(i) * 10000000 / 30,
+                            bytes, {400, 200, 1360, 740})) {
             fprintf(stderr, "encode frame=%u failed 0x%08lx\n", i, static_cast<unsigned long>(encoder.error()));
             fclose(file); return 3;
         }

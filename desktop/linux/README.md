@@ -8,9 +8,9 @@
 
 Go Agent 仍负责 SSH、公钥授权、审计、SFTP 和后端生命周期。Wayland 环境升级时需同步更新 `svnc-desktop` 和 `svnc-wayland.so`。主程序会拒绝加载不支持剪贴板方向权限的旧模块。
 
-客户端视频模式优先协商 H.264（RFB 编码 50），沿用现有 SSH 桌面通道，无需额外端口。后端通过 FFmpeg 优先尝试 NVIDIA NVENC，再尝试当前用户可访问的 VAAPI render 节点；初始化失败、编码失败或编码器缓冲画面时，自动回退 `libx264` 软件编码。硬编运行失败时用当前画面重建软件 IDR，并通知客户端重置解码器。软件编码也失败时先发一个完整 Raw 矩形，再恢复普通 RFB 编码。
+客户端视频模式优先协商 H.264（RFB 编码 50），沿用现有 SSH 桌面通道，无需额外端口。后端通过 FFmpeg 优先尝试 NVIDIA NVENC，再尝试当前用户可访问的 VAAPI render 节点；初始化失败、编码失败或编码器缓冲画面时，自动回退 `libx264` 软件编码。硬编运行失败时用当前画面重建软件 IDR，并通知客户端重置解码器。软件编码也失败时先用一个 Raw 矩形发送本次更新区域，再恢复普通 RFB 编码。
 
-视频使用 Baseline、4:2:0、BT.709、无 B 帧，默认目标 6 Mbps / 30 fps。支持新版 Viewer 按连接协商平均码率和帧率，X11 最高 30 fps。只在画面变化或客户端请求刷新时编码，不累积历史画面队列。最多两个视频客户端；不支持视频的客户端、奇数分辨率或超过 4096×2160 的桌面继续使用 Tight/Raw 等协商编码。分辨率变化时重建编码器。X11 采集和 BGRA → YUV 转换仍在 CPU 上，没有实现 GPU 直接采集或零拷贝。
+视频使用 Baseline、4:2:0、BT.709、无 B 帧，默认目标 6 Mbps / 30 fps。支持新版 Viewer 按连接协商平均码率和帧率，X11 最高 30 fps。只在画面变化或客户端请求刷新时编码，不累积历史画面队列。软件编码按秒评估能否缩小编码区域。变化范围持续扩展时，等边界稳定 200 ms 后再缩小，变化超出当前区域时立即恢复整屏。最多两个视频客户端；不支持视频的客户端、奇数分辨率或超过 4096×2160 的桌面继续使用 Tight/Raw 等协商编码。分辨率变化时重建编码器。X11 采集和 BGRA → YUV 转换仍在 CPU 上，没有实现 GPU 直接采集或零拷贝。
 
 ## 构建和部署
 
@@ -59,7 +59,7 @@ NVENC/VAAPI 另需相应 GPU 驱动及设备访问权限，程序不会修改权
 - 在 `vnc` 配置中设置 `disable_clipboard_to_remote: true` 或 `disable_clipboard_to_local: true` 即可独立禁止对应 RFB 文本方向，默认均为 `false`。重启 Agent 和后端后生效，对旧版 Viewer 也有效。
 - 双向 UTF-8 文本剪贴板，兼容旧客户端 Latin-1。只共享 `CLIPBOARD`，不共享 `PRIMARY`、文件或图像。文本上限为 64 KiB，不支持 X11 INCR 大文本传输。
 - 根窗口尺寸变化使用 NewFBSize 通知支持的客户端；不支持的客户端需重连。X 连接丢失会使后端退出，由 Agent/进程管理器恢复。
-- 最多约每 33ms 全屏读取一次，64×64 分块比较后只标记变化区域。尚未采用 MIT-SHM/XDamage，也没有建立性能优势结论。
+- X11 可选用 `libXdamage.so.1`（Debian 的 `libxdamage1`）和 XFixes 获取变化区域，按帧合并为一次局部读取，按 64×64 分块比较后只标记变化的像素块。静止时跳过常规读屏，每 2 秒校验一次全屏。客户端加入、分辨率改变、采集恢复时重新读取全屏。缺少动态库或扩展时沿用原有的全屏轮询。
 - **Wayland 支持范围**：已包含两套 Wayland 后端——原生协议后端（Hyprland / wlroots 系，已在 Omarchy 4.6 实机验收）与 `xdg-desktop-portal` + PipeWire 后端（GNOME / KDE Plasma 6，首次共享需在桌面确认授权并自动持久化 `restore_token`，已在 Fedora 45 的 GNOME Shell 51 / Mutter 与 KDE Plasma 6.8 / KWin 实机验收基础画面、光标、输入、剪贴板与 H.264 传输）。自动模式下，若原生 Wayland 后端因技术原因初始化失败会自动回退尝试一次 Portal；若用户主动停止共享或拒绝授权，则停止采集且不会自动恢复。Portal 运行在已登录用户会话中，不支持接管 GDM/SDDM 系统登录页。
 - Portal 仅在关闭共享前已收到锁屏信号且有恢复令牌时，才会在解锁后自动恢复。若桌面先关闭共享再通知锁屏，解锁后请重新连接并授权。PipeWire 采集出错时，请在连接断开后重新连接。
 - 原生后端收到停止信号后会保持停用，需手动重启服务。拔插显示器后，只有输出名称和已有的显示器信息都匹配时才会恢复采集。旧版合成器未提供输出名称时，确认显示器后请手动重启服务。若虚拟键盘或鼠标不可用，连接会降级为只读，禁止键鼠输入和写入桌面剪贴板。
@@ -68,6 +68,15 @@ NVENC/VAAPI 另需相应 GPU 驱动及设备访问权限，程序不会修改权
 后端使用 Linux parent-death signal 跟随 Agent 退出，也支持 SIGINT/SIGTERM。托管后端退出会导致 Agent 退出，避免保留失效的桌面入口。
 
 ## 验证
+
+安装 `python3-xlib`、`openssl`、`xauth` 和 `xvfb`，在隔离的 Xvfb 中验证开启与禁用 DAMAGE 时的首帧、文字、滚动、窗口移动、边界像素和遮挡恢复。
+
+```sh
+for mode in "+extension DAMAGE" "-extension DAMAGE"; do
+  JUMPVNC_CAPTURE_SMOKE_XVFB=1 xvfb-run -a -s "-screen 0 800x600x24 $mode" \
+    python3 desktop/linux/x11_capture_smoke.py /tmp/svnc-linux-build/svnc-desktop
+done
+```
 
 隔离环境安装 `ffmpeg xvfb xterm xdotool xauth xclip tigervnc-tools tigervnc-viewer openssh-client iproute2 xfonts-base`。以非 root 用户运行，确保测试端口 5922、5900、15900 空闲：
 
