@@ -188,7 +188,13 @@ func command(ctx context.Context, cfg config.VNC) (*exec.Cmd, error) {
 		args := []string{"-interface", "127.0.0.1", "-UseIPv6=0", "-rfbport", port,
 			"-SecurityTypes", "VncAuth", "-PasswordFile", cfg.PasswordFile}
 		if cfg.ViewOnly {
-			args = append(args, "-AcceptKeyEvents=0", "-AcceptPointerEvents=0", "-AcceptCutText=0")
+			args = append(args, "-AcceptKeyEvents=0", "-AcceptPointerEvents=0")
+		}
+		if cfg.ViewOnly || cfg.DisableClipboardToRemote {
+			args = append(args, "-AcceptCutText=0")
+		}
+		if cfg.DisableClipboardToLocal {
+			args = append(args, "-SendCutText=0")
 		}
 		return exec.CommandContext(ctx, executable, args...), nil
 	case "ultravnc":
@@ -217,6 +223,12 @@ func command(ctx context.Context, cfg config.VNC) (*exec.Cmd, error) {
 			"--parent-pid", fmt.Sprint(os.Getpid())}
 		if cfg.ViewOnly {
 			args = append(args, "--view-only")
+		}
+		if cfg.DisableClipboardToRemote {
+			args = append(args, "--disable-clipboard-to-remote")
+		}
+		if cfg.DisableClipboardToLocal {
+			args = append(args, "--disable-clipboard-to-local")
 		}
 		return exec.CommandContext(ctx, cfg.Executable, args...), nil
 	default:

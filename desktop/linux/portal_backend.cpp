@@ -122,8 +122,8 @@ public:
                pwStreaming_.load() && !pwError_.load();
     }
 
-    bool init(bool viewOnly, int &width, int &height, std::string &error) override {
-        viewOnly_ = viewOnly;
+    bool init(DesktopAccess access, int &width, int &height, std::string &error) override {
+        access_ = access;
         pw_init(nullptr, nullptr);
         pwInitialized_ = true;
 
@@ -147,15 +147,15 @@ public:
             shutdown();
             return false;
         }
-        hasRemoteDesktop_ = !viewOnly_ &&
+        hasRemoteDesktop_ = !access_.viewOnly &&
                             getPortalUintProperty(kRemoteDesktopIface, "version", remoteDesktopVer_) &&
                             remoteDesktopVer_ > 0;
-        if (!viewOnly_ && !hasRemoteDesktop_) {
+        if (!access_.viewOnly && !hasRemoteDesktop_) {
             fprintf(stderr, "portal.input: org.freedesktop.portal.RemoteDesktop unavailable; continuing view-only.\n");
-            viewOnly_ = true;
+            access_.viewOnly = true;
         }
         uint32_t clipboardVer = 0;
-        hasClipboardPortal_ = hasRemoteDesktop_ &&
+        hasClipboardPortal_ = hasRemoteDesktop_ && (access_.clipboardToLocal || canWriteClipboard()) &&
                               getPortalUintProperty(kClipboardIface, "version", clipboardVer) &&
                               clipboardVer > 0;
 
@@ -254,7 +254,8 @@ public:
         }
         pollClipboardRead();
         if (isAvailable()) {
-            svncSyncClipboard(screen, pendingClipboard_.text, pendingClipboard_.dirty, pendingClipboard_.invalidated);
+            svncSyncClipboard(screen, access_.clipboardToLocal, pendingClipboard_.text,
+                              pendingClipboard_.dirty, pendingClipboard_.invalidated);
         }
         if (!hasClients_.load() && lifecycle_.state == SvncPortalState::Streaming &&
             hasInitialFrame_.load() && !pwIdlePaused_ && pwStream_) {
@@ -334,7 +335,7 @@ public:
     }
 
     void sendKey(rfbBool down, rfbKeySym sym, rfbClientPtr cl, bool available) override {
-        if (!available || viewOnly_ || cl->viewOnly || !cl->clientData || !canInjectInput() ||
+        if (!available || access_.viewOnly || cl->viewOnly || !cl->clientData || !canInjectInput() ||
             !(grantedDevices_ & kDeviceKeyboard)) {
             return;
         }
@@ -365,7 +366,7 @@ public:
     }
 
     void sendPointer(int mask, int x, int y, rfbClientPtr cl, bool available) override {
-        if (!available || viewOnly_ || cl->viewOnly || !cl->clientData || !canInjectInput() ||
+        if (!available || access_.viewOnly || cl->viewOnly || !cl->clientData || !canInjectInput() ||
             !(grantedDevices_ & kDevicePointer)) {
             return;
         }
@@ -396,7 +397,7 @@ public:
     }
 
     void setClipboardText(const std::string &utf8Text) override {
-        if (!clipboardEnabled_ || !bus_ || sessionHandle_.empty()) return;
+        if (!canWriteClipboard() || !clipboardEnabled_ || !bus_ || sessionHandle_.empty()) return;
         outboundClipboardText_ = utf8Text;
         invalidatePendingClipboard();
 
@@ -1129,7 +1130,7 @@ private:
         self->streamLogicalW_ = logicalW;
         self->streamLogicalH_ = logicalH;
         self->grantedDevices_ = devices;
-        self->clipboardEnabled_ = (clipEnabled != 0);
+        self->clipboardEnabled_ = self->hasClipboardPortal_ && (clipEnabled != 0);
 
         if (self->clipboardEnabled_) {
             sd_bus_match_signal(self->bus_, &self->clipOwnerSlot_, kPortalBusName, kPortalObjectPath,
@@ -1272,6 +1273,7 @@ private:
         self->invalidatePendingClipboard();
         if (isOwner) return 0;
         self->outboundClipboardText_.clear();
+        if (!self->access_.clipboardToLocal) return 0;
 
         const char *preferred[] = {"text/plain;charset=utf-8", "UTF8_STRING", "text/plain"};
         const char *chosen = nullptr;

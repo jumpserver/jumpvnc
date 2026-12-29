@@ -20,6 +20,10 @@ const (
 	idConfirmSeconds
 	idConfirmSave
 	idSessionMode
+	idSectionClipboard
+	idClipboardCopy
+	idClipboardPaste
+	idClipboardSave
 )
 
 type panelLayout struct {
@@ -48,8 +52,11 @@ func (p *managementWindow) resize(width, height uintptr) {
 			c.x += dx
 		case p.remote.disconnect, p.connectionCopy:
 			c.y += dy
-		case p.remote.all, p.sshSave, p.passwordSave, p.confirmSave, p.rootSave:
+		case p.remote.all, p.sshSave, p.passwordSave, p.confirmSave, p.rootSave, p.clipboard.save:
 			c.x += dx
+			c.y += dy
+		case p.clipboard.notice:
+			c.w += dx
 			c.y += dy
 		case p.remote.list:
 			c.h += dy
@@ -63,7 +70,8 @@ func (p *managementWindow) resize(width, height uintptr) {
 			c.w += dx - dx/2
 		case p.remote.title, p.remote.detail, p.remote.info, p.accessInfo, p.accessUser, p.accessGrant, p.accessHint,
 			p.version, p.layout.runUser, p.fingerprint, p.sshHint, p.passwordCurrent, p.passwordInput, p.passwordHint,
-			p.sessionHint, p.confirmHint, p.confirmWaitHint, p.rootInput, p.rootHint:
+			p.sessionHint, p.confirmHint, p.confirmWaitHint, p.rootInput, p.rootHint,
+			p.clipboard.copy, p.clipboard.paste, p.clipboard.hint:
 			c.w += dx
 		default:
 			continue
@@ -171,11 +179,12 @@ func (t *windowsTray) createPanelControls() error {
 	button("JumpServer 接入", idSectionAccess, 12, 116, panelSidebarWidth-24)
 	button("服务", idSectionService, 12, 158, panelSidebarWidth-24)
 	button("文件传输", idSectionFiles, 12, 200, panelSidebarWidth-24)
+	button("剪贴板", idSectionClipboard, 12, 242, panelSidebarWidth-24)
 	if t.registration != nil {
-		button("连接设置", idSectionConfirm, 12, 242, panelSidebarWidth-24)
-		button("高级设置", idSectionAdvanced, 12, 284, panelSidebarWidth-24)
+		button("连接设置", idSectionConfirm, 12, 284, panelSidebarWidth-24)
+		button("高级设置", idSectionAdvanced, 12, 326, panelSidebarWidth-24)
 	} else {
-		button("高级设置", idSectionAdvanced, 12, 242, panelSidebarWidth-24)
+		button("高级设置", idSectionAdvanced, 12, 284, panelSidebarWidth-24)
 	}
 
 	page = idSectionAccess
@@ -226,9 +235,26 @@ func (t *windowsTray) createPanelControls() error {
 	p.passwordHint = label("", idPasswordHint, 268, 294, 452, 63)
 	p.passwordSave = button("保存并应用", idPasswordSave, 604, 372, 116)
 
+	page = idSectionClipboard
+	l.confirmTitleFont, l.captionFont = panelFont(20, 600), panelFont(12, 400)
+	sendMessage.Call(heading("文本剪贴板", 0, 268, 78, 452), wmSetFont, l.confirmTitleFont, 0)
+	clipboardRow := func(name, description string, id, y uintptr) uintptr {
+		const checkStyle = wsTabStop | 3 | 0x20 | 0x100 // BS_AUTOCHECKBOX | BS_LEFTTEXT | BS_LEFT
+		h := add("BUTTON", name, id, checkStyle, 0, 268, y, 452, 32)
+		sendMessage.Call(label(description, 0, 268, y+36, 452, 24), wmSetFont, l.captionFont, 0)
+		return h
+	}
+	p.clipboard.copy = clipboardRow("允许复制", "从这台电脑复制文本到 Viewer。", idClipboardCopy, 126)
+	p.clipboard.paste = clipboardRow("允许粘贴", "从 Viewer 粘贴文本到这台电脑。", idClipboardPaste, 216)
+	p.clipboard.hint = label("", 0, 268, 304, 452, 52)
+	p.clipboard.notice = label("", 0, 268, 394, 328, 24)
+	for _, h := range []uintptr{p.clipboard.hint, p.clipboard.notice} {
+		sendMessage.Call(h, wmSetFont, l.captionFont, 0)
+	}
+	p.clipboard.save = button("保存并应用", idClipboardSave, 604, 386, 116)
+
 	if t.registration != nil {
 		page = idSectionConfirm
-		l.confirmTitleFont, l.captionFont = panelFont(20, 600), panelFont(12, 400)
 		title := heading("连接设置", 0, 268, 78, 452)
 		sendMessage.Call(title, wmSetFont, l.confirmTitleFont, 0)
 		row := func(name string, id, y, hintHeight uintptr, options ...string) (uintptr, uintptr) {

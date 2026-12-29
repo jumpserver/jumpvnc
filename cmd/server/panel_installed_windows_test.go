@@ -102,7 +102,12 @@ func TestInstalledManagementWindow(t *testing.T) {
 	expectVisible(idRemoteList, false)
 	expectVisible(idAccessPassword, true)
 	expectVisible(idSectionPassword, false)
+	click(idSectionClipboard)
+	expectVisible(idClipboardCopy, true)
+	expectVisible(idClipboardPaste, true)
+	expectVisible(idClipboardSave, true)
 	click(idSectionConfirm)
+	expectVisible(idClipboardCopy, false)
 	expectVisible(idSessionMode, true)
 	if mode, _, _ := sendMessage.Call(installedControl(hwnd, idSessionMode), cbGetCurSel, 0, 0); mode != 0 {
 		t.Fatal("installed server did not default to the physical console")

@@ -8,7 +8,7 @@
 static bool withMedia(const std::function<void(HandoffMedia &)> &fn);
 
 static void queueClipboard(char *data, int size, rfbClientPtr cl, bool utf8) {
-    if (viewOnly || cl->viewOnly || size < 0 || (size_t)size > clipboardLimit)
+    if (disableClipboardToRemote || viewOnly || cl->viewOnly || size < 0 || (size_t)size > clipboardLimit)
         return;
     const auto deadline = GetTickCount64() + 2000;
     withMedia([&](HandoffMedia &m) {
@@ -47,13 +47,13 @@ static void workerMedia(bool cursorInFrame, bool hasClients, int width, int heig
     bool current = withMedia([&](HandoffMedia &m) {
         cursor.transferTo(m.cursor);
         wanted = active && m.audioWanted;
-        m.clipboardActive = clipboard;
+        m.clipboardActive = clipboard && !disableClipboardToRemote && !viewOnly;
         if (!clipboard) m.clipboardReady = false;
         if (!active) {
             m.audioReady = false;
             m.audioSize = 0;
         }
-        if (clipboard && m.writeDeadline && m.writeDeadline >= now && m.writeSize <= clipboardLimit) {
+        if (m.clipboardActive && m.writeDeadline && m.writeDeadline >= now && m.writeSize <= clipboardLimit) {
             incoming.assign(m.toDesktop, m.writeSize);
             utf8 = m.utf8;
             deadline = m.writeDeadline;
@@ -100,6 +100,7 @@ static void workerMedia(bool cursorInFrame, bool hasClients, int width, int heig
 static CursorPresentation hostMedia(rfbScreenInfoPtr screen, bool available, bool changed) {
     static DesktopCursor cursor{};
     static ULONGLONG next = 0;
+    if (changed) clearClipboardCache(screen);
     if (changed || !available) {
         if (cursor.presentation != CursorPresentation::Hidden) {
             cursor.presentation = CursorPresentation::Hidden;

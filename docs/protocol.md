@@ -241,6 +241,14 @@ Viewer 在上传前检查单个文件是否超过 `maxUploadBytes`，文件恰�
 
 客户端应忽略未知 JSON 字段，并对响应大小、字段类型和显示内容进行校验。当前客户端接受的响应最多 16384 字节，`root` 必须非空、最多 4096 字节，且不包含 NUL、CR 或 LF；不可用时显示通用文件位置。这些校验发生在当前客户端收到响应之后，不代表 SSH 层的报文接收上限。
 
+### 5.1 文本剪贴板权限（可选）
+
+认证完成后（启用连接确认时还需等待确认通过），SVNC 客户端可发送空载荷 SSH global request `clipboard-policy@jumpvnc`（`want_reply=true`）。成功响应为直接 UTF-8 JSON 字节，例如 `{"toRemote":true,"toLocal":false}`。`toRemote` 为本机→远端（paste），`toLocal` 为远端→本机（copy）。两个布尔字段必须同时存在。Agent 在管理 LibVNCServer/TigerVNC 时返回其配置的有效方向。全局 `view_only` 禁止本机→远端，连接确认的 `view` 禁止双向。外部 VNC、未通过确认的连接、仅文件连接及不支持的旧服务端拒绝请求。托管 NEC 返回已授权 launch grant 的方向，目标后端可能更严格。无需额外 RFB 消息，不读取剪贴板内容。
+
+仅支持纯文本，ExtendedClipboard 使用 UTF-8，普通 CutText 使用 Latin-1。Viewer 和 Windows 内置后端上限为 1 MiB，Linux 内置后端为 64 KiB。发送到内置后端的扩展文本按换行转换后的字节数计算，包含结尾的 NUL。NEC 对文本设 1 MiB 上限，并执行 Core 下发的各方向字符数限制。不通过文本通道传送文件、图像或 HTML 格式，不记录正文。
+
+该扩展仅供显示，不能授予操作权限。缺少扩展、超时或无效响应显示未知，旧连接按原有交互兼容。Viewer 的自动同步总开关不改变权限，关闭后仍可手动收发获准方向的文本。已报告禁止的方向不能手动或自动同步文本。服务端必须对实际 RFB 数据独立执行方向权限，不能信任客户端元数据。RFB ExtendedClipboard 的 Request/Peek 是反方向的控制消息，不携带内容。Caps 是协商消息，Notify/Provide 按数据方向控制。SFTP 文件传输权限不由此扩展变更。
+
 ## 6. SSH 允许面与保活
 
 当前 Agent 仅接受 `session` 和受限的 `direct-tcpip` 通道。`session` 只启动已授权的 `vnc` 或 `sftp` 子系统。Shell、命令执行、PTY、环境变量设置、X11、Agent 转发和远程端口转发不在允许范围内。未知请求必须按 SSH 规则拒绝；`want_reply` 为假时不发送请求响应。

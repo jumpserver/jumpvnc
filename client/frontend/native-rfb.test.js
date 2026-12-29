@@ -90,6 +90,51 @@ test('LibVNCServer Provide-only clipboard keeps Chinese text', () => {
   assert.deepEqual(sent, [['utf8', 'socket', [1], ['中文剪贴板']]]);
 });
 
+test('a denied outbound direction or view-only blocks standard and extended clipboard writes', () => {
+  for (const options of [{}, { notify: true }, { provide: false }]) {
+    const { client, sent } = fixture(options);
+    client.clipboardPolicy = { toRemote: false, toLocal: true };
+    client.clipboardPasteFrom('denied');
+    client.clipboardPolicy = { toRemote: true, toLocal: true };
+    client._viewOnly = true;
+    client.clipboardPasteFrom('view only');
+    assert.deepEqual(sent, []);
+  }
+});
+
+test('extended clipboard gates UTF-8 resync, Notify requests and cached replies independently', () => {
+  const REQUEST = 1 << 25;
+  class Base extends EventTarget {
+    _clipboardServerCapabilitiesActions = {};
+    _handleServerCutText() {
+      if (this._clipboardServerCapabilitiesFormats) {
+        this.requested = this._clipboardServerCapabilitiesActions[REQUEST];
+        this.replied = this._clipboardText;
+      } else {
+        this._clipboardServerCapabilitiesFormats = { 1: true };
+        this._clipboardServerCapabilitiesActions = { [REQUEST]: true };
+      }
+      return true;
+    }
+  }
+  for (const toRemote of [false, true]) for (const toLocal of [false, true]) {
+    const client = new (nativeRFB(Base))();
+    client.clipboardPolicy = { toRemote, toLocal };
+    let resyncs = 0;
+    client.addEventListener('clipboardcapabilities', () => resyncs++);
+    assert.equal(client._handleServerCutText(), true);
+    assert.equal(resyncs, Number(toRemote));
+    client._clipboardText = 'cached';
+    client._handleServerCutText();
+    assert.equal(client.requested, toLocal);
+    assert.equal(client.replied, toRemote ? 'cached' : null);
+    client.clipboardPolicy = { toRemote: false, toLocal: false };
+    client._handleServerCutText();
+    assert.equal(client.requested, false);
+    assert.equal(client.replied, null);
+  }
+});
+
 test('Mac Option remains Alt for Windows shortcuts instead of becoming a text keysym', () => {
   const events = [];
   class Base { _handleKeyEvent(...args) { events.push(args); } }
@@ -103,8 +148,8 @@ test('Mac Option remains Alt for Windows shortcuts instead of becoming a text ke
     [0xffea, 'AltRight', false], [0xffe9, 'AltLeft', false]]);
 });
 
-test('normal negotiation, old servers and input policy keep base behavior', () => {
-  for (const options of [{ notify: true }, { provide: false }, { text: false }, { viewOnly: true }, { connected: false }]) {
+test('normal negotiation, old servers and disconnected sessions keep base behavior', () => {
+  for (const options of [{ notify: true }, { provide: false }, { text: false }, { connected: false }]) {
     const { client, sent } = fixture(options);
     client.clipboardPasteFrom('text');
     assert.deepEqual(sent, [['base', 'text']]);

@@ -2,19 +2,42 @@ import { t } from './i18n.js';
 
 const normalize = text => text.replace(/\r\n|\r/g, '\n');
 
+export function updateClipboardControls($, rfb, automatic) {
+  const send = rfb.clipboardAllowed('toRemote');
+  const copy = rfb.clipboardAllowed('toLocal');
+  $('clipboard-send').disabled = !send;
+  $('clipboard-copy').disabled = !copy;
+  const blocked = !send && !copy;
+  $('clipboard-text').disabled = blocked;
+  if (blocked) {
+    $('clipboard-policy').textContent = '';
+    $('clipboard-text').value = '';
+    return t('viewer.clipboard.blocked');
+  }
+  $('clipboard-policy').textContent = !rfb.clipboardPolicy ? t('viewer.clipboard.unknown') :
+    !send ? t('viewer.clipboard.copyOnly') : !copy ? t('viewer.clipboard.sendOnly') : t('viewer.clipboard.both');
+  return automatic ? t('viewer.clipboard.autoSync') : t('viewer.clipboard.manual');
+}
+
 // Serialize native reads/writes so a delayed read cannot echo a remote update.
-export function clipboardSync({ read, prepare, send, automatic = () => true, changed = () => {}, report = () => {} }) {
+export function clipboardSync({
+  read, prepare, send, automatic = () => true, allowed = () => true, changed = () => {}, report = () => {},
+}) {
+  const autoSend = () => allowed('toRemote') && automatic();
   let stopped = false;
   let paused = false;
   let lastText;
   let queue = Promise.resolve();
   const enqueue = (action, onStop) => {
-    const next = queue.then(() => stopped ? onStop : action());
+    const next = queue.then(() => stopped ? onStop : action()).catch(error => {
+      if (stopped) return onStop;
+      throw error;
+    });
     queue = next.catch(() => {});
     return next;
   };
   function syncText(value, force) {
-    if (stopped || paused || !automatic() || !value.focused || !value.hasText) return;
+    if (stopped || paused || !autoSend() || !value.focused || !value.hasText) return;
     const text = normalize(value.text);
     if (!force && text === lastText) return;
     send(text);
@@ -27,7 +50,7 @@ export function clipboardSync({ read, prepare, send, automatic = () => true, cha
     pause(value) { paused = value; },
     sync(force = false) {
       return enqueue(async () => {
-        if (paused || !automatic()) return;
+        if (paused || !autoSend()) return;
         syncText(await read(), force);
       });
     },
@@ -36,7 +59,7 @@ export function clipboardSync({ read, prepare, send, automatic = () => true, cha
     paste(readPaste, current, preview, discard) {
       return enqueue(async () => {
         if (paused || !current()) return true;
-        const value = await readPaste(automatic());
+        const value = await readPaste(autoSend());
         if (stopped || paused || !current() || !value.focused) {
           if (value.files) discard?.(value.files.id);
           return true;
@@ -51,7 +74,7 @@ export function clipboardSync({ read, prepare, send, automatic = () => true, cha
     },
     receive(value, manual = false) {
       return enqueue(async () => {
-        if (paused) return;
+        if (paused || !allowed('toLocal')) return;
         const text = normalize(value);
         changed(text);
         if (!manual && !automatic()) return;
@@ -63,13 +86,14 @@ export function clipboardSync({ read, prepare, send, automatic = () => true, cha
     },
     send(value) {
       return enqueue(async () => {
+        if (paused || !allowed('toRemote')) return;
         const text = normalize(value);
-        if (!await prepare(text, automatic()) || stopped) return;
+        if (!await prepare(text, automatic()) || stopped || paused || !allowed('toRemote')) return;
         send(text);
         lastText = text;
         report(t('viewer.clipboard.sent'));
       });
     },
-    stop() { stopped = true; },
+    stop() { stopped = true; lastText = undefined; },
   };
 }

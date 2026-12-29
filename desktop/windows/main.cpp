@@ -749,6 +749,7 @@ int wmain(int argc, wchar_t **argv) {
     Options options;
     if (!parseOptions(argc, argv, options)) {
         fprintf(stderr, "Usage: svnc-desktop --listen 127.0.0.1:PORT --password-file PATH [--view-only] "
+                        "[--disable-clipboard-to-remote] [--disable-clipboard-to-local] "
                         "[--parent-pid PID] [--console-session ID [--rdp-session] --log-file PATH --sas-event NAME]\n");
         return 1;
     }
@@ -780,6 +781,8 @@ int wmain(int argc, wchar_t **argv) {
     }
     FILE *statusLog = consoleCapture || host ? stderr : stdout;
     viewOnly = options.viewOnly;
+    disableClipboardToRemote = options.disableClipboardToRemote;
+    disableClipboardToLocal = options.disableClipboardToLocal;
     confirmationEnabled = options.confirm;
     std::string password;
     if (!worker && !readPassword(options.passwordFile, password)) {
@@ -834,6 +837,7 @@ int wmain(int argc, wchar_t **argv) {
             workerMedia(false, false, 0, 0);
             return;
         }
+        clearClipboardCache(s);
         auto it = rfbGetClientIterator(s);
         while (auto cl = rfbClientIteratorNext(it))
             releaseKeys(cl);

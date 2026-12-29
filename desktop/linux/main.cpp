@@ -25,7 +25,7 @@
 
 static volatile sig_atomic_t running = 1;
 static void stop(int) { running = 0; }
-static bool viewOnly;
+static DesktopAccess accessPolicy;
 static bool desktopAvailable = true;
 static unsigned clientCount;
 static std::unique_ptr<DesktopBackend> backend;
@@ -50,7 +50,11 @@ static bool number(const char *text, unsigned limit, unsigned &value) {
 
 static bool options(int argc, char **argv, Options &out) {
     for (int i = 1; i < argc; ++i) {
-        if (!strcmp(argv[i], "--view-only") && !viewOnly) viewOnly = true;
+        if (!strcmp(argv[i], "--view-only") && !accessPolicy.viewOnly) accessPolicy.viewOnly = true;
+        else if (!strcmp(argv[i], "--disable-clipboard-to-remote") && accessPolicy.clipboardToRemote)
+            accessPolicy.clipboardToRemote = false;
+        else if (!strcmp(argv[i], "--disable-clipboard-to-local") && accessPolicy.clipboardToLocal)
+            accessPolicy.clipboardToLocal = false;
         else if (!strcmp(argv[i], "--listen") && !out.port && ++i < argc) {
             unsigned port;
             if (strncmp(argv[i], "127.0.0.1:", 10) || !number(argv[i] + 10, 65535, port)) return false;
@@ -116,7 +120,8 @@ static void pointer(int mask, int x, int y, rfbClientPtr cl) {
 }
 
 static void receiveClipboard(char *data, int size, rfbClientPtr cl, bool unicode) {
-    if (!backend || backend->isViewOnly() || cl->viewOnly || size < 0 || static_cast<size_t>(size) > kClipboardLimit) return;
+    if (!backend || !backend->canWriteClipboard() || cl->viewOnly || size < 0 ||
+        static_cast<size_t>(size) > kClipboardLimit) return;
     if (unicode && size && data[size - 1] == '\0') --size;
     std::string received = unicode ? std::string(data, size) : svncLatin1ToUTF8(data, size);
     if (received.size() > kClipboardLimit || !svncValidUTF8(received)) return;
@@ -148,7 +153,7 @@ static bool initDesktopBackend(bool isWayland, const std::string &stateDir,
     if (!isWayland) {
         displayKind = "x11";
         auto candidate = createX11Backend();
-        if (!candidate->init(viewOnly, width, height, error)) {
+        if (!candidate->init(accessPolicy, width, height, error)) {
             return false;
         }
         backend = std::move(candidate);
@@ -168,12 +173,13 @@ static bool initDesktopBackend(bool isWayland, const std::string &stateDir,
         error = dlerror();
         return false;
     }
-    auto init = reinterpret_cast<decltype(&svncInitWayland)>(dlsym(module, "svncInitWayland"));
+    // An old module cannot enforce clipboard permissions. Require the matching entry point.
+    auto init = reinterpret_cast<decltype(&svncInitWaylandV2)>(dlsym(module, "svncInitWaylandV2"));
     if (!init) {
         error = dlerror();
         return false;
     }
-    backend.reset(init(viewOnly, stateDir, width, height, displayKind, error));
+    backend.reset(init(accessPolicy, stateDir, width, height, displayKind, error));
     return backend != nullptr;
 #else
     error = "This build does not include Wayland support.";
@@ -186,7 +192,8 @@ int main(int argc, char **argv) {
     setvbuf(stderr, nullptr, _IONBF, 0);
     Options opts;
     if (!options(argc, argv, opts)) {
-        fprintf(stderr, "Usage: svnc-desktop --listen 127.0.0.1:PORT --password-file PATH [--view-only] [--parent-pid PID]\n");
+        fprintf(stderr, "Usage: svnc-desktop --listen 127.0.0.1:PORT --password-file PATH [--view-only] "
+                        "[--disable-clipboard-to-remote] [--disable-clipboard-to-local] [--parent-pid PID]\n");
         return 1;
     }
     struct sigaction action{};

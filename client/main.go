@@ -29,14 +29,15 @@ type Desktop struct {
 }
 
 type Connection struct {
-	ViewOnly  bool              `json:"viewOnly,omitempty"`
-	Retryable bool              `json:"retryable,omitempty"`
-	Auth      *AuthChallenge    `json:"auth,omitempty"`
-	HostKey   *HostKeyChallenge `json:"hostKey,omitempty"`
-	ID        string            `json:"id"`
-	URL       string            `json:"url"`
-	Password  string            `json:"password,omitempty"`
-	Files     bool              `json:"files"` // SSH supports a separate SFTP attempt after RFB connects.
+	ClipboardPolicy *ClipboardPolicy  `json:"clipboardPolicy,omitempty"`
+	ViewOnly        bool              `json:"viewOnly,omitempty"`
+	Retryable       bool              `json:"retryable,omitempty"`
+	Auth            *AuthChallenge    `json:"auth,omitempty"`
+	HostKey         *HostKeyChallenge `json:"hostKey,omitempty"`
+	ID              string            `json:"id"`
+	URL             string            `json:"url"`
+	Password        string            `json:"password,omitempty"`
+	Files           bool              `json:"files"` // SSH supports a separate SFTP attempt after RFB connects.
 }
 
 func (*Desktop) Defaults() Profile { return defaultProfile() }
@@ -93,7 +94,11 @@ func (d *Desktop) connect(p Profile, notify func(string)) (Connection, error) {
 		return Connection{}, err
 	}
 	d.current = s
-	return Connection{ID: s.id, URL: url, Password: password, Files: s.ssh != nil && !s.screenOnly.Load(), ViewOnly: s.screenOnly.Load()}, nil
+	viewOnly := s.screenOnly.Load()
+	return Connection{
+		ID: s.id, URL: url, Password: password, Files: s.ssh != nil && !viewOnly,
+		ViewOnly: viewOnly, ClipboardPolicy: s.clipboardPolicy,
+	}, nil
 }
 
 func (d *Desktop) Disconnect() { d.disconnect() }

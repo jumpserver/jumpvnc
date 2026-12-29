@@ -209,6 +209,12 @@ func (s *Server) serveConn(ctx context.Context, raw net.Conn, log *slog.Logger) 
 				allowed = true
 				payload = sftpLocation(s.cfg.SFTP)
 			}
+			if req.Type == "clipboard-policy@jumpvnc" && len(req.Payload) == 0 && s.cfg.SSH.AllowVNC {
+				if policy := s.clipboardPolicy(ctx); policy != nil {
+					allowed = true
+					payload, _ = json.Marshal(policy)
+				}
+			}
 			if req.WantReply {
 				req.Reply(allowed, payload)
 			}

@@ -45,6 +45,7 @@ func confirmedGateway(t *testing.T, decision sshgateway.Decision, viewOnly bool,
 		c.SSH.User = "vncuser"
 		c.SSH.PasswordFile = file
 		c.SSH.AuthorizedKeysFile = ""
+		c.VNC.Engine = "libvncserver"
 		c.VNC.Confirmation = "always"
 		c.VNC.ConnectToRDPSession = approved.RDP
 		c.VNC.ViewOnly = viewOnly
@@ -83,12 +84,22 @@ func TestConfirmationGatesDesktopAndFiles(t *testing.T) {
 			if ok, _, _ := c.SendRequest("sftp-location@jumpvnc", true, nil); ok {
 				t.Fatal("leaked SFTP root")
 			}
+			if ok, _, _ := c.SendRequest("clipboard-policy@jumpvnc", true, nil); ok {
+				t.Fatal("clipboard permission reported before approval")
+			}
 			ok, reply, err := c.SendRequest("svnc-confirm@jumpvnc", true, nil)
 			if err != nil || !ok || string(reply) != string(tc.want) {
 				t.Fatalf("reply %q, %v", reply, err)
 			}
 			if ok, _, _ := c.SendRequest("svnc-confirm@jumpvnc", true, nil); ok {
 				t.Fatal("reused approval")
+			}
+			wantPolicy := map[sshgateway.Decision]string{
+				sshgateway.View:    `{"toRemote":false,"toLocal":false}`,
+				sshgateway.Control: `{"toRemote":true,"toLocal":true}`,
+			}[tc.want]
+			if ok, data, err := c.SendRequest("clipboard-policy@jumpvnc", true, nil); err != nil || ok != (wantPolicy != "") || string(data) != wantPolicy {
+				t.Fatalf("clipboard policy after %s: %t, %q, %v", tc.want, ok, data, err)
 			}
 			files, err := sftp.NewClient(c)
 			if (err == nil) != (tc.want == sshgateway.Control) {

@@ -6,7 +6,7 @@
   - 支持 `ext-image-copy-capture-v1` + `zwp-virtual-keyboard-v1` + `zwlr-virtual-pointer-v1` 的合成器（如 Hyprland / wlroots 系）：自动走原生 Wayland 后端（含独立光标捕获和 `ext-data-control-v1` 双向剪贴板），无需授权弹窗。
   - GNOME（Mutter）与 KDE Plasma 6（KWin）等合成器：自动走 `xdg-desktop-portal`（`RemoteDesktop` + `ScreenCast` + `Clipboard`）+ PipeWire 后端，支持 `persist_mode = 2` 持久保存 `restore_token`（保存在密码文件同级的私有状态目录，权限 `0600`），并支持通过 `SVNC_WAYLAND_BACKEND=portal|direct` 手动指定后端。
 
-Go Agent 仍负责 SSH、公钥授权、审计、SFTP 和后端生命周期。
+Go Agent 仍负责 SSH、公钥授权、审计、SFTP 和后端生命周期。Wayland 环境升级时需同步更新 `svnc-desktop` 和 `svnc-wayland.so`。主程序会拒绝加载不支持剪贴板方向权限的旧模块。
 
 客户端视频模式优先协商 H.264（RFB 编码 50），沿用现有 SSH 桌面通道，无需额外端口。后端通过 FFmpeg 优先尝试 NVIDIA NVENC，再尝试当前用户可访问的 VAAPI render 节点；初始化失败、编码失败或编码器缓冲画面时，自动回退 `libx264` 软件编码。硬编运行失败时用当前画面重建软件 IDR，并通知客户端重置解码器。软件编码也失败时先发一个完整 Raw 矩形，再恢复普通 RFB 编码。
 
@@ -56,6 +56,7 @@ NVENC/VAAPI 另需相应 GPU 驱动及设备访问权限，程序不会修改权
 - 共享默认 X screen 的整个根窗口；支持 TrueColor 像素格式。后端不自行创建虚拟桌面，也不提供显示器选择或登录界面。无显示器机器可由部署侧使用 [Xvfb + Xfce](../../deployments/linux/README.md) 提供桌面。
 - 键鼠、垂直/水平滚轮、真实光标形状/位置；每个连接跟踪按键/按钮，断线释放其持有的输入。键盘使用当前 XKB 映射，未映射的 Unicode 字符需通过剪贴板粘贴。
 - `view_only: true` 禁止键鼠和客户端剪贴板写入，SFTP 权限独立配置。
+- 在 `vnc` 配置中设置 `disable_clipboard_to_remote: true` 或 `disable_clipboard_to_local: true` 即可独立禁止对应 RFB 文本方向，默认均为 `false`。重启 Agent 和后端后生效，对旧版 Viewer 也有效。
 - 双向 UTF-8 文本剪贴板，兼容旧客户端 Latin-1。只共享 `CLIPBOARD`，不共享 `PRIMARY`、文件或图像。文本上限为 64 KiB，不支持 X11 INCR 大文本传输。
 - 根窗口尺寸变化使用 NewFBSize 通知支持的客户端；不支持的客户端需重连。X 连接丢失会使后端退出，由 Agent/进程管理器恢复。
 - 最多约每 33ms 全屏读取一次，64×64 分块比较后只标记变化区域。尚未采用 MIT-SHM/XDamage，也没有建立性能优势结论。
@@ -90,3 +91,11 @@ SVNC_RFB_TEST_BINARY=/tmp/svnc-rfb.test SVNC_TEST_H264_ODD_GEOMETRY=1 \
 2026-11-24 本地 Debian 13 arm64 和 amd64 隔离环境构建通过，两种架构分别验证 180 帧即时编解码（含 802×602 非宏块对齐尺寸）。arm64 的 Xvfb 实际 SSH/RFB 传输、H.264 解码、编码切换、客户端限制、断线回收、奇数尺寸回退、键鼠、剪贴板和 SFTP 均通过。amd64 在容器模拟环境运行；本轮没有真实 Linux GPU，不能据此确认硬编性能。
 
 本目录代码采用 GPL-2.0-or-later。分发时附带 COPYING 并提供对应源码/构建脚本，依赖许可与源码要求按所用发行版/构建产物准备。
+
+剪贴板方向实测脚本（仅可在独立 Xvfb 内运行，使用 `xclip` 与 OpenSSL 3）：
+
+```sh
+JUMPVNC_CLIPBOARD_SMOKE_XVFB=1 xvfb-run -a python3 desktop/linux/clipboard_policy_smoke.py /path/to/svnc-desktop
+```
+
+使用标准 RFB Latin-1 与 ExtendedClipboard UTF-8 分别验证四种方向组合和只读模式。

@@ -497,3 +497,33 @@ func TestPasswordAccountOpensDesktop(t *testing.T) {
 		t.Fatal("desktop greeting", err)
 	}
 }
+
+func TestClipboardPolicyRequest(t *testing.T) {
+	for _, tc := range []struct {
+		engine                                string
+		viewOnly, disableRemote, disableLocal bool
+		want                                  string
+	}{
+		{"libvncserver", false, false, false, `{"toRemote":true,"toLocal":true}`},
+		{"libvncserver", false, true, false, `{"toRemote":false,"toLocal":true}`},
+		{"libvncserver", false, false, true, `{"toRemote":true,"toLocal":false}`},
+		{"libvncserver", false, true, true, `{"toRemote":false,"toLocal":false}`},
+		{"libvncserver", true, false, false, `{"toRemote":false,"toLocal":true}`},
+		{"external", false, false, false, ""},
+	} {
+		client, _, _ := startGateway(t, "disabled", func(c *config.Config) {
+			c.VNC.Engine = tc.engine
+			c.VNC.ViewOnly = tc.viewOnly
+			c.VNC.DisableClipboardToRemote = tc.disableRemote
+			c.VNC.DisableClipboardToLocal = tc.disableLocal
+		})
+		ok, data, err := client.SendRequest("clipboard-policy@jumpvnc", true, nil)
+		if err != nil || ok != (tc.want != "") || string(data) != tc.want {
+			t.Fatalf("unexpected clipboard response: %t, %s, %v", ok, data, err)
+		}
+		ok, _, err = client.SendRequest("clipboard-policy@jumpvnc", true, []byte{1})
+		if err != nil || ok {
+			t.Fatal("accepted malformed clipboard policy request")
+		}
+	}
+}

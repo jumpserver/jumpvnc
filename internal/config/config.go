@@ -53,16 +53,35 @@ type VNCCompatibility struct {
 }
 
 type VNC struct {
-	ConnectToRDPSession   bool             `yaml:"connect_to_rdp_session,omitempty"`
-	Confirmation          string           `yaml:"confirmation,omitempty"`
-	ConfirmSeconds        int              `yaml:"confirm_seconds,omitempty"`
-	Compatibility         VNCCompatibility `yaml:"compatibility"`
-	Engine                string           `yaml:"engine"`
-	Listen                string           `yaml:"listen"`
-	Executable            string           `yaml:"executable"`
-	PasswordFile          string           `yaml:"password_file"`
-	ViewOnly              bool             `yaml:"view_only"`
-	StartupTimeoutSeconds int              `yaml:"startup_timeout_seconds"`
+	ConnectToRDPSession      bool             `yaml:"connect_to_rdp_session,omitempty"`
+	Confirmation             string           `yaml:"confirmation,omitempty"`
+	ConfirmSeconds           int              `yaml:"confirm_seconds,omitempty"`
+	Compatibility            VNCCompatibility `yaml:"compatibility"`
+	Engine                   string           `yaml:"engine"`
+	Listen                   string           `yaml:"listen"`
+	Executable               string           `yaml:"executable"`
+	PasswordFile             string           `yaml:"password_file"`
+	ViewOnly                 bool             `yaml:"view_only"`
+	DisableClipboardToRemote bool             `yaml:"disable_clipboard_to_remote,omitempty"`
+	DisableClipboardToLocal  bool             `yaml:"disable_clipboard_to_local,omitempty"`
+	StartupTimeoutSeconds    int              `yaml:"startup_timeout_seconds"`
+}
+
+// ClipboardPolicy describes the direction of RFB text, not SFTP file permissions.
+type ClipboardPolicy struct {
+	ToRemote bool `json:"toRemote"`
+	ToLocal  bool `json:"toLocal"`
+}
+
+func (v VNC) ClipboardPolicy() *ClipboardPolicy {
+	if v.Engine != "libvncserver" && v.Engine != "tigervnc" {
+		return nil // An external VNC server controls its own clipboard.
+	}
+	// With confirmation, view-only always yields a screen-only grant.
+	return &ClipboardPolicy{
+		ToRemote: !v.ViewOnly && !v.DisableClipboardToRemote,
+		ToLocal:  !v.DisableClipboardToLocal && !(v.ViewOnly && v.ConfirmationEnabled()),
+	}
 }
 
 func (v VNC) ConfirmationEnabled() bool {
@@ -295,6 +314,9 @@ func (c Config) validate() error {
 	}
 	if c.VNC.StartupTimeoutSeconds < 1 || c.VNC.StartupTimeoutSeconds > 120 {
 		return errors.New("vnc.startup_timeout_seconds must be between 1 and 120")
+	}
+	if (c.VNC.DisableClipboardToRemote || c.VNC.DisableClipboardToLocal) && c.VNC.ClipboardPolicy() == nil {
+		return errors.New("clipboard direction policy requires LibVNCServer or TigerVNC; configure other VNC servers directly")
 	}
 	switch c.VNC.Engine {
 	case "external":

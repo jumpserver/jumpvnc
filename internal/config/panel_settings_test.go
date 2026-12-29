@@ -36,7 +36,7 @@ func TestFilePanelCannotExposeConfigurationOrCredentials(t *testing.T) {
 }
 
 func TestConnectionSettings(t *testing.T) {
-	original := []byte("ssh:\n  user: vncuser\n  host_key_file: host\n  password_file: password\n  allow_vnc: true\nvnc:\n  engine: libvncserver\n  executable: backend\n")
+	original := []byte("ssh:\n  user: vncuser\n  host_key_file: host\n  password_file: password\n  allow_vnc: true\nvnc:\n  engine: libvncserver\n  executable: backend\n  disable_clipboard_to_local: true\n")
 	if cfg, err := decodeSettings(bytes.NewReader(original)); err != nil || cfg.VNC.ConnectToRDPSession {
 		t.Fatalf("existing installations must default to the physical console: %v", err)
 	}
@@ -48,7 +48,7 @@ func TestConnectionSettings(t *testing.T) {
 					t.Fatal(err)
 				}
 				cfg, err := decodeSettings(bytes.NewReader(data))
-				if err != nil || cfg.VNC.ConnectToRDPSession != rdp || cfg.VNC.Confirmation != mode || cfg.VNC.ConfirmSeconds != seconds || cfg.SSH.PasswordFile != "password" {
+				if err != nil || !cfg.VNC.DisableClipboardToLocal || cfg.VNC.ConnectToRDPSession != rdp || cfg.VNC.Confirmation != mode || cfg.VNC.ConfirmSeconds != seconds || cfg.SSH.PasswordFile != "password" {
 					t.Fatalf("settings round trip: %s %v", data, err)
 				}
 				original = data

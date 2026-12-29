@@ -9,6 +9,7 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
+	"github.com/jumpserver/jumpvnc/internal/config"
 	"github.com/jumpserver/jumpvnc/internal/vnc"
 )
 
@@ -37,6 +38,18 @@ type access struct {
 func restricted(ctx context.Context) bool {
 	a, _ := ctx.Value(accessKey{}).(*access)
 	return a != nil && a.allowed.Load() && a.view
+}
+
+func (s *Server) clipboardPolicy(ctx context.Context) *config.ClipboardPolicy {
+	if a, _ := ctx.Value(accessKey{}).(*access); a != nil {
+		if !a.allowed.Load() || a.filesOnly {
+			return nil
+		}
+		if a.view {
+			return &config.ClipboardPolicy{}
+		}
+	}
+	return s.cfg.VNC.ClipboardPolicy()
 }
 
 func allowFiles(ctx context.Context) bool {

@@ -4,9 +4,9 @@
 #include <cstdio>
 #include <cstdlib>
 
-extern "C" DesktopBackend *svncInitWayland(bool viewOnly, const std::string &stateDir,
-                                          int &width, int &height, const char *&displayKind,
-                                          std::string &error) {
+extern "C" DesktopBackend *svncInitWaylandV2(DesktopAccess access, const std::string &stateDir,
+                                            int &width, int &height, const char *&displayKind,
+                                            std::string &error) {
     const char *overrideMode = getenv("SVNC_WAYLAND_BACKEND");
     bool unknownMode = false;
     auto mode = svncParseWaylandBackendMode(overrideMode, &unknownMode);
@@ -17,7 +17,7 @@ extern "C" DesktopBackend *svncInitWayland(bool viewOnly, const std::string &sta
     std::unique_ptr<DesktopBackend> backend;
     auto start = [&](std::unique_ptr<DesktopBackend> candidate, const char *kind) {
         SvncWaylandInitAttempt attempt;
-        attempt.ok = candidate->init(viewOnly, width, height, attempt.error);
+        attempt.ok = candidate->init(access, width, height, attempt.error);
         if (attempt.ok) {
             displayKind = kind;
             backend = std::move(candidate);
@@ -35,7 +35,7 @@ extern "C" DesktopBackend *svncInitWayland(bool viewOnly, const std::string &sta
 #endif
 #ifdef SVNC_HAVE_WAYLAND
     constexpr bool haveDirect = true;
-    auto supportsDirect = [&] { return waylandSupportsDirectCapture(viewOnly); };
+    auto supportsDirect = [&] { return waylandSupportsDirectCapture(access.viewOnly); };
     auto tryDirect = [&] {
         auto attempt = start(createWaylandBackend(), "wayland");
         if (!attempt.ok && mode == SvncWaylandBackendMode::Auto && havePortal) {

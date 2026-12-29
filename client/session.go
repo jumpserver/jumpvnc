@@ -20,6 +20,7 @@ import (
 )
 
 type session struct {
+	clipboardPolicy    *ClipboardPolicy
 	screenOnly         atomic.Bool
 	notifyConfirmation func(string)
 	id                 string
@@ -93,6 +94,7 @@ func openSessionWithConfirmation(dial context.Context, p Profile, notify func(st
 			s.close()
 			return nil, "", err
 		}
+		s.clipboardPolicy = s.lookupClipboardPolicy(dial)
 	}
 	if p.Transport == "subsystem" && p.launchKey == nil && !s.screenOnly.Load() {
 		target := p

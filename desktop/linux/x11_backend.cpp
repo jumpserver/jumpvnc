@@ -29,11 +29,13 @@ struct X11Clipboard {
     Window window = 0;
     Atom selection = 0, utf8 = 0, targets = 0, property = 0;
     int fixesEvent = 0;
+    bool toLocal = true;
     bool pending = false, dirty = false, triedLatin = false, invalidated = false;
     uint64_t deadline = 0;
     std::string text;
 
-    bool init(Display *d, Window r) {
+    bool init(Display *d, Window r, bool readClipboard) {
+        toLocal = readClipboard;
         display = d;
         root = r;
         int error;
@@ -43,6 +45,7 @@ struct X11Clipboard {
         targets = XInternAtom(display, "TARGETS", False);
         property = XInternAtom(display, "SVNC_CLIPBOARD", False);
         window = XCreateSimpleWindow(display, root, -1, -1, 1, 1, 0, 0, 0);
+        if (!toLocal) return window != 0;
         XFixesSelectSelectionInput(display, window, selection,
             XFixesSetSelectionOwnerNotifyMask | XFixesSelectionWindowDestroyNotifyMask |
             XFixesSelectionClientCloseNotifyMask);
@@ -83,7 +86,7 @@ struct X11Clipboard {
     }
 
     void event(const XEvent &event) {
-        if (event.type == fixesEvent + XFixesSelectionNotify) {
+        if (toLocal && event.type == fixesEvent + XFixesSelectionNotify) {
             auto &selectionEvent = *reinterpret_cast<const XFixesSelectionNotifyEvent *>(&event);
             if (selectionEvent.owner != window) fetch();
         } else if (event.type == SelectionRequest) {
@@ -137,7 +140,7 @@ struct X11Clipboard {
 
     void poll(rfbScreenInfoPtr screen) {
         if (pending && svncMonotonicMillis() > deadline) pending = false;
-        svncSyncClipboard(screen, text, dirty, invalidated);
+        svncSyncClipboard(screen, toLocal, text, dirty, invalidated);
     }
 };
 
@@ -151,8 +154,8 @@ public:
         return "capture.unavailable: waiting for X11 display recovery";
     }
 
-    bool init(bool viewOnly, int &width, int &height, std::string &error) override {
-        viewOnly_ = viewOnly;
+    bool init(DesktopAccess access, int &width, int &height, std::string &error) override {
+        access_ = access;
         display_ = XOpenDisplay(nullptr);
         if (!display_) {
             error = "Cannot open X11 DISPLAY; run as the logged-in desktop user with XAUTHORITY.";
@@ -162,7 +165,7 @@ public:
         root_ = DefaultRootWindow(display_);
         int event, err, major, minor;
         if (!XTestQueryExtension(display_, &event, &err, &major, &minor) ||
-            !dimensions(width, height) || !clipboard_.init(display_, root_)) {
+            !dimensions(width, height) || !clipboard_.init(display_, root_, access_.clipboardToLocal)) {
             error = "A TrueColor X11 desktop with XTEST and XFIXES is required.";
             shutdown();
             return false;
@@ -295,7 +298,7 @@ public:
     }
 
     void sendKey(rfbBool down, rfbKeySym sym, rfbClientPtr cl, bool available) override {
-        if (!available || viewOnly_ || cl->viewOnly || !cl->clientData) return;
+        if (!available || access_.viewOnly || cl->viewOnly || !cl->clientData) return;
         auto &state = *static_cast<ClientInput *>(cl->clientData);
         auto held = state.keys.find(sym);
         if (!down) {
@@ -328,7 +331,7 @@ public:
     }
 
     void sendPointer(int mask, int x, int y, rfbClientPtr cl, bool available) override {
-        if (!available || viewOnly_ || cl->viewOnly || !cl->clientData) return;
+        if (!available || access_.viewOnly || cl->viewOnly || !cl->clientData) return;
         auto &state = *static_cast<ClientInput *>(cl->clientData);
         const auto update = state.updatePointer(mask, x, y, cl->screen, buttonOwners_);
         if (!update.move && !update.released) return;
@@ -343,7 +346,7 @@ public:
     }
 
     void setClipboardText(const std::string &utf8Text) override {
-        clipboard_.setText(utf8Text);
+        if (canWriteClipboard()) clipboard_.setText(utf8Text);
     }
 
 private:

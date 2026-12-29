@@ -16,7 +16,7 @@ import { unlockControls } from './windows-unlock.js';
 import { videoRFB } from './video-rfb.js';
 import { backgroundFiles, fileLocationPath, fileLocationInfo, fileActions, bindFileDrop } from './file-location.js';
 import { automaticClipboard, cursorPreference, displayPreference, writePreference } from './preferences.js';
-import { clipboardSync } from './clipboard.js';
+import { clipboardSync, updateClipboardControls } from './clipboard.js';
 import { desktopDisconnectMessage, desktopDisconnectState } from './windows-recovery.js';
 import { fileList } from './file-list.js';
 import { fileTransfers } from './file-transfer.js';
@@ -116,12 +116,16 @@ function stopClipboard() {
   clearTimeout(clipboardTimer);
   clipboard?.stop();
   clipboard = undefined;
+  $('clipboard-text').value = '';
+  $('clipboard-status').textContent = '';
+  $('clipboard-toggle').title = t('viewer.toolbar.clipboard');
 }
 
 function startClipboard(rfb, id) {
   stopClipboard();
   const sync = clipboard = clipboardSync({
     automatic: canSyncClipboard,
+    allowed: direction => rfb.clipboardAllowed(direction),
     read: () => call('ReadClipboard', id),
     prepare: (text, copyToLocal) => call('PrepareClipboardText', id, text, copyToLocal),
     send: text => rfb.clipboardPasteFrom(text),
@@ -134,7 +138,7 @@ function startClipboard(rfb, id) {
     const current = () => clipboard === sync && foreground && foregroundRevision === revision &&
       connected && !rfb.viewOnly && !document.querySelector('dialog[open]');
     if (!current()) return true;
-    if (!plain && !canSyncClipboard()) return false;
+    if (!plain && (!canSyncClipboard() || !rfb.clipboardAllowed('toRemote'))) return false;
     const discard = token => call('CancelClipboardFiles', id, token).catch(() => {});
     try {
       return await sync.paste(includeText => call('PasteClipboard', id, includeText, plain), current, selection => {
@@ -163,11 +167,7 @@ function startClipboard(rfb, id) {
 }
 
 function syncClipboardMode() {
-  const enabled = canSyncClipboard();
-  const description = $('clipboard-description');
-  description.dataset.i18n = enabled ? 'viewer.clipboard.description' : 'viewer.clipboard.manualDescription';
-  description.textContent = t(description.dataset.i18n);
-  if (clipboard) clipboardStatus(enabled ? t('viewer.clipboard.autoSync') : t('viewer.clipboard.manual'));
+  if (clipboard) clipboardStatus(updateClipboardControls($, client, canSyncClipboard()));
 }
 
 function showPanel(name) {
@@ -623,6 +623,7 @@ function attachDesktop(profile, connection) {
     credentials: connection.password ? { username: profile.vncUsername, password: connection.password } : {},
   });
   client = rfb;
+  rfb.clipboardPolicy = connection.clipboardPolicy;
   rfb.setForeground(foreground);
   const current = () => client === rfb;
   let desktopName = '';
@@ -646,8 +647,7 @@ function attachDesktop(profile, connection) {
   rfb.scaleViewport = true;
   rfb.addEventListener('clipboard', ({ detail }) => {
     if (!current() || !connected || screenOnly) return;
-    if (clipboard) clipboard.receive(detail.text).catch(clipboardError);
-    else $('clipboard-text').value = detail.text;
+    clipboard?.receive(detail.text).catch(clipboardError);
   });
   rfb.addEventListener('clipboardcapabilities', () => {
     if (current() && connected) clipboard?.sync(true).catch(clipboardError);
@@ -746,7 +746,6 @@ function resetDesktop(message = '', detail = '') {
   if ($('host-key-dialog').open) $('host-key-dialog').close();
   if ($('drop-dialog').open) $('drop-dialog').close();
   if ($('clipboard-dialog').open) $('clipboard-dialog').close();
-  $('clipboard-text').value = '';
   const rfb = client;
   client = undefined;
   rfb?.disconnect();
