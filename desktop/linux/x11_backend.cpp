@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // X11 desktop adapter. SSH, authorization, audit and file transfer belong to the Go Agent.
 #include "backend.h"
+#include "../performance_status.h"
 #include <X11/Xatom.h>
 #include <X11/XKBlib.h>
 #include <X11/Xlib.h>
@@ -197,6 +198,7 @@ public:
         svncResizeFramebuffer(screen, pixels, width, height);
         XSync(display_, False);
         gXError = 0;
+        const auto started = PerformanceClock::now();
         XImage *image = XGetImage(display_, root_, 0, 0, width, height, AllPlanes, ZPixmap);
         if (!image || gXError) {
             if (image) XDestroyImage(image);
@@ -226,6 +228,7 @@ public:
                 }
             }
         }
+        svncPerformanceCapture(3, performanceMicros(started));
         const char *data = direct ? image->data : converted.data();
         size_t stride = direct ? static_cast<size_t>(image->bytes_per_line) : static_cast<size_t>(width) * 4;
         for (int y = 0; y < height; y += 64) {

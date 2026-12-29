@@ -1,10 +1,17 @@
 package main
 
 import (
+	"context"
+	"encoding/json"
 	"errors"
 	"io"
+	"path/filepath"
 	"slices"
+	"strings"
 	"time"
+	"unicode/utf8"
+
+	"github.com/egoist/mygo"
 )
 
 type rttSample struct {
@@ -22,14 +29,20 @@ func (s *session) recordRTT(now time.Time, delay time.Duration) {
 	s.rttHistory = append(s.rttHistory, rttSample{now, delay})
 }
 
+type RTTPoint struct {
+	AgeMillis int64   `json:"ageMillis"`
+	RTTMillis float64 `json:"rttMillis"`
+}
+
 type Performance struct {
-	RTTMedianMillis *float64 `json:"rttMedianMillis"`
-	RTTMaxMillis    *float64 `json:"rttMaxMillis"`
-	ID              string   `json:"id"`
-	ElapsedSeconds  float64  `json:"elapsedSeconds"`
-	ReceivedBytes   int64    `json:"receivedBytes"`
-	SentBytes       int64    `json:"sentBytes"`
-	RTTMillis       *float64 `json:"rttMillis"`
+	RTTHistory      []RTTPoint `json:"rttHistory"`
+	RTTMedianMillis *float64   `json:"rttMedianMillis"`
+	RTTMaxMillis    *float64   `json:"rttMaxMillis"`
+	ID              string     `json:"id"`
+	ElapsedSeconds  float64    `json:"elapsedSeconds"`
+	ReceivedBytes   int64      `json:"receivedBytes"`
+	SentBytes       int64      `json:"sentBytes"`
+	RTTMillis       *float64   `json:"rttMillis"`
 }
 
 // Performance only counts the VNC channel, excluding SFTP and SSH overhead.
@@ -44,10 +57,67 @@ func (d *Desktop) Performance(id string) (Performance, error) {
 	return s.performance(time.Now()), nil
 }
 
+func validDiagnosticSamples(data string) bool {
+	var samples []json.RawMessage
+	if len(data) > 256<<10 || !utf8.ValidString(data) || json.Unmarshal([]byte(data), &samples) != nil ||
+		len(samples) == 0 || len(samples) > 60 {
+		return false
+	}
+	for _, sample := range samples {
+		if sample[0] != '{' {
+			return false
+		}
+	}
+	return true
+}
+
+func (v *Viewer) ExportDiagnostics(ctx context.Context, id, title, data string) (bool, error) {
+	active := func() bool {
+		if _, err := v.callerSession(ctx, id); err != nil {
+			return false
+		}
+		v.mu.RLock()
+		defer v.mu.RUnlock()
+		return ctx.Err() == nil && v.front != nil && v.front == mygo.CallerPage(ctx)
+	}
+	win := mygo.CallerWindow(ctx)
+	if !active() || win == nil || !win.IsFocused() {
+		return false, errors.New("inactive viewer")
+	}
+	if !validDiagnosticSamples(data) {
+		return false, errors.New("invalid diagnostic samples")
+	}
+	filename, err := mygo.Dialog.Save(mygo.SaveDialogOptions{
+		Parent: win, Title: title, DefaultPath: time.Now().Format("jumpvnc-20060102-150405.json"),
+		Filters: []mygo.FileFilter{{Name: "JSON", Extensions: []string{"json"}}},
+	})
+	if err != nil || filename == "" {
+		return false, err
+	}
+	// The desktop can close or reconnect while the native chooser is open.
+	if !active() {
+		return false, errors.New("inactive viewer")
+	}
+	if !strings.EqualFold(filepath.Ext(filename), ".json") {
+		return false, errors.New("expected a .json file")
+	}
+	err = writeConnectionFile(filename, []byte(data))
+	return err == nil, err
+}
+
 func (s *session) performance(now time.Time) Performance {
 	p := Performance{
 		ID: s.id, ElapsedSeconds: now.Sub(s.started).Seconds(),
 		ReceivedBytes: s.received.Load(), SentBytes: s.sent.Load(),
+	}
+	// Direct VNC has no SSH keepalive. Don't refresh an idle socket's last estimate.
+	if total := p.ReceivedBytes + p.SentBytes; s.directTCP != nil && s.sampledBytes.Swap(total) != total {
+		if raw, err := s.directTCP.SyscallConn(); err == nil {
+			var delay time.Duration
+			if err := raw.Control(func(fd uintptr) { delay = tcpRTT(fd) }); err == nil && delay > 0 {
+				s.recordRTT(now, delay)
+			}
+		}
 	}
 	s.rttMu.RLock()
 	defer s.rttMu.RUnlock()
@@ -55,10 +125,13 @@ func (s *session) performance(now time.Time) Performance {
 		millis := float64(s.rtt) / float64(time.Millisecond)
 		p.RTTMillis = &millis
 	}
-	var delays []float64
+	p.RTTHistory = make([]RTTPoint, 0, len(s.rttHistory))
+	delays := make([]float64, 0, len(s.rttHistory))
 	for _, sample := range s.rttHistory {
-		if now.Sub(sample.at) < time.Minute {
-			delays = append(delays, float64(sample.delay)/float64(time.Millisecond))
+		if age := now.Sub(sample.at); age < time.Minute {
+			millis := float64(sample.delay) / float64(time.Millisecond)
+			p.RTTHistory = append(p.RTTHistory, RTTPoint{AgeMillis: max(0, age.Milliseconds()), RTTMillis: millis})
+			delays = append(delays, millis)
 		}
 	}
 	if n := len(delays); n > 0 {

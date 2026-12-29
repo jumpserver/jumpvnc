@@ -3,6 +3,7 @@
 #define NOMINMAX
 #include <winsock2.h>
 #include "h264_bridge.h"
+#include "../performance_status.h"
 #include "h264_encoder.h"
 #include "video_region.h"
 #include <cstdio>
@@ -85,6 +86,7 @@ extern "C" rfbBool svncH264Send(rfbClientPtr cl, int x, int y, int w, int h) {
     video.lastFrame = now;
     std::vector<uint8_t> bytes;
     const auto pixels = reinterpret_cast<const uint8_t*>(cl->screen->frameBuffer);
+    const auto encodeStarted = PerformanceClock::now();
     ok = ok && video.encoder.encode(pixels + size_t(rect.top) * cl->screen->paddedWidthInBytes + rect.left * 4,
                                      cl->screen->paddedWidthInBytes, now * 10000, bytes);
     if (!ok) {
@@ -97,6 +99,7 @@ extern "C" rfbBool svncH264Send(rfbClientPtr cl, int x, int y, int w, int h) {
         cl->preferredEncoding = fallback;
         return rfbSendRectEncodingRaw(cl, x, y, w, h);
     }
+    const auto encodeMicros = performanceMicros(encodeStarted);
     const auto encodeMs = GetTickCount64() - now;
     video.encodeMs += encodeMs;
     if (video.generation != video.encoder.generation()) {
@@ -136,6 +139,7 @@ extern "C" rfbBool svncH264Send(rfbClientPtr cl, int x, int y, int w, int h) {
     dword(16, flags);
     video.reset = false;
     const auto writeStarted = GetTickCount64();
+    const auto writeClock = PerformanceClock::now();
     if (rfbWriteExact(cl, reinterpret_cast<char*>(header), sizeof(header)) < 0 ||
         (!bytes.empty() && rfbWriteExact(cl, reinterpret_cast<const char*>(bytes.data()),
                                         static_cast<int>(bytes.size())) < 0)) {
@@ -143,6 +147,8 @@ extern "C" rfbBool svncH264Send(rfbClientPtr cl, int x, int y, int w, int h) {
         return FALSE;
     }
     video.writeOverBudget = (GetTickCount64() - writeStarted) * video.encoder.fps > 1000;
+    svncPerformanceVideo(cl, encodeMicros, performanceMicros(writeClock), bytes.size(),
+                         video.encoder.hardware(), video.encoder.fps);
     rfbStatRecordEncodingSent(cl, 50, static_cast<int>(sizeof(header) + bytes.size()),
                               rect.area() * 4);
     return TRUE;

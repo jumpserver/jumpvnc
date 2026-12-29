@@ -6,6 +6,29 @@ const encodingNames = new Map([
 ]);
 export const captureStatusEncoding = 0x4a564350; // JumpVNC "JVCP"
 export const cursorStatusEncoding = 0x4a564353; // JVCS: capture method (low nibble), cursor presentation (high nibble)
+export const qualityEncoding = 0x4a565131; // JVQ1, fixed 32-byte report
+
+function readQuality(bytes) {
+  const data = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const interval = data.getUint32(4);
+  if (bytes[0] !== 1 || interval < 1000 || interval > 2500) return null;
+  const samples = data.getUint16(24);
+  const value = (offset, divisor) => {
+    const n = data.getUint32(offset);
+    return n === 0xffffffff ? null : n / divisor;
+  };
+  return {
+    method: ['Unavailable', 'DXGI', 'GDI', 'X11', 'Wayland'][bytes[1]],
+    encoder: [null, 'Software', 'Hardware'][bytes[2]],
+    fps: bytes[3],
+    captureMillis: data.getUint16(30) ? value(8, 1000) : null,
+    encodeMillis: samples ? value(12, 1000) : null,
+    writeMillis: samples ? value(16, 1000) : null,
+    videoMbps: samples && bytes[2] ? value(20, 1e6) : null,
+    encodeOver: samples && data.getUint16(26) >= samples / 2,
+    writeOver: samples && data.getUint16(28) >= samples / 2,
+  };
+}
 
 // Adapter for the pinned noVNC 1.7.0 internals. It observes the decoder and
 // Canvas calls without changing protocol parsing, update requests or rendering.
@@ -41,10 +64,19 @@ export function measureRFB(BaseRFB, clock = () => performance.now()) {
 
     _handleRect() {
       const encoding = this._FBU.encoding;
+      if (encoding === qualityEncoding) {
+        if (this._sock.rQwait('JumpVNC quality', 32)) return false;
+        const bytes = this._sock.rQshiftBytes(32, false);
+        const { x, y, width, height } = this._FBU;
+        this.serverQuality = x || y || width || height ? null : readQuality(bytes);
+        this.reportedAt = clock();
+        return true;
+      }
       if (encoding !== captureStatusEncoding && encoding !== cursorStatusEncoding) return super._handleRect();
       if (this._sock.rQwait('JumpVNC capture status', 1)) return false;
       const status = this._sock.rQshift8();
       this.captureMethod = ['Unavailable', 'DXGI', 'GDI'][status & 15] || 'Not reported';
+      if (this.captureMethod !== this.serverQuality?.method) this.serverQuality = null;
       const presentation = encoding === cursorStatusEncoding
         ? ['unknown', 'separate', 'embedded', 'hidden'][status >> 4] : undefined;
       if (this.cursorPresentation !== presentation) {
@@ -78,6 +110,7 @@ export function measureRFB(BaseRFB, clock = () => performance.now()) {
         if (complete) {
           this.hadDataUpdate = true;
           if (encoding !== 1) {
+            if (this.serverQuality && Boolean(this.serverQuality.encoder) !== (encoding === 50)) this.serverQuality = null;
             this.encoderMode = encoding === 50 ? encoderMode : 'Inactive';
             this.videoTarget = videoTarget;
           }
@@ -109,10 +142,12 @@ export function measureRFB(BaseRFB, clock = () => performance.now()) {
     performanceSnapshot() {
       const overBudgetFrames = this.overBudgetFrames || 0;
       this.overBudgetFrames = 0;
+      // Reports ride on pixel updates. Never carry measurements across an idle period.
+      const server = this.serverQuality && clock() - this.reportedAt < 3000 ? this.serverQuality : null;
       return this.metrics.sample({
-        overBudgetFrames, videoTarget: this.videoTarget,
-        captureMethod: this.captureMethod || 'Not reported',
-        encoderMode: this.encoderMode || 'Not reported',
+        server, overBudgetFrames, videoTarget: this.videoTarget,
+        captureMethod: server?.method || this.captureMethod || 'Not reported',
+        encoderMode: server?.encoder || this.encoderMode || 'Not reported',
         width: this._fbWidth, height: this._fbHeight,
         queue: this._display._renderQ.length, receiveBacklog: this._sock.rQlen(),
         cursorShapeUpdates: this.cursorShapeUpdates || 0,

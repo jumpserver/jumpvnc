@@ -23,6 +23,7 @@ svnc_replace("            case rfbEncodingCopyRect:" "            case 50: /* no
 svnc_replace("    rfbStatRecordMessageSent(cl, rfbFramebufferUpdate, 0, 0);"
 "    if (cl->preferredEncoding == 50 && (!sraRgnEmpty(updateRegion) || !sraRgnEmpty(updateCopyRegion))) {\n        sraRgnDestroy(updateRegion);\n        updateRegion = sraRgnCreateRect(0, 0, cl->screen->width, cl->screen->height);\n        sraRgnMakeEmpty(updateCopyRegion);\n    }\n    rfbStatRecordMessageSent(cl, rfbFramebufferUpdate, 0, 0);")
 svnc_replace("        case rfbEncodingRaw:\n            if (!rfbSendRectEncodingRaw" "        case 50:\n            if (!svncH264Send(cl)) goto updateFailed;\n            break;\n        case rfbEncodingRaw:\n            if (!rfbSendRectEncodingRaw")
+include("${CMAKE_CURRENT_LIST_DIR}/../performance_status.cmake")
 file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/rfbserver-h264.c" "${rfbserver}")
 get_target_property(vncserver_sources vncserver SOURCES)
 list(FILTER vncserver_sources EXCLUDE REGEX "/rfbserver\\.c$")

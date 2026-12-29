@@ -5,7 +5,7 @@ import { encodings } from './node_modules/@novnc/novnc/core/encodings.js';
 import { supportsWebCodecsH264Decode } from './node_modules/@novnc/novnc/core/util/browser.js';
 import { H264Parser } from './node_modules/@novnc/novnc/core/decoders/h264.js';
 import { installH264AccessUnits } from './h264-access-units.js';
-import { AdaptiveQuality, applyQuality, formatReceiveRate, NetworkWindow, qualityPreference } from './performance.js';
+import { AdaptiveQuality, applyQuality, ConnectionQuality, connectionStatus, formatReceiveRate, latencyTrend, NetworkWindow, qualityPreference, recordDiagnostic } from './performance.js';
 import { measureRFB } from './rfb-performance.js';
 import { nativeRFB } from './native-rfb.js';
 import { audioRFB } from './system-audio.js';
@@ -86,6 +86,7 @@ let connectionRevision = 0;
 let pendingDrop;
 let pendingPaste;
 let stopPerformance;
+let refreshDiagnostics;
 let activePanel = null;
 let serverName = '';
 let clipboard;
@@ -195,9 +196,6 @@ function showVideoTarget(sample) {
   else if (sample?.lastEncoding) note = t('viewer.settings.targetUnavailable');
   $('quality-settings').textContent = note;
   $('quality-settings').hidden = !note;
-  $('diag-video-target').parentElement.hidden = !target;
-  $('info-target').parentElement.hidden = !target;
-  $('info-target').textContent = $('diag-video-target').textContent = target ? target.mbps + ' Mbps · ' + target.fps + ' fps' : '—';
 }
 
 function selectQuality(save = false) {
@@ -227,6 +225,8 @@ function publishTabSignal(online, signal) {
 
 function resetPerformance() {
   if (diagnostics.open) diagnostics.close();
+  $('diag-details').open = false;
+  $('diag-latency').hidden = true;
   publishTabSignal(false, 0);
   stopPerformance?.();
   stopPerformance = undefined;
@@ -240,99 +240,150 @@ function signalLevel(millis) {
   return millis === null ? 0 : millis <= 30 ? 4 : millis <= 80 ? 3 : millis <= 150 ? 2 : 1;
 }
 
-function diagnosticValue(value) {
-  const labels = {
-    'Not reported': 'viewer.diagnostics.unknown', Unavailable: 'viewer.diagnostics.unavailable',
-    Inactive: 'viewer.diagnostics.inactive', Hardware: 'viewer.diagnostics.hardware', Software: 'viewer.diagnostics.software',
-  };
-  return labels[value] ? t(labels[value]) : value;
+function showLatency(snapshot) {
+  const visible = snapshot?.rttMillis != null && snapshot.rttHistory?.length;
+  $('diag-latency').hidden = !visible;
+  if (!visible) return;
+  const format = ms => ms < 1 ? '< 1 ms' : Math.round(ms) + ' ms';
+  const trend = latencyTrend(snapshot.rttHistory);
+  $('diag-rtt').textContent = format(snapshot.rttMillis);
+  $('trend-line').setAttribute('d', trend.line);
+  $('trend-area').setAttribute('d', trend.area);
+  $('trend-point').setAttribute('cx', trend.end.x);
+  $('trend-point').setAttribute('cy', trend.end.y);
+  $('diag-peak').textContent = t('viewer.diagnostics.peak', { delay: format(snapshot.rttMaxMillis) });
+  $('diag-variation').dataset.level = trend.variation;
+  $('diag-variation').textContent = t(`viewer.diagnostics.${trend.variation}`);
+}
+
+function showMetrics(sample, snapshot, rates, transport) {
+  showLatency(snapshot);
+  const speed = bytes => bytes == null ? '—' : formatSize(Math.round(bytes)) + '/s';
+  $('diag-receive').textContent = speed(rates?.receiveBytesPerSecond);
+  $('diag-send').textContent = speed(rates?.sendBytesPerSecond);
+  $('diag-traffic').textContent = snapshot ? formatSize(snapshot.receivedBytes + snapshot.sentBytes) : '—';
+  $('diag-protocol').textContent = transport === 'subsystem' ? 'SVNC' : transport === 'vnc' ? 'VNC' : t('manager.card.protocolTunnel');
+  $('diag-quality').textContent = $('quality-profile').selectedOptions[0].textContent;
+  $('diag-resolution').textContent = sample?.width && sample.height ? sample.width + ' × ' + sample.height : '—';
+  const rate = sample?.updatesPerSecond;
+  $('diag-updates').textContent = rate == null ? '—' : rate === 0 ? t('viewer.diagnostics.idle')
+    : (rate < 1 ? '< 1' : Math.round(rate)) + ' ' + t('viewer.overlay.updateRateUnit');
+
+  function optional(id, value) {
+    const field = $(id);
+    field.parentElement.hidden = !value;
+    field.textContent = value || '';
+  }
+  optional('diag-encoding', sample?.lastEncoding);
+  const mode = sample?.lastEncoding === 'H.264' && sample.encoderMode;
+  optional('diag-encoder', mode === 'Hardware' ? t('viewer.diagnostics.hardware')
+    : mode === 'Software' ? t('viewer.diagnostics.software') : null);
+  const capture = sample?.captureMethod;
+  optional('diag-capture', capture === 'Not reported' || capture === 'Unavailable' ? null : capture);
 }
 
 function startPerformance(rfb, id, transport) {
   stopPerformance?.();
   const network = new NetworkWindow();
+  const quality = new ConnectionQuality();
+  const managed = fromJumpServer || fromJumpServerFile;
+  const log = [];
+  const save = $('export-diagnostics');
+  const heading = $('diagnostics-title');
   const overlay = $('connection-overlay');
-  $('diag-rtt').parentElement.hidden = transport === 'vnc';
-  $('diag-transport').textContent = { subsystem: 'SVNC · SSH over TCP', forward: 'VNC · SSH tunnel', vnc: 'VNC · TCP' }[transport];
+  $('overlay-rtt').parentElement.hidden = true;
+  const labels = $('diag-latency').querySelectorAll('dt span');
+  labels[0].dataset.i18n = managed ? 'viewer.diagnostics.gatewayDelay' : 'viewer.diagnostics.latency';
+  labels[1].dataset.i18n = managed ? 'viewer.diagnostics.gatewayVariation' : 'viewer.diagnostics.variation';
+  for (const label of labels) label.textContent = t(label.dataset.i18n);
   let stopped = false;
   let lastSignal = 0;
   publishTabSignal(true, lastSignal);
   let timer;
-  stopPerformance = () => { stopped = true; clearTimeout(timer); };
   const active = () => !stopped && client === rfb && connected;
+  stopPerformance = () => {
+    stopped = true;
+    refreshDiagnostics = undefined;
+    clearTimeout(timer);
+    save.onclick = null;
+    save.disabled = true;
+  };
+  save.onclick = async () => {
+    save.disabled = true;
+    try {
+      const saved = await call('ExportDiagnostics', id, t('viewer.diagnostics.export'), JSON.stringify(log, null, 2));
+      if (saved && active()) toolbar.close();
+    } catch {
+      if (active()) window.alert(t('viewer.diagnostics.exportFailed'));
+    } finally {
+      if (active()) save.disabled = false;
+    }
+  };
+
   let lastRevision = foregroundRevision;
-  const millis = (value) => value === null ? '—' : value.toFixed(2) + ' ms';
   async function tick() {
     if (!active()) return;
-    // Only feed complete foreground sampling windows into adaptive quality.
-    const canAdapt = foreground && lastRevision === foregroundRevision;
+    const wasForeground = foreground && lastRevision === foregroundRevision;
     lastRevision = foregroundRevision;
     const sample = rfb.performanceSnapshot();
-    if (sample) {
-      $('diag-encoding').textContent = sample.encodings.length
-        ? sample.encodings.map(([name, count]) => name + ' · ' + t('viewer.diagnostics.rects', { count })).join(' · ')
-        : sample.lastEncoding ? sample.lastEncoding + ' · ' + t('viewer.diagnostics.idle') : '—';
-      $('diag-decode').textContent = millis(sample.decodeMillis);
-      $('diag-capture').textContent = diagnosticValue(sample.captureMethod);
-      $('diag-encoder').textContent = diagnosticValue(sample.encoderMode);
-      showVideoTarget(sample);
-      $('diag-paint').textContent = millis(sample.paintMillis);
-      $('diag-wait').textContent = millis(sample.waitMillis);
-      $('diag-queue').textContent = sample.queue + ' · ' + t('viewer.diagnostics.peak', { count: sample.peakQueue });
-      $('diag-backlog').textContent = formatSize(sample.receiveBacklog);
-      $('diag-cursor').textContent = rfb.cursorPresentation === 'hidden' ? t('viewer.diagnostics.hidden')
-        : rfb.cursorMode === 'remote' || (rfb.cursorMode === 'auto' && rfb.cursorPresentation === 'embedded') ? t('viewer.diagnostics.remote')
-        : !sample.cursorShapeUpdates ? t('viewer.diagnostics.unknown')
-        : sample.cursorWidth && sample.cursorHeight
-          ? t('viewer.diagnostics.local') + ` · ${sample.cursorWidth} × ${sample.cursorHeight}` : t('viewer.diagnostics.hidden');
-    }
-    let duration = '—';
-    let receiveMbps = null;
-    let rtt = '—';
-    let rttMillis = null;
+    if (sample) showVideoTarget(sample);
+    let snapshot;
     try {
-      const snapshot = await call('Performance', id);
-      if (!active() || snapshot.id !== id) return;
-      const elapsed = Math.floor(snapshot.elapsedSeconds);
-      duration = [Math.floor(elapsed / 3600), Math.floor(elapsed / 60) % 60, elapsed % 60]
-        .map(value => String(value).padStart(2, '0')).join(':');
-      const rate = network.sample(snapshot);
-      receiveMbps = rate?.receiveMbps ?? null;
-      if (snapshot.rttMillis !== null) rtt = snapshot.rttMillis.toFixed(1);
-      rttMillis = snapshot.rttMillis;
-      $('diag-received').textContent = formatSize(snapshot.receivedBytes);
+      snapshot = await call('Performance', id);
     } catch {
-      if (active()) {
-        $('diag-received').textContent = '—';
-      }
-    } finally {
-      if (active()) {
-        const name = $('quality-profile').value, fps = Number($('frame-rate').value);
-        if (canAdapt && lastRevision === foregroundRevision && sample && name !== 'sharp' && (name === 'auto' || !fps) &&
-            adaptiveQuality.update(sample, rttMillis, receiveMbps, rfb.videoMbps, rfb.videoFps)) {
-          applyQuality(rfb, name, fps, adaptiveQuality.tier);
-        }
-        const { value, unit } = formatReceiveRate(receiveMbps);
-        const throughput = unit ? `${value} ${unit}` : value;
-        $('diag-receive').textContent = throughput;
-        $('diag-rtt').textContent = rttMillis === null ? '—' : rtt + ' ms';
-        $('diag-duration').textContent = $('overlay-duration').textContent = duration;
-        const signal = signalLevel(rttMillis);
-        if (signal !== lastSignal) {
-          lastSignal = signal;
-          publishTabSignal(true, signal);
-        }
-        const updates = sample ? sample.updatesPerSecond.toFixed(1) : '—';
-        $('overlay-updates').textContent = updates;
-        $('diag-updates').textContent = sample ? t('viewer.diagnostics.updateUnit', { count: updates }) : '—';
-        $('overlay-receive').textContent = value;
-        $('overlay-rate-unit').textContent = unit ? unit + ' ' : '';
-        $('overlay-rtt').textContent = rtt;
-        $('info-resolution').textContent = $('diag-resolution').textContent = $('overlay-resolution').textContent = sample?.width && sample.height ? sample.width + '×' + sample.height : '—';
-        overlay.hidden = !$('overlay-enabled').checked;
-        timer = setTimeout(tick, 1000);
-      }
+      // Desktop metrics remain available without a network sample.
     }
+    if (!active() || (snapshot && snapshot.id !== id)) return;
+    const rates = snapshot && network.sample(snapshot);
+    const receiveMbps = rates?.receiveMbps ?? null;
+    const rttMillis = snapshot?.rttMillis ?? null;
+    const current = wasForeground && lastRevision === foregroundRevision ? sample : null;
+    const signals = quality.update(current, rttMillis);
+    const state = connectionStatus(signals);
+    if (heading.dataset.state !== state) {
+      heading.dataset.state = state;
+      heading.dataset.i18n = `viewer.diagnostics.${state}`;
+      heading.textContent = t(heading.dataset.i18n);
+    }
+    if (current) {
+      const name = $('quality-profile').value, fps = Number($('frame-rate').value);
+      const previous = adaptiveQuality.lastChange;
+      if (name !== 'sharp' && (name === 'auto' || !fps) &&
+          adaptiveQuality.update(current, transport === 'vnc' ? null : rttMillis, receiveMbps, rfb.videoMbps, rfb.videoFps)) {
+        const mbps = rfb.videoMbps, videoFps = rfb.videoFps;
+        applyQuality(rfb, name, fps, adaptiveQuality.tier);
+        // A fixed frame rate or bitrate can leave two adjacent tiers identical.
+        if (mbps === rfb.videoMbps && videoFps === rfb.videoFps) adaptiveQuality.lastChange = previous;
+      }
+      recordDiagnostic(log, current, snapshot, {
+        transport, managed, receiveMbps, signals, adjustment: adaptiveQuality.lastChange,
+      });
+      if (log.length === 1) save.disabled = false;
+    }
+
+    const elapsed = Math.floor(snapshot?.elapsedSeconds);
+    const duration = snapshot ? [Math.floor(elapsed / 3600), Math.floor(elapsed / 60) % 60, elapsed % 60]
+      .map(value => String(value).padStart(2, '0')).join(':') : '—';
+    $('diag-duration').textContent = $('overlay-duration').textContent = duration;
+    const rtt = $('overlay-rtt');
+    rtt.parentElement.hidden = rttMillis === null;
+    if (rttMillis !== null) {
+      rtt.textContent = rttMillis < 0.1 ? '< 0.1' : rttMillis.toFixed(1);
+    }
+    refreshDiagnostics = () => showMetrics(current, snapshot, rates, transport);
+    if (diagnostics.open) refreshDiagnostics();
+    const signal = signalLevel(rttMillis);
+    if (signal !== lastSignal) {
+      lastSignal = signal;
+      publishTabSignal(true, signal);
+    }
+    const { value, unit } = formatReceiveRate(receiveMbps);
+    $('overlay-updates').textContent = sample ? sample.updatesPerSecond.toFixed(1) : '—';
+    $('overlay-receive').textContent = value;
+    $('overlay-rate-unit').textContent = unit ? unit + ' ' : '';
+    $('info-resolution').textContent = $('overlay-resolution').textContent = sample?.width && sample.height ? sample.width + '×' + sample.height : '—';
+    overlay.hidden = !$('overlay-enabled').checked;
+    timer = setTimeout(tick, 1000);
   }
   tick();
 }
@@ -630,9 +681,6 @@ function attachDesktop(profile, connection) {
   const updateEndpoint = () => {
     if (client !== rfb) return;
     const endpoint = fromJumpServer ? serverName : desktopEndpoint(profile);
-    const host = profile.transport === 'forward' ? profile.vncHost || '127.0.0.1' : profile.host;
-    const port = profile.transport === 'forward' ? profile.vncPort : profile.port;
-    $('diag-endpoint').textContent = `${host.includes(':') && !host.startsWith('[') ? '[' + host + ']' : host}:${port}`;
     $('connection-endpoint').textContent = `${profile.jump ? profile.jump + ' → ' : ''}${endpoint}`;
     $('connection-backend').textContent = desktopName || t('viewer.status.awaitingDesktopName');
     if (connected) syncSecureAttention($('send-secure-attention'), desktopName, screenOnly);
@@ -1038,7 +1086,9 @@ function showDiagnostics(x) {
   toolbar.close();
   if (document.querySelector('dialog[open]')) return;
   diagnostics.style.setProperty('--monitor-x', x + 'px');
+  refreshDiagnostics?.();
   diagnostics.showModal();
+  diagnostics.querySelector('.diagnostic-content').scrollTop = 0;
 }
 window.mygo.on('tab-network-status', showDiagnostics);
 $('show-diagnostics').addEventListener('click', () => showDiagnostics(innerWidth));

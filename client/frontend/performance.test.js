@@ -1,8 +1,184 @@
 import { displayPreference } from './preferences.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { AdaptiveQuality, qualityPreference, formatReceiveRate, NetworkWindow, PerformanceWindow } from './performance.js';
-import { captureStatusEncoding, cursorStatusEncoding, measureRFB } from './rfb-performance.js';
+import { AdaptiveQuality, ConnectionQuality, connectionStatus, latencyTrend, recordDiagnostic, qualityPreference, formatReceiveRate, NetworkWindow, PerformanceWindow } from './performance.js';
+import { captureStatusEncoding, cursorStatusEncoding, measureRFB, qualityEncoding } from './rfb-performance.js';
+
+test('variation distinguishes high but steady latency from changes between actual probes', () => {
+  const level = (...values) => latencyTrend(values.map((rttMillis, i) => ({
+    rttMillis, ageMillis: (values.length - i - 1) * 5000,
+  }))).variation;
+  assert.equal(level(20), 'sampling');
+  assert.equal(level(100, 110, 100), 'sampling');
+  assert.equal(level(190, 200, 190, 200), 'stable');
+  assert.equal(level(10, 20, 60, 30), 'slight');
+  assert.equal(level(10, 60, 12, 90), 'high');
+});
+
+test('the trend preserves time spacing, gaps and a nonzero scale on loopback', () => {
+  const trend = latencyTrend([{ ageMillis: 45000, rttMillis: 0 }, { ageMillis: 30000, rttMillis: 20 },
+    { ageMillis: 0, rttMillis: 40 }]);
+  assert.equal(trend.line, 'M56 40L112 20M224 0');
+  assert.deepEqual(trend.end, { x: 224, y: 0 });
+  assert.equal(trend.variation, 'sampling');
+  assert.equal(latencyTrend([{ ageMillis: 0, rttMillis: 0 }]).end.y, 40);
+});
+
+test('a moved rectangle preserves the pixel codec until the next complete pixel update', () => {
+  const metrics = new PerformanceWindow(() => 0);
+  metrics.decode('H.264', 3, true);
+  metrics.decode('CopyRect', 0, true);
+  metrics.decode('Tight', 1, false);
+  assert.equal(metrics.lastEncoding, 'H.264');
+  metrics.decode('Tight', 1, true);
+  assert.equal(metrics.lastEncoding, 'Tight');
+});
+
+test('send and receive rates use independent byte counters and the elapsed interval', () => {
+  const metrics = new NetworkWindow();
+  const sample = (elapsedSeconds, sentBytes, receivedBytes) =>
+    metrics.sample({ id: 'a', elapsedSeconds, sentBytes, receivedBytes });
+  assert.equal(sample(1, 100, 1000), null);
+  assert.deepEqual(sample(3, 1100, 501000),
+    { receiveMbps: 2, receiveBytesPerSecond: 250000, sendBytesPerSecond: 500 });
+  assert.equal(sample(4, 0, 501000).sendBytesPerSecond, null);
+});
+
+test('one plain status summarizes pressure and leaves idle desktops healthy', () => {
+  for (const reason of ['sampling', 'stable', 'noUpdates']) assert.equal(connectionStatus([reason]), 'normal');
+  assert.equal(connectionStatus(['receiveBacklog', 'rttRise']), 'lag');
+  assert.equal(connectionStatus(['renderWait', 'paintSlow']), 'localSlow');
+  assert.equal(connectionStatus(['encodeSlow', 'writeSlow']), 'remoteSlow');
+  assert.equal(connectionStatus(['serverBudget']), 'slow');
+});
+
+test('diagnostic export keeps 60 recent measurements and excludes session details', () => {
+  const log = [];
+  const sample = { server: { encodeMillis: 4.2 }, decodeMillis: 8, clipboard: 'private' };
+  const info = { transport: 'subsystem', managed: true, signals: ['encodeSlow'],
+    adjustment: { direction: 'lowered', reasons: ['serverBudget'] }, host: 'private' };
+  for (let i = 1; i <= 65; i++) recordDiagnostic(log, sample, { id: 'private', elapsedSeconds: i }, info);
+  assert.equal(log.length, 60);
+  assert.equal(log[0].network.elapsedSeconds, 6);
+  assert.equal(log.at(-1).network.rttMillis, null);
+  assert.equal(log.at(-1).server.encodeMillis, 4.2);
+  assert.equal(log.at(-1).adjustment.direction, 'lowered');
+  assert(!JSON.stringify(log).includes('private'));
+});
+
+test('JVQ1 is optional, consumes exactly one report and expires independently of the picture', () => {
+  let now = 0, available = 31, consumed = 0;
+  const data = new Uint8Array(44).subarray(12);
+  data.set([1, 3, 2, 30]);
+  const view = new DataView(data.buffer, data.byteOffset);
+  [1000, 0, 42350, 0xffffffff, 5750000].forEach((n, i) => view.setUint32(4 + 4 * i, n));
+  [28, 17, 0, 30].forEach((n, i) => view.setUint16(24 + 2 * i, n));
+  class Base {
+    _display = { flip() {}, flush() {}, _renderQ: [] };
+    _FBU = { encoding: qualityEncoding };
+    _sock = {
+      rQwait: (_, length) => length > available, rQlen: () => 0,
+      rQshiftBytes(length) { consumed += length; return data; },
+    };
+    _framebufferUpdate() { return this._handleRect(); }
+    _handleDataRect() { return true; }
+  }
+  const rfb = new (measureRFB(Base, () => now))();
+  assert.equal(rfb._framebufferUpdate(), false);
+  assert.equal(consumed, 0);
+  available = 32;
+  assert.equal(rfb._framebufferUpdate(), true);
+  assert.equal(consumed, 32);
+  now = 1000;
+  const sample = rfb.performanceSnapshot();
+  assert.equal(sample.updatesPerSecond, 0);
+  assert.equal(sample.decodeMillis, null);
+  assert.equal(sample.waitMillis, null);
+  assert.equal(sample.captureMethod, 'X11');
+  assert.equal(sample.encoderMode, 'Hardware');
+  assert.equal(sample.server.captureMillis, 0);
+  assert.equal(sample.server.encodeMillis, 42.35);
+  assert.equal(sample.server.writeMillis, null);
+  assert.equal(sample.server.videoMbps, 5.75);
+  assert.ok(sample.server.encodeOver);
+  now = 3000;
+  assert.equal(rfb.performanceSnapshot().server, null);
+  rfb._framebufferUpdate();
+  rfb._FBU.encoding = 7;
+  rfb._handleDataRect();
+  now++;
+  assert.equal(rfb.performanceSnapshot().server, null);
+  rfb._FBU.encoding = qualityEncoding;
+  data.set([1, 3, 0, 0]);
+  view.setUint16(30, 0);
+  rfb._framebufferUpdate();
+  now++;
+  const tight = rfb.performanceSnapshot();
+  assert.equal(tight.server.encodeMillis, 42.35);
+  assert.equal(tight.server.videoMbps, null);
+  assert.equal(tight.server.captureMillis, null);
+  for (const [width, interval] of [[1, 1000], [0, 999], [0, 2501]]) {
+    rfb._FBU.width = width;
+    view.setUint32(4, interval);
+    assert.equal(rfb._framebufferUpdate(), true);
+    now++;
+    assert.equal(rfb.performanceSnapshot().server, null);
+  }
+  view.setUint32(4, 1000);
+  data[0] = 2;
+  assert.equal(rfb._framebufferUpdate(), true);
+  assert.equal(consumed, 224);
+  now++;
+  assert.equal(rfb.performanceSnapshot().server, null);
+});
+
+test('quality separates persistent stage pressure, idle frames and absent data', () => {
+  const quality = new ConnectionQuality();
+  const sample = { videoTarget: { fps: 30 }, encodings: [['H.264', 30]], updatesPerSecond: 30, overBudgetFrames: 22,
+    server: { captureMillis: 2, encodeMillis: 42, writeMillis: 3 } };
+  assert.deepEqual(quality.update(null, 20), ['sampling']);
+  assert.deepEqual(quality.update(sample, 20), ['sampling']);
+  assert.deepEqual(quality.update(sample, 20), ['serverBudget']);
+  sample.server = { ...sample.server };
+  assert.deepEqual(quality.update(sample, 20), ['encodeSlow']);
+  assert.deepEqual(quality.update(sample, 20), ['encodeSlow']);
+  assert.deepEqual(quality.update({ ...sample, server: null }, 20), ['serverBudget']);
+  const idle = { ...sample, encodings: [], updatesPerSecond: 0 };
+  assert.deepEqual(quality.update(idle, 20), ['noUpdates']);
+  const plain = { encodings: [['Tight', 1]], updatesPerSecond: 1 };
+  assert.deepEqual(quality.update(plain, null), ['stable']);
+  const loaded = { ...plain, waitMillis: 135, receiveBacklog: 300000, server: { writeMillis: 125 } };
+  assert.deepEqual(quality.update(loaded, 130), ['sampling']);
+  loaded.server = { ...loaded.server };
+  assert.deepEqual(quality.update(loaded, 130), ['renderWait', 'receiveBacklog', 'rttRise', 'writeSlow']);
+  assert.deepEqual(quality.update(plain, 20), ['stable']);
+});
+
+test('a single slow capture cannot trigger sustained pressure while the next report is pending', () => {
+  const quality = new ConnectionQuality();
+  const sample = { encodings: [['Tight', 1]], updatesPerSecond: 1, server: { captureMillis: 152 } };
+  assert.deepEqual(quality.update(sample, null), ['sampling']);
+  assert.deepEqual(quality.update(sample, null), ['sampling']);
+  assert.deepEqual(quality.update({ ...sample, server: { captureMillis: 132 } }, null), ['captureSlow']);
+  assert.deepEqual(quality.update({ ...sample, server: null }, null), ['stable']);
+});
+
+test('slow local calls, render backlog and high latency are independent of server diagnostics', () => {
+  const quality = new ConnectionQuality();
+  let now = 0;
+  const metrics = new PerformanceWindow(() => now);
+  const tick = (slow, rtt) => {
+    metrics.decode('H.264', slow ? 41 : 1, true);
+    metrics.paint(slow ? 52 : 2);
+    if (slow) metrics.wait(166);
+    metrics.update();
+    now += 1000;
+    return quality.update(metrics.sample({ videoTarget: { fps: 30 }, receiveBacklog: slow ? 320000 : 0 }), rtt);
+  };
+  assert.deepEqual(tick(true, 210), ['sampling']);
+  assert.deepEqual(tick(true, 201), ['renderWait', 'receiveBacklog', 'highLatency', 'decodeSlow', 'paintSlow']);
+  assert.deepEqual(tick(false, null), ['stable']);
+});
 
 test('capture and encoder diagnostics follow server reports, including fallback and idle periods', () => {
   class Base {
@@ -181,10 +357,12 @@ test('automatic quality needs confirmed video, sustains pressure before dropping
   tick(20);
   assert.equal(tick(120), false);
   assert.equal(tick(120), true);
+  assert.deepEqual(auto.lastChange, { direction: 'lowered', reasons: ['rttRise'] });
   assert.equal(auto.tier, 0);
   sample.videoTarget = { mbps: 3, fps: 15, maxFps: 30 };
   for (let i = 0; i < 7; i++) assert.equal(tick(20), false);
   assert.equal(tick(20), true);
+  assert.deepEqual(auto.lastChange, { direction: 'raised', reasons: [] });
   assert.equal(auto.tier, 1);
   sample.encodings = [];
   for (let i = 0; i < 15; i++) tick(300);
@@ -202,6 +380,7 @@ test('frame-budget pressure lowers the target without SSH RTT, including capture
     updatesPerSecond: 4, overBudgetFrames: 2, waitMillis: 0, receiveBacklog: 0 };
   assert.equal(auto.update(sample, null, 1, 6, 60), false);
   assert.equal(auto.update(sample, null, 1, 6, 60), true);
+  assert.deepEqual(auto.lastChange.reasons, ['serverBudget']);
   assert.equal(auto.tier, 0);
 });
 

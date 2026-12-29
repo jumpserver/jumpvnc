@@ -2,6 +2,7 @@
 // Linux desktop adapter (X11 and Wayland). SSH, authorization, audit and file transfer belong to the Go Agent.
 #include "backend.h"
 #include "h264_bridge.h"
+#include "../performance_status.h"
 #include "wayland_module.h"
 #include <algorithm>
 #include <arpa/inet.h>
@@ -96,6 +97,7 @@ static void releaseKeys(rfbClientPtr cl) {
 
 static void disconnected(rfbClientPtr cl) {
     svncH264Reset(cl);
+    svncPerformanceEnable(cl, FALSE);
     releaseKeys(cl);
     delete static_cast<ClientInput *>(cl->clientData);
     cl->clientData = nullptr;
@@ -282,6 +284,7 @@ int main(int argc, char **argv) {
     desktopAvailable = captureReady;
 
     auto markUnavailableAndBlank = [&]() {
+        svncPerformanceCapture(0);
         auto cit = rfbGetClientIterator(screen);
         while (auto cl = rfbClientIteratorNext(cit)) {
             releaseKeys(cl);
@@ -351,6 +354,8 @@ int main(int argc, char **argv) {
         if (isWayland && !captureReady && backend->isAvailable()) nextCapture = 0;
         if (activeAuthenticatedClients > 0 && now >= nextCapture) {
             bool available = backend->capture(screen, pixels);
+            // Wayland capture is asynchronous, timing this poll would be misleading.
+            if (available && isWayland) svncPerformanceCapture(4);
             nextCapture = now + (available ? 33 : 250);
             if (!available && captureReady) {
                 markUnavailableAndBlank();

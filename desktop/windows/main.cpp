@@ -28,6 +28,7 @@ int observeLockScreen(const std::atomic<bool>& running);
 using Microsoft::WRL::ComPtr;
 #include "runtime.h"
 #include "h264_bridge.h"
+#include "../performance_status.h"
 #include "cursor_bridge.h"
 #include "capture_status.h"
 #include "system_audio.h"
@@ -279,6 +280,7 @@ static void disconnected(rfbClientPtr cl) {
     }
     svncAudioForget(cl);
     svncH264Reset(cl);
+    svncPerformanceEnable(cl, FALSE);
     svncCursorReset(cl);
     releaseKeys(cl);
     delete static_cast<ClientInput *>(cl->clientData);
@@ -485,10 +487,19 @@ struct Capture {
         return false;
     }
     int update(rfbScreenInfoPtr screen) {
+        const auto started = PerformanceClock::now();
+        auto publish = [&](const char *pixels, size_t pitch) {
+            const auto micros = performanceMicros(started);
+            const auto method = gdi.pixels ? CaptureMethod::GDI : CaptureMethod::DXGI;
+            if (!screen)
+                return desktopLink.publish(pixels, pitch, width, height, method, micros) ? 1 : -1;
+            svncPerformanceCapture(static_cast<uint8_t>(method), micros);
+            return updatePixels(screen, pixels, pitch);
+        };
         if (gdi.pixels) {
             if (!gdi.update())
                 return -1;
-            return updatePixels(screen, static_cast<const char *>(gdi.pixels), (size_t)width * 4);
+            return publish(static_cast<const char *>(gdi.pixels), (size_t)width * 4);
         }
         DXGI_OUTDUPL_FRAME_INFO info{};
         ComPtr<IDXGIResource> resource;
@@ -517,15 +528,12 @@ struct Capture {
             duplication->ReleaseFrame();
             return -1;
         }
-        int result = updatePixels(screen, static_cast<const char *>(map.pData), map.RowPitch);
+        int result = publish(static_cast<const char *>(map.pData), map.RowPitch);
         context->Unmap(staging.Get(), 0);
         duplication->ReleaseFrame();
         return result;
     }
     int updatePixels(rfbScreenInfoPtr screen, const char *pixels, size_t pitch) const {
-        if (!screen)
-            return desktopLink.publish(pixels, pitch, width, height,
-                                       gdi.pixels ? CaptureMethod::GDI : CaptureMethod::DXGI) ? 1 : -1;
         // Coalesce changed 64x64 tiles into horizontal runs. Never send unchanged pixels.
         bool frameChanged = false;
         for (int y = 0; y < height; y += 64) {
@@ -717,18 +725,21 @@ struct WorkerInput {
 static bool pollHost(rfbScreenInfoPtr s, std::vector<char> &pixels, Capture &capture) {
     bool changed = false, received = false;
     CaptureMethod method = captureMethod;
+    uint64_t captureMicros = 0;
     if (!desktopLink.poll(s->clientHead != nullptr, changed,
-        [&](const char *src, int width, int height, CaptureMethod source) {
+        [&](const char *src, int width, int height, CaptureMethod source, uint64_t micros) {
             if (!validSize(width, height)) return false;
             capture.width = width;
             capture.height = height;
             if (s->width != width || s->height != height) return false;
             capture.updatePixels(s, src, size_t(width) * 4);
             method = source;
+            captureMicros = micros;
             received = true;
             return true;
         })) return false;
     if (changed || (capture.width && (capture.width != s->width || capture.height != s->height))) {
+        svncPerformanceCapture(0);
         if (capture.width) resizeScreen(s, pixels, capture.width, capture.height);
         if (!received) {
             std::fill(pixels.begin(), pixels.end(), 0);
@@ -737,7 +748,10 @@ static bool pollHost(rfbScreenInfoPtr s, std::vector<char> &pixels, Capture &cap
         desktopAvailable = received;
         rfbMarkRectAsModified(s, 0, 0, s->width, s->height);
     }
-    if (received) desktopAvailable = true;
+    if (received) {
+        desktopAvailable = true;
+        svncPerformanceCapture(static_cast<uint8_t>(method), captureMicros);
+    }
     updateStatus(s, method, hostMedia(s, desktopAvailable, changed));
     return true;
 }
@@ -829,6 +843,7 @@ int wmain(int argc, wchar_t **argv) {
     bool tryGdi = false;
     WorkerInput workerInput;
     auto loseCapture = [&] {
+        svncPerformanceCapture(0);
         captureReady = desktopAvailable = false;
         capture.reset();
         if (worker) {

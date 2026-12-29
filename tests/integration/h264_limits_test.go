@@ -33,6 +33,14 @@ func h264TestEndpoint(t *testing.T) (string, []byte) {
 
 func h264TestFrame(t *testing.T, p *rfbProbe, encodings []uint32, want uint32, target ...uint32) []byte {
 	t.Helper()
+	return backendFrame(t, p, encodings, want, nil, target...)
+}
+
+const qualityV1 = 0x4a565131 // JVQ1
+
+// A non-nil report requires one negotiated pseudo-rectangle before the pixels.
+func backendFrame(t *testing.T, p *rfbProbe, encodings []uint32, want uint32, report *[32]byte, target ...uint32) []byte {
+	t.Helper()
 	p.SetDeadline(time.Now().Add(15 * time.Second))
 	if encodings != nil {
 		message := []byte{2, 0, 0, byte(len(encodings))}
@@ -43,9 +51,13 @@ func h264TestFrame(t *testing.T, p *rfbProbe, encodings []uint32, want uint32, t
 			t.Fatal(err)
 		}
 	}
+	w, h := p.width, p.height
+	if want == 7 {
+		w, h = 1, 1 // One Tight true-colour pixel is always below the compression threshold.
+	}
 	request := []byte{3, 0, 0, 0, 0, 0}
-	request = binary.BigEndian.AppendUint16(request, p.width)
-	request = binary.BigEndian.AppendUint16(request, p.height)
+	request = binary.BigEndian.AppendUint16(request, w)
+	request = binary.BigEndian.AppendUint16(request, h)
 	if _, err := p.Write(request); err != nil {
 		t.Fatal(err)
 	}
@@ -68,8 +80,19 @@ func h264TestFrame(t *testing.T, p *rfbProbe, encodings []uint32, want uint32, t
 			continue
 		}
 		header := read(3)
-		if kind != 0 || binary.BigEndian.Uint16(header[1:]) != 1 {
-			t.Fatal("expected one rectangle")
+		count := uint16(1)
+		if report != nil {
+			count++
+		}
+		if kind != 0 || binary.BigEndian.Uint16(header[1:]) != count {
+			t.Fatalf("expected %d rectangles, got message %d header %x", count, kind, header)
+		}
+		if report != nil {
+			rect := read(12)
+			if binary.BigEndian.Uint64(rect) != 0 || binary.BigEndian.Uint32(rect[8:]) != qualityV1 {
+				t.Fatalf("invalid JVQ1 rectangle %x", rect)
+			}
+			copy(report[:], read(len(report)))
 		}
 		rectangle := read(12)
 		if binary.BigEndian.Uint32(rectangle[8:]) != want {
@@ -77,6 +100,12 @@ func h264TestFrame(t *testing.T, p *rfbProbe, encodings []uint32, want uint32, t
 		}
 		if want == 0 {
 			return read(int(p.width) * int(p.height) * 4)
+		}
+		if want == 7 {
+			if binary.BigEndian.Uint32(rectangle[4:]) != 0x00010001 {
+				t.Fatalf("unexpected Tight dimensions %x", rectangle)
+			}
+			return read(4) // Control + RGB.
 		}
 		video := read(8)
 		length := binary.BigEndian.Uint32(video)
@@ -94,6 +123,37 @@ func h264TestFrame(t *testing.T, p *rfbProbe, encodings []uint32, want uint32, t
 		}
 		return read(int(length))
 	}
+}
+
+func TestLibVNCH264QualityReports(t *testing.T) {
+	address, password := h264TestEndpoint(t)
+	p, err := connectRFB(address, password, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	const unknown = 0xffffffff
+	for _, enc := range []uint32{50, 7, 0} {
+		// Renegotiation resets the window. Reports must never replace an image.
+		h264TestFrame(t, p, []uint32{enc, qualityV1}, enc)
+		time.Sleep(1100 * time.Millisecond)
+		var report [32]byte
+		backendFrame(t, p, nil, enc, &report)
+		u32, u16 := binary.BigEndian.Uint32, binary.BigEndian.Uint16
+		if report[0] != 1 || u32(report[4:]) < 1000 || u16(report[24:]) != 1 ||
+			u32(report[12:]) == unknown || u32(report[16:]) == unknown ||
+			(u16(report[30:]) == 0) != (u32(report[8:]) == unknown) {
+			t.Fatalf("invalid timing report for encoding %d: %x", enc, report)
+		}
+		video := enc == 50
+		if (report[2] != 0) != video || (report[3] != 0) != video || (u32(report[20:]) != unknown) != video {
+			t.Fatalf("wrong video data for encoding %d: %x", enc, report)
+		}
+		h264TestFrame(t, p, nil, enc) // No duplicate report within the same second.
+	}
+	h264TestFrame(t, p, []uint32{0}, 0)
+	time.Sleep(1100 * time.Millisecond)
+	h264TestFrame(t, p, nil, 0) // Withdrawing the extension restores legacy framing.
 }
 
 func TestLibVNCH264ClientLimitAndReconnect(t *testing.T) {
