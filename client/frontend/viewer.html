@@ -115,8 +115,8 @@
         <p id="connection-backend" class="setting-note"></p>
         <hr>
         <p class="setting-row"><span data-i18n="viewer.diagnostics.resolution">分辨率</span><span id="info-resolution"></span></p>
-        <p class="setting-row"><span data-i18n="viewer.toolbar.target">当前目标</span><span id="info-target"></span></p>
-        <button id="show-diagnostics" type="button" data-i18n="viewer.diagnostics.title">网络状态</button>
+        <button id="show-diagnostics" type="button" data-i18n="viewer.diagnostics.title">连接状态</button>
+        <button id="export-diagnostics" type="button" data-i18n="viewer.diagnostics.export" disabled>导出诊断日志</button>
       </div>
     </section>
   </dialog>
@@ -213,7 +213,7 @@
         <div><span id="overlay-duration" data-metric>—</span></div>
         <div><span id="overlay-updates" data-metric>—</span> <small data-i18n="viewer.overlay.updateRateUnit">次/秒</small></div>
         <div><span id="overlay-receive" data-metric>—</span> <small><span id="overlay-rate-unit"></span>↓</small></div>
-        <div><span id="overlay-rtt" data-metric>—</span> <small>ms RTT</small></div>
+        <div hidden><span id="overlay-rtt" data-metric></span> <small>ms RTT</small></div>
         <div><span id="overlay-resolution" data-metric>—</span></div>
       </div>
       <div id="connection-view">
@@ -358,54 +358,54 @@
       </footer>
     </aside>
   </main>
-  <dialog id="session-diagnostics" aria-labelledby="diagnostics-title">
+  <dialog id="session-diagnostics" aria-label="连接状态" data-i18n-aria-label="viewer.diagnostics.title">
     <div class="panel-heading diagnostic-heading">
-      <h2 id="diagnostics-title" tabindex="-1" autofocus data-i18n="viewer.diagnostics.title">网络状态</h2>
+      <h2 id="diagnostics-title" tabindex="-1" autofocus aria-live="polite" data-state="normal" data-i18n="viewer.diagnostics.normal">连接正常</h2>
       <button id="diagnostics-close" class="icon-button" type="button" aria-label="关闭" data-i18n-aria-label="common.close">
         <svg width="12" height="12" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 4 8 8m0-8-8 8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
       </button>
     </div>
     <div class="diagnostic-content">
-      <div class="diagnostic-endpoint">
-        <strong id="diag-endpoint" data-metric>—</strong>
-        <span id="diag-transport" data-metric>—</span>
+      <div id="diag-latency" hidden>
+        <dl>
+          <div><dt><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12h5l3-8 4 16 3-8h5"/></svg><span data-i18n="viewer.diagnostics.latency">网络延迟</span></dt><dd id="diag-rtt" data-metric>—</dd></div>
+        </dl>
+        <svg id="diag-trend" viewBox="-3 -3 230 46" aria-hidden="true">
+          <path d="M0 20H224M0 40H224" stroke="var(--border)" stroke-dasharray="3 3"/>
+          <path id="trend-area" fill="currentColor" opacity=".08"/>
+          <path id="trend-line" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>
+          <circle id="trend-point" r="2.5" fill="currentColor"/>
+        </svg>
+        <div class="trend-caption"><span data-i18n="viewer.diagnostics.lastMinute">近 1 分钟</span><span id="diag-peak"></span></div>
+        <dl>
+          <div><dt><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10v4m4-9v14m4-11v8m4-12v16m4-11v6"/></svg><span data-i18n="viewer.diagnostics.variation">网络波动</span></dt><dd id="diag-variation" data-metric>—</dd></div>
+        </dl>
       </div>
-      <dl class="diagnostic-readouts">
-        <div><dt data-i18n="viewer.diagnostics.throughput">接收速率</dt><dd id="diag-receive" data-metric>—</dd></div>
-        <div><dt data-i18n="viewer.diagnostics.updates">画面更新</dt><dd id="diag-updates" data-metric>—</dd></div>
+      <dl>
+        <div><dt><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4"/></svg><span data-i18n="viewer.diagnostics.receive">接收速度</span></dt><dd id="diag-receive" data-metric>—</dd></div>
+        <div><dt><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10a8 8 0 0 0-14-3L4 9m0-5v5h5m-5 5a8 8 0 0 0 14 3l2-2m0 5v-5h-5"/></svg><span data-i18n="viewer.diagnostics.updates">画面更新</span></dt><dd id="diag-updates" data-metric>—</dd></div>
+        <div><dt><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2ZM12 17v3m-5 0h10"/></svg><span data-i18n="viewer.diagnostics.remoteResolution">远程分辨率</span></dt><dd id="diag-resolution" data-metric>—</dd></div>
+        <div><dt><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0ZM12 7v5l3 2"/></svg><span data-i18n="viewer.diagnostics.duration">连接时长</span></dt><dd id="diag-duration" data-metric>—</dd></div>
       </dl>
-      <dl class="diagnostic-list">
-        <div><dt data-i18n="viewer.diagnostics.duration">连接时长</dt><dd id="diag-duration" data-metric>—</dd></div>
-        <div><dt data-i18n="viewer.diagnostics.resolution">分辨率</dt><dd id="diag-resolution" data-metric>—</dd></div>
-        <div><dt data-i18n="viewer.diagnostics.received">累计接收</dt><dd id="diag-received" data-metric>—</dd></div>
-        <div><dt data-i18n="viewer.diagnostics.latency">SSH 往返延迟</dt><dd id="diag-rtt" data-metric>—</dd></div>
-      </dl>
-      <details class="diagnostic-group" open>
-        <summary><span data-i18n="viewer.diagnostics.encodingGroup">编码与采集</span><i class="chevron" aria-hidden="true"></i></summary>
-        <dl class="diagnostic-list">
-          <div><dt data-i18n="viewer.diagnostics.encoding">画面编码</dt><dd id="diag-encoding" data-metric>—</dd></div>
-          <div><dt data-i18n="viewer.diagnostics.capture">采集方式</dt><dd id="diag-capture" data-metric>—</dd></div>
-          <div><dt data-i18n="viewer.diagnostics.target">H.264 目标</dt><dd id="diag-video-target" data-metric>—</dd></div>
-          <div><dt data-i18n="viewer.diagnostics.encoder">H.264 编码器</dt><dd id="diag-encoder" data-metric>—</dd></div>
+      <details id="diag-details">
+        <summary><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg><span data-i18n="viewer.diagnostics.more">更多信息</span></summary>
+        <dl>
+          <div><dt><span data-i18n="viewer.diagnostics.protocol">连接方式</span></dt><dd id="diag-protocol" data-metric>—</dd></div>
+          <div><dt><span data-i18n="viewer.diagnostics.send">发送速度</span></dt><dd id="diag-send" data-metric>—</dd></div>
+          <div><dt><span data-i18n="viewer.diagnostics.traffic">本次桌面流量</span></dt><dd id="diag-traffic" data-metric>—</dd></div>
+        </dl>
+        <dl>
+          <div><dt><span data-i18n="viewer.diagnostics.quality">画质设置</span></dt><dd id="diag-quality" data-metric>—</dd></div>
+          <div hidden><dt><span data-i18n="viewer.diagnostics.encoding">画面编码</span></dt><dd id="diag-encoding" data-metric>—</dd></div>
+          <div hidden><dt><span data-i18n="viewer.diagnostics.encoder">编码方式</span></dt><dd id="diag-encoder" data-metric>—</dd></div>
+          <div hidden><dt><span data-i18n="viewer.diagnostics.capture">画面采集</span></dt><dd id="diag-capture" data-metric>—</dd></div>
         </dl>
       </details>
-      <details class="diagnostic-group" open>
-        <summary><span data-i18n="viewer.diagnostics.renderGroup">客户端渲染</span><i class="chevron" aria-hidden="true"></i></summary>
-        <dl class="diagnostic-list">
-          <div><dt data-i18n="viewer.diagnostics.decode">解码耗时</dt><dd id="diag-decode" data-metric>—</dd></div>
-          <div><dt data-i18n="viewer.diagnostics.paint">绘制耗时</dt><dd id="diag-paint" data-metric>—</dd></div>
-          <div><dt data-i18n="viewer.diagnostics.wait">队列等待</dt><dd id="diag-wait" data-metric>—</dd></div>
-          <div><dt data-i18n="viewer.diagnostics.queue">绘制队列深度</dt><dd id="diag-queue" data-metric>—</dd></div>
-          <div><dt data-i18n="viewer.diagnostics.backlog">待处理数据</dt><dd id="diag-backlog" data-metric>—</dd></div>
-          <div><dt data-i18n="viewer.diagnostics.cursor">鼠标指针</dt><dd id="diag-cursor" data-metric>—</dd></div>
-          <div><dt data-i18n="viewer.diagnostics.client">RFB 客户端</dt><dd>noVNC 1.7.0</dd></div>
-        </dl>
-      </details>
-      <label class="setting-row overlay-setting" for="overlay-enabled">
-        <span data-i18n="viewer.diagnostics.networkOverlay">在桌面显示连接统计</span>
-        <input id="overlay-enabled" type="checkbox" role="switch" aria-controls="connection-overlay">
-      </label>
     </div>
+    <label class="setting-row overlay-setting" for="overlay-enabled">
+      <span data-i18n="viewer.diagnostics.networkOverlay">在桌面显示连接统计</span>
+      <input id="overlay-enabled" type="checkbox" role="switch" aria-controls="connection-overlay">
+    </label>
   </dialog>
   <dialog id="connection-dialog" aria-label="连接设置" data-i18n-aria-label="viewer.connection.title">
           <form id="connect-form">

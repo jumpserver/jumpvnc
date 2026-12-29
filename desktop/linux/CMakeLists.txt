@@ -38,7 +38,7 @@ add_subdirectory("${SVNC_DEPENDENCIES}/libvncserver" libvncserver)
 include(h264.cmake)
 
 set(SVNC_RFB_INCLUDES "${SVNC_DEPENDENCIES}/libvncserver/include" "${CMAKE_CURRENT_BINARY_DIR}/libvncserver/include")
-add_library(svnc_rfb OBJECT h264_encoder.cpp h264_bridge.cpp)
+add_library(svnc_rfb OBJECT h264_encoder.cpp h264_bridge.cpp ../performance_status.cpp)
 target_include_directories(svnc_rfb PUBLIC ${SVNC_RFB_INCLUDES})
 target_link_libraries(svnc_rfb PUBLIC vncserver PkgConfig::FFMPEG)
 target_compile_options(svnc_rfb PRIVATE -Wall -Wextra -Wpedantic)

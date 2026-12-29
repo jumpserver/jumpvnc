@@ -20,6 +20,7 @@ struct SharedDesktop {
     bool clients, displayed;
     int width, height;
     CaptureMethod method;
+    uint64_t captureMicros;
     unsigned count;
     bool releaseAll;
     DesktopInput inputs[512];
@@ -121,7 +122,7 @@ public:
             generation = data->generation;
         }
     }
-    bool publish(const char *src, size_t pitch, int w, int h, CaptureMethod method) {
+    bool publish(const char *src, size_t pitch, int w, int h, CaptureMethod method, uint64_t micros) {
         if (w <= 0 || h <= 0 || uint64_t(w) * h > 64000000 || pitch < size_t(w) * 4) return false;
         Lock lock(*this);
         if (!lock || data->generation != generation) return false;
@@ -134,6 +135,7 @@ public:
         data->width = w;
         data->height = h;
         data->method = method;
+        data->captureMicros = micros;
         ++data->frame;
         return true;
     }
@@ -181,7 +183,7 @@ public:
             frame = 0;
         }
         if (!data->frame) return true;
-        if (frame != data->frame && apply(pixels(), data->width, data->height, data->method)) {
+        if (frame != data->frame && apply(pixels(), data->width, data->height, data->method, data->captureMicros)) {
             frame = data->frame;
             data->displayed = true;
         }

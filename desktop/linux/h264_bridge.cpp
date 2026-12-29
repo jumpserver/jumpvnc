@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "h264_bridge.h"
+#include "../performance_status.h"
 #include "h264_encoder.h"
 #include <cstdio>
 #include <algorithm>
@@ -74,6 +75,7 @@ extern "C" rfbBool svncH264Send(rfbClientPtr cl) {
     const auto now = milliseconds();
     video.lastFrame = now;
     std::vector<uint8_t> bytes;
+    const auto encodeStarted = PerformanceClock::now();
     ok = ok && video.encoder.encode(reinterpret_cast<const uint8_t*>(cl->screen->frameBuffer),
                                      cl->screen->paddedWidthInBytes, now, bytes);
     if (!ok) {
@@ -86,6 +88,7 @@ extern "C" rfbBool svncH264Send(rfbClientPtr cl) {
         cl->preferredEncoding = fallback;
         return rfbSendRectEncodingRaw(cl, 0, 0, cl->scaledScreen->width, cl->scaledScreen->height);
     }
+    const auto encodeMicros = performanceMicros(encodeStarted);
     const auto encodeMs = milliseconds() - now;
     video.encodeMs += encodeMs;
     if (video.generation != video.encoder.generation()) {
@@ -124,6 +127,7 @@ extern "C" rfbBool svncH264Send(rfbClientPtr cl) {
     dword(16, flags);
     video.reset = false;
     const auto writeStarted = milliseconds();
+    const auto writeClock = PerformanceClock::now();
     if (rfbWriteExact(cl, reinterpret_cast<char*>(header), sizeof(header)) < 0 ||
         (!bytes.empty() && rfbWriteExact(cl, reinterpret_cast<const char*>(bytes.data()),
                                         static_cast<int>(bytes.size())) < 0)) {
@@ -131,6 +135,8 @@ extern "C" rfbBool svncH264Send(rfbClientPtr cl) {
         return FALSE;
     }
     video.writeOverBudget = (milliseconds() - writeStarted) * video.encoder.fps > 1000;
+    svncPerformanceVideo(cl, encodeMicros, performanceMicros(writeClock), bytes.size(),
+                         video.encoder.hardware(), video.encoder.fps);
     rfbStatRecordEncodingSent(cl, 50, static_cast<int>(sizeof(header) + bytes.size()),
                               cl->screen->width * cl->screen->height * 4);
     return TRUE;

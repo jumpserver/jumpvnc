@@ -4,9 +4,31 @@ import (
 	"context"
 	"io"
 	"net"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 )
+
+func TestDiagnosticSamples(t *testing.T) {
+	if !validDiagnosticSamples("[" + strings.Repeat(`{"rtt":12.5},`, 59) + ` {"rtt":null}]`) {
+		t.Fatal("rejected a full minute of samples")
+	}
+	for _, invalid := range []string{
+		"", "null", "{}", "[]", "[null]", "[12]", "[{}]{}", "[{", "[[]]", "[{\"status\":\"\xff\"}]",
+		"[" + strings.Repeat("{},", 60) + "{}]", "[{}]" + strings.Repeat(" ", 256<<10),
+	} {
+		if validDiagnosticSamples(invalid) {
+			t.Fatalf("accepted invalid samples: %.40q", invalid)
+		}
+	}
+}
+
+func TestExportDiagnosticsRequiresActiveViewer(t *testing.T) {
+	if saved, err := (&Viewer{}).ExportDiagnostics(t.Context(), "stale", "JSON", "[{}]"); saved || err == nil {
+		t.Fatal("exported diagnostics for a missing session")
+	}
+}
 
 func TestMeasuredConnCountsVNCBytes(t *testing.T) {
 	local, remote := net.Pipe()
@@ -68,7 +90,11 @@ func TestRollingRTTUsesSuccessfulProbesOnce(t *testing.T) {
 	if *p.RTTMedianMillis != 7 || *p.RTTMaxMillis != 16 {
 		t.Fatalf("unexpected rolling RTT: %+v", p)
 	}
-	if p := s.performance(now.Add(time.Minute)); p.RTTMedianMillis != nil || p.RTTMaxMillis != nil {
+	want := []RTTPoint{{55000, 8}, {50000, 16}, {45000, 4}, {40000, 6}}
+	if p.RTTMillis != nil || !slices.Equal(p.RTTHistory, want) {
+		t.Fatalf("expected expired current RTT and chronological history %v, got %+v", want, p)
+	}
+	if p := s.performance(now.Add(time.Minute)); p.RTTMedianMillis != nil || p.RTTMaxMillis != nil || len(p.RTTHistory) != 0 {
 		t.Fatal("expired window still has RTT statistics")
 	}
 }

@@ -15,12 +15,91 @@ export function applyQuality(rfb, name, fps = 0, tier = 1) {
   rfb.setVideoTarget(mbps, preference.fps || tiers[tier].fps);
 }
 
+function pressureSignals(sample, rtt, baseRTT) {
+  const frames = sample.encodings.find(([name]) => name === 'H.264')?.[1] || 0;
+  const budget = sample.videoTarget ? 1000 / sample.videoTarget.fps : 100;
+  const signals = [];
+  if (frames && sample.overBudgetFrames >= Math.ceil(frames / 2)) signals.push('serverBudget');
+  if (sample.waitMillis > budget) signals.push('renderWait');
+  if (sample.receiveBacklog > 256 * 1024) signals.push('receiveBacklog');
+  if (rtt != null && rtt > Math.max(baseRTT * 1.6, baseRTT + 45)) signals.push('rttRise');
+  return signals;
+}
+
+export function connectionStatus(signals) {
+  if (signals.includes('highLatency') || signals.includes('rttRise')) return 'lag';
+  if (signals.some(s => ['decodeSlow', 'paintSlow', 'renderWait'].includes(s))) return 'localSlow';
+  if (signals.includes('captureSlow') || signals.includes('encodeSlow')) return 'remoteSlow';
+  if (signals.some(s => ['writeSlow', 'serverBudget', 'receiveBacklog'].includes(s))) return 'slow';
+  return 'normal';
+}
+
+// Retain metrics only. The connection profile and the Go session ID stay out of the export.
+export function recordDiagnostic(log, sample, network, { transport, managed, receiveMbps, signals, adjustment }) {
+  const { width, height, seconds, updatesPerSecond, encodings, captureMethod, encoderMode, videoTarget,
+    server, overBudgetFrames, decodeMillis, paintMillis, waitMillis, queue, peakQueue, receiveBacklog } = sample;
+  log.push({
+    time: new Date().toISOString(), transport, managed, signals, adjustment,
+    network: { receiveMbps, receivedBytes: network?.receivedBytes, sentBytes: network?.sentBytes,
+      elapsedSeconds: network?.elapsedSeconds, rttMillis: network?.rttMillis ?? null },
+    width, height, seconds, updatesPerSecond, encodings, captureMethod, encoderMode, videoTarget,
+    server, overBudgetFrames, decodeMillis, paintMillis, waitMillis, queue, peakQueue, receiveBacklog,
+  });
+  if (log.length > 60) log.shift();
+}
+
+// Observe all encodings. Only the existing confirmed H.264 policy below changes quality.
+export class ConnectionQuality {
+  baseRTT = Infinity;
+  previous = [];
+  lastServer = null;
+  serverPressure = [];
+
+  update(sample, rtt) {
+    if (rtt != null) this.baseRTT = Math.min(this.baseRTT, rtt);
+    if (!sample) {
+      this.previous = [];
+      this.lastServer = null;
+      this.serverPressure = [];
+      return ['sampling'];
+    }
+    const signals = pressureSignals(sample, rtt, this.baseRTT);
+    if (rtt >= 150 && !signals.includes('rttRise')) signals.push('highLatency');
+    const server = sample.updatesPerSecond ? sample.server : null;
+    const remote = [];
+    if (sample.updatesPerSecond) {
+      const fps = server?.fps || sample.videoTarget?.fps;
+      const budget = fps ? 1000 / fps : 100;
+      if (server?.captureMillis > budget) remote.push('captureSlow');
+      if (server?.encodeMillis > budget || server?.encodeOver) remote.push('encodeSlow');
+      if (server?.writeMillis > budget || server?.writeOver) remote.push('writeSlow');
+      if (sample.decodeMillis > budget) signals.push('decodeSlow');
+      if (sample.paintMillis > budget) signals.push('paintSlow');
+    }
+    const sustained = signals.filter(reason => this.previous.includes(reason));
+    // Two viewer ticks may share the same report on a slow-changing desktop.
+    if (server !== this.lastServer) {
+      this.serverPressure = remote.filter(reason => this.previous.includes(reason));
+      this.lastServer = server;
+    }
+    sustained.push(...this.serverPressure);
+    this.previous = signals.concat(remote);
+    if (sustained.includes('encodeSlow') || sustained.includes('writeSlow')) {
+      return sustained.filter(reason => reason !== 'serverBudget');
+    }
+    if (sustained.length) return sustained;
+    if (!sample.updatesPerSecond) return [sample.receiveBacklog || sample.queue ? 'sampling' : 'noUpdates'];
+    return this.previous.length ? ['sampling'] : ['stable'];
+  }
+}
+
 // Sample once per metrics window. Only adapt after the peer confirms the target.
 export class AdaptiveQuality {
   tier = 1;
   busy = 0;
   healthy = 0;
   baseRTT = Infinity;
+  lastChange = null;
 
   update(sample, rtt, receiveMbps, requestedMbps, requestedFps) {
     if (rtt != null) this.baseRTT = Math.min(this.baseRTT, rtt);
@@ -31,16 +110,15 @@ export class AdaptiveQuality {
       this.busy = this.healthy = 0;
       return false;
     }
-    const budget = 1000 / target.fps;
-    const pressure = sample.overBudgetFrames >= Math.ceil(frames / 2) ||
-      sample.waitMillis > budget || sample.receiveBacklog > 256 * 1024 ||
-      (rtt != null && rtt > Math.max(this.baseRTT * 1.6, this.baseRTT + 45));
+    const reasons = pressureSignals(sample, rtt, this.baseRTT);
+    const pressure = reasons.length > 0;
     const motion = sample.updatesPerSecond >= target.fps * 0.65 || receiveMbps >= target.mbps * 0.75;
     this.busy = pressure ? this.busy + 1 : 0;
     this.healthy = motion && !pressure ? this.healthy + 1 : 0;
     const step = this.busy >= 2 ? -1 : this.healthy >= 8 ? 1 : 0;
     const next = Math.max(0, Math.min(tiers.length - 1, this.tier + step));
     if (next === this.tier) return false;
+    this.lastChange = { direction: step < 0 ? 'lowered' : 'raised', reasons };
     this.tier = next;
     this.busy = this.healthy = 0;
     return true;
@@ -68,7 +146,8 @@ export class PerformanceWindow {
     this.partialDecodeMs = 0;
     this.window.rectangles++;
     this.window.encodings.set(name, (this.window.encodings.get(name) || 0) + 1);
-    this.lastEncoding = name;
+    // A screen-to-screen copy doesn't change the codec of the pixel stream.
+    if (name !== 'CopyRect') this.lastEncoding = name;
   }
 
   update() { this.window.updates++; }
@@ -87,7 +166,7 @@ export class PerformanceWindow {
       ...state, seconds, updatesPerSecond: w.updates / seconds,
       decodeMillis: w.rectangles ? w.decodeMs / w.rectangles : null,
       paintMillis: w.paints ? w.paintMs / w.paints : null,
-      waitMillis: w.waits ? w.waitMs / w.waits : 0,
+      waitMillis: w.waits ? w.waitMs / w.waits : null,
       peakQueue: Math.max(w.peakQueue, state.queue || 0),
       encodings: [...w.encodings].sort((a, b) => b[1] - a[1]),
       lastEncoding: this.lastEncoding,
@@ -105,8 +184,41 @@ export class NetworkWindow {
     const seconds = current.elapsedSeconds - previous.elapsedSeconds;
     const bytes = current.receivedBytes - previous.receivedBytes;
     if (seconds <= 0 || bytes < 0) return null;
-    return { receiveMbps: bytes * 8 / seconds / 1e6 };
+    const sent = current.sentBytes - previous.sentBytes;
+    return {
+      receiveMbps: bytes * 8 / seconds / 1e6,
+      receiveBytesPerSecond: bytes / seconds,
+      sendBytesPerSecond: sent >= 0 ? sent / seconds : null,
+    };
   }
+}
+
+// Use actual probe times, not repeated readings of the last RTT on each UI tick.
+export function latencyTrend(history) {
+  const ceiling = Math.max(40, ...history.map(s => s.rttMillis));
+  let line = '', area = '', start, end, change = 0, pairs = 0;
+  for (const [i, sample] of history.entries()) {
+    const prev = history[i - 1];
+    const x = +(224 * (1 - sample.ageMillis / 60000)).toFixed(1);
+    const y = +(40 * (1 - sample.rttMillis / ceiling)).toFixed(1);
+    if (!prev || prev.ageMillis - sample.ageMillis > 15000) {
+      // Don't bridge a gap longer than the lifetime of an RTT reading.
+      if (end) area += `V40H${start}Z`;
+      start = x;
+      line += `M${x} ${y}`;
+      area += `M${x} ${y}`;
+    } else {
+      change += Math.abs(sample.rttMillis - prev.rttMillis);
+      pairs++;
+      line += `L${x} ${y}`;
+      area += `L${x} ${y}`;
+    }
+    end = { x, y };
+  }
+  if (end) area += `V40H${start}Z`;
+  const mean = change / pairs;
+  const variation = pairs < 3 ? 'sampling' : mean <= 10 ? 'stable' : mean <= 30 ? 'slight' : 'high';
+  return { line, area, end, variation };
 }
 
 export function formatReceiveRate(mbps) {

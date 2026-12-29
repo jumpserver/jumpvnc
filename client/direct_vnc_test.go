@@ -5,6 +5,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"runtime"
 	"testing"
 	"time"
 
@@ -79,8 +80,20 @@ func TestDirectVNCLifecycle(t *testing.T) {
 					t.Fatalf("RFB security offer: %v, %v", offer, err)
 				}
 				p, err := desktop.Performance(connection.ID)
-				if err != nil || p.RTTMillis != nil || p.ReceivedBytes < 12 || p.SentBytes < 12 {
+				if err != nil || p.ReceivedBytes < 12 || p.SentBytes < 12 {
 					t.Fatalf("direct VNC metrics: %+v, %v", p, err)
+				}
+				if runtime.GOOS == "darwin" || runtime.GOOS == "linux" {
+					if p.RTTMillis == nil || *p.RTTMillis <= 0 || *p.RTTMillis > 1000 {
+						t.Fatalf("expected a TCP RTT in milliseconds: %+v", p)
+					}
+					s, err := desktop.active()
+					if err != nil {
+						t.Fatal(err)
+					}
+					if s.performance(time.Now().Add(16*time.Second)).RTTMillis != nil {
+						t.Fatal("idle socket refreshed an expired TCP RTT")
+					}
 				}
 			}
 			desktop.Disconnect()

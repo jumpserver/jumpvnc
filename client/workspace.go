@@ -66,7 +66,7 @@ func (m *Manager) showWindow() {
 	if m.window != nil && !m.window.IsDestroyed() {
 		return
 	}
-	m.libraryLabel, m.closeLabel, m.networkLabel = "连接管理", "关闭", "网络状态"
+	m.libraryLabel, m.closeLabel, m.networkLabel = "连接管理", "关闭", "连接状态"
 	m.filesLabel = "文件传输"
 	win := mygo.NewWindow(mygo.WindowOptions{
 		Title: managerWindowTitle, Width: 1180, Height: 780, MinWidth: 880, MinHeight: 580,

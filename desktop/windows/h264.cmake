@@ -40,6 +40,7 @@ svnc_replace("        if (cl->preferredEncoding == -1) {" "        svncAudioOffe
 svnc_replace("    case rfbSetPixelFormat:" "    case 255: svncAudioControl(cl); return;\n    case rfbSetPixelFormat:")
 # Skip both legacy and extended clipboard notifications for screen-only peers.
 svnc_replace("        sct.type = rfbServerCutText;" "        if (svncScreenOnly(cl)) continue;\n        sct.type = rfbServerCutText;")
+include("${CMAKE_CURRENT_LIST_DIR}/../performance_status.cmake")
 file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/rfbserver-h264.c" "${rfbserver}")
 get_target_property(vncserver_sources vncserver SOURCES)
 list(FILTER vncserver_sources EXCLUDE REGEX "/rfbserver\\.c$")

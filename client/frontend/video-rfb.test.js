@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { encodings } from './node_modules/@novnc/novnc/core/encodings.js';
 import { videoRFB } from './video-rfb.js';
 import { applyQuality } from './performance.js';
+import { qualityEncoding } from './rfb-performance.js';
 
 function fixture(support = true) {
   const sent = [];
@@ -46,11 +47,13 @@ test('remote cursor renegotiates pixels live and restores shape updates on the s
   assert.equal(sent.length, 0);
   client._sendEncodings();
   const remote = sent[0].list;
+  assert.equal(remote.at(-1), qualityEncoding);
   assert(!remote.includes(encodings.pseudoEncodingCursor));
   assert(!remote.includes(encodings.pseudoEncodingVMwareCursor));
   client._rfbConnectionState = 'connected';
   client.cursorMode = 'auto';
   const local = sent[1].list;
+  assert.equal(local.filter(id => id === qualityEncoding).length, 1);
   assert(local.includes(encodings.pseudoEncodingCursor));
   assert(local.includes(encodings.pseudoEncodingVMwareCursor));
   assert.deepEqual(sent[2].refresh.slice(1), [false, 0, 0, 2560, 1440]);
@@ -70,6 +73,7 @@ test('normal RFB never advertises video; explicit video needs WebCodecs and full
     assert(!sent.at(-1).list.includes(50));
     applyQuality(client, 'video');
     const list = sent.at(-2).list;
+    assert.equal(list.at(-1), qualityEncoding);
     assert.equal(list.includes(50), support);
     assert(list.includes(encodings.encodingTight));
     assert(list.every(Number.isInteger));

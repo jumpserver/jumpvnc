@@ -31,6 +31,8 @@ type session struct {
 	rtt                time.Duration
 	rttAt              time.Time
 	rttHistory         []rttSample
+	directTCP          *net.TCPConn
+	sampledBytes       atomic.Int64
 	ssh                *ssh.Client
 	pingChannel        ssh.Channel
 	requestDone        chan struct{}
@@ -69,6 +71,7 @@ func openSessionWithConfirmation(dial context.Context, p Profile, notify func(st
 			return nil, "", fmt.Errorf("连接 VNC: %w", err)
 		}
 		s := &session{id: rand.Text(), started: time.Now(), ctx: ctx, cancel: cancel}
+		s.directTCP, _ = raw.(*net.TCPConn)
 		url, err := s.startBridge(&directVNCConn{Conn: raw, session: s})
 		if err != nil {
 			raw.Close()
