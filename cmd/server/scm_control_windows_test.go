@@ -58,7 +58,7 @@ func TestInstalledServiceTrayUI(t *testing.T) {
 	}
 	if !tray.canConfigure() {
 		for _, id := range []uintptr{
-			idRemoteBack, idSectionAccess, idSectionService, idSectionFiles, idSectionConfirm, idSessionMode, idConfirmMode, idConfirmSeconds, idConfirmSave, idSectionAdvanced,
+			idRemoteBack, idSectionAccess, idSectionService, idSectionFiles, idSectionConfirm, idSessionMode, idMonitorMode, idConfirmMode, idConfirmSeconds, idConfirmSave, idSectionAdvanced,
 			idSectionClipboard, idClipboardCopy, idClipboardPaste, idClipboardSave,
 			idSectionWatermark, idWatermarkEnabled, idWatermarkText, idWatermarkPosition, idWatermarkColor, idWatermarkPick,
 			idWatermarkSize, idWatermarkOpacity, idWatermarkTime, idWatermarkSave,

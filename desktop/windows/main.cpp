@@ -2,8 +2,12 @@
 // Windows interactive-desktop backend. File operations are served by the Go Agent over SFTP.
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
+#ifndef _WIN32_WINNT
+#define _WIN32_WINNT 0x0A00
+#endif
 #include <winsock2.h>
 #include <windows.h>
+#include <shellscalingapi.h>
 #include <algorithm>
 #include <atomic>
 #include <functional>
@@ -29,6 +33,7 @@ using Microsoft::WRL::ComPtr;
 #include "runtime.h"
 #include "h264_bridge.h"
 #include "../performance_status.h"
+#include "../monitor_layout.h"
 #include "../watermark_stream.h"
 #include "cursor_bridge.h"
 #include "capture_status.h"
@@ -115,7 +120,6 @@ static void logSasCapture(const char *phase) {
             sasCapture.method, (int)desktopAvailable, sasCapture.frames, sasCapture.changedFrames,
             rfbStatGetMessageCountSent(sasCapture.client, rfbFramebufferUpdate));
 }
-static int originX, originY;
 static bool inputAllowed(rfbClientPtr cl, const char *kind) {
     const bool active = onActiveDesktop();
     if (desktopAvailable && !viewOnly && !cl->viewOnly && cl->clientData && active && !prompting())
@@ -207,10 +211,16 @@ static void applyPointer(int mask, int x, int y, ClientInput &state) {
     i.type = INPUT_MOUSE;
     int vx = GetSystemMetrics(SM_XVIRTUALSCREEN), vy = GetSystemMetrics(SM_YVIRTUALSCREEN);
     int vw = GetSystemMetrics(SM_CXVIRTUALSCREEN), vh = GetSystemMetrics(SM_CYVIRTUALSCREEN);
-    i.mi.dx = (LONG)((long long)(x + originX - vx) * 65535 / std::max(1, vw - 1));
-    i.mi.dy = (LONG)((long long)(y + originY - vy) * 65535 / std::max(1, vh - 1));
-    i.mi.dwFlags = MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK;
-    injectInput(i, "pointer");
+    i.mi.dx = absolutePointer(x, captureOriginX, vx, vw);
+    i.mi.dy = absolutePointer(y, captureOriginY, vy, vh);
+    if (i.mi.dx < 0 || i.mi.dy < 0 ||
+        !MonitorFromPoint({x + captureOriginX, y + captureOriginY}, MONITOR_DEFAULTTONULL)) {
+        // Gaps between unequal displays accept releases, never new clicks or scrolling.
+        mask &= buttons & 7;
+    } else {
+        i.mi.dwFlags = MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK;
+        injectInput(i, "pointer");
+    }
     const DWORD downs[] = {MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_MIDDLEDOWN, MOUSEEVENTF_RIGHTDOWN};
     const DWORD ups[] = {MOUSEEVENTF_LEFTUP, MOUSEEVENTF_MIDDLEUP, MOUSEEVENTF_RIGHTUP};
     for (int b = 0; b < 3; b++)
@@ -352,6 +362,41 @@ static bool validSize(int width, int height) {
     return width > 0 && height > 0 && width <= CaptureTiles::limit && height <= CaptureTiles::limit &&
            (size_t)width * height <= 64000000;
 }
+
+static BOOL CALLBACK addMonitor(HMONITOR monitor, HDC, LPRECT, LPARAM context) {
+    MONITORINFOEXW info{};
+    info.cbSize = sizeof(info);
+    if (!GetMonitorInfoW(monitor, &info)) return FALSE;
+    DISPLAY_DEVICEW device{};
+    device.cb = sizeof(device);
+    // A display's device interface stays stable when Windows renumbers DISPLAY1, DISPLAY2, ...
+    const bool identified = EnumDisplayDevicesW(info.szDevice, 0, &device, EDD_GET_DEVICE_INTERFACE_NAME)
+                            && device.DeviceID[0];
+    uint32_t id = 2166136261u;
+    for (const wchar_t *p = identified ? device.DeviceID : info.szDevice; *p; ++p)
+        id = (id ^ *p) * 16777619u;
+    auto &layout = *reinterpret_cast<CaptureLayout *>(context);
+    const RECT &r = info.rcMonitor;
+    return layout.add({id, int(r.left), int(r.top), int(r.right - r.left), int(r.bottom - r.top)},
+                      info.dwFlags & MONITORINFOF_PRIMARY);
+}
+
+static bool readLayout(CaptureLayout &layout) {
+    layout = {GetSystemMetrics(SM_XVIRTUALSCREEN), GetSystemMetrics(SM_YVIRTUALSCREEN),
+              GetSystemMetrics(SM_CXVIRTUALSCREEN), GetSystemMetrics(SM_CYVIRTUALSCREEN)};
+    if (!validSize(layout.width, layout.height) ||
+        !EnumDisplayMonitors(nullptr, nullptr, addMonitor, reinterpret_cast<LPARAM>(&layout)) ||
+        !layout.count || int(layout.count) != GetSystemMetrics(SM_CMONITORS)) return false;
+    std::sort(layout.screens + 1, layout.screens + layout.count, [](const auto &a, const auto &b) {
+        return a.id < b.id;
+    });
+    return true;
+}
+
+static void announceLayout(rfbScreenInfoPtr screen, const CaptureLayout &layout) {
+    svnc::setMonitorLayout(screen, {layout.screens, layout.screens + layout.count});
+}
+
 struct GdiCapture {
     HDC screen = nullptr, memory = nullptr;
     HBITMAP bitmap = nullptr;
@@ -376,9 +421,9 @@ struct GdiCapture {
         pixels = nullptr;
     }
 
-    bool init() {
-        width = GetSystemMetrics(SM_CXSCREEN);
-        height = GetSystemMetrics(SM_CYSCREEN);
+    bool init(const CaptureLayout &layout) {
+        width = layout.count ? layout.width : GetSystemMetrics(SM_CXSCREEN);
+        height = layout.count ? layout.height : GetSystemMetrics(SM_CYSCREEN);
         if (!validSize(width, height))
             return false;
         screen = GetDC(nullptr);
@@ -398,10 +443,21 @@ struct GdiCapture {
         if (!bitmap || !pixels)
             return false;
         previous = SelectObject(memory, bitmap);
-        return previous && previous != HGDI_ERROR && update();
+        if (!previous || previous == HGDI_ERROR) return false;
+        if (layout.count > 1) memset(pixels, 0, size_t(width) * height * 4);
+        return update(layout);
     }
 
-    bool update() const {
+    bool update(const CaptureLayout &layout) const {
+        if (layout.count > 1) {
+            // Copy physical outputs separately, leaving holes in the virtual desktop black.
+            for (unsigned i = 0; i < layout.count; ++i) {
+                const auto &m = layout.screens[i];
+                if (!BitBlt(memory, m.x, m.y, m.width, m.height, screen, layout.left + m.x, layout.top + m.y,
+                            SRCCOPY | CAPTUREBLT)) return false;
+            }
+            return GdiFlush();
+        }
         return width == GetSystemMetrics(SM_CXSCREEN) && height == GetSystemMetrics(SM_CYSCREEN) &&
                BitBlt(memory, 0, 0, width, height, screen, 0, 0, SRCCOPY | CAPTUREBLT) && GdiFlush();
     }
@@ -435,6 +491,7 @@ struct Capture {
     ComPtr<IDXGIOutputDuplication> duplication;
     ComPtr<ID3D11Texture2D> staging;
     GdiCapture gdi;
+    CaptureLayout layout;
     bool havePixels = false;
     CapturePace pace;
     CaptureStats stats;
@@ -451,18 +508,20 @@ struct Capture {
         device.Reset();
         gdi.reset();
     }
-    bool init(bool allowGdi, bool gdiOnly = false) {
+    bool init(const Options &options, bool gdiOnly = false) {
         reset();
-        if (!gdiOnly && initDxgi())
+        if (options.shareAllMonitors && !readLayout(layout)) return false;
+        if (!gdiOnly && layout.count <= 1 && initDxgi())
             return true;
         reset();
-        if (!allowGdi || !gdi.init()) {
+        if ((!options.consoleSession && !options.shareAllMonitors) || !gdi.init(layout)) {
             gdi.reset();
             return false;
         }
         width = gdi.width;
         height = gdi.height;
-        originX = captureOriginX = originY = captureOriginY = 0;
+        captureOriginX = layout.left;
+        captureOriginY = layout.top;
         return true;
     }
     bool initDxgi() {
@@ -505,8 +564,8 @@ struct Capture {
                 height = (int)dd.ModeDesc.Height;
                 if (!validSize(width, height))
                     return false;
-                originX = captureOriginX = desc.DesktopCoordinates.left;
-                originY = captureOriginY = desc.DesktopCoordinates.top;
+                captureOriginX = desc.DesktopCoordinates.left;
+                captureOriginY = desc.DesktopCoordinates.top;
                 D3D11_TEXTURE2D_DESC td{};
                 td.Width = width;
                 td.Height = height;
@@ -561,7 +620,7 @@ struct Capture {
             const auto method = gdi.pixels ? CaptureMethod::GDI : CaptureMethod::DXGI;
             bool changed = false;
             if (!screen) {
-                if (!desktopLink.publish(pixels, pitch, width, height, method, micros, selected, changed)) return -1;
+                if (!desktopLink.publish(pixels, pitch, width, height, layout, method, micros, selected, changed)) return -1;
             } else {
                 svncPerformanceCapture(static_cast<uint8_t>(method), micros);
                 CaptureTiles tiles;
@@ -575,7 +634,7 @@ struct Capture {
             return 1;
         };
         if (gdi.pixels) {
-            if (!gdi.update())
+            if (!gdi.update(layout))
                 return -1;
             return publish(static_cast<const char *>(gdi.pixels), (size_t)width * 4);
         }
@@ -731,13 +790,7 @@ static rfbScreenInfoPtr createServer(const Options &options, int width, int heig
 static void resizeScreen(rfbScreenInfoPtr s, std::vector<char> &pixels, int width, int height) {
     if (width != s->width || height != s->height) {
         std::vector<char> resized((size_t)width * height * 4);
-        // Clients unable to negotiate resize must reconnect instead of interpreting stale
-        // dimensions.
-        auto it = rfbGetClientIterator(s);
-        while (auto cl = rfbClientIteratorNext(it))
-            if (!cl->useNewFBSize)
-                rfbCloseClient(cl);
-        rfbReleaseClientIterator(it);
+        svnc::prepareFramebufferResize(s);
         rfbNewFramebuffer(s, resized.data(), width, height, 8, 3, 4);
         pixels.swap(resized);
         serverFormat(s);
@@ -787,13 +840,19 @@ struct WorkerInput {
 // outlive the interactive process. Resize and all network I/O stay outside IPC.
 static bool pollHost(rfbScreenInfoPtr s, std::vector<char> &pixels, Capture &capture) {
     bool changed = false, received = false;
+    bool layoutChanged = false;
     CaptureMethod method = captureMethod;
     uint64_t captureMicros = 0;
     if (!desktopLink.poll(s->clientHead != nullptr, changed,
-        [&](const char *src, int width, int height, CaptureMethod source, uint64_t micros, const CaptureTiles &pending) {
-            if (!validSize(width, height)) return false;
+        [&](const char *src, int width, int height, const CaptureLayout &layout,
+            CaptureMethod source, uint64_t micros, const CaptureTiles &pending) {
+            if (!validSize(width, height) || layout.count > std::size(layout.screens)) return false;
             capture.width = width;
             capture.height = height;
+            if (!(capture.layout == layout)) {
+                capture.layout = layout;
+                layoutChanged = true;
+            }
             if (s->width != width || s->height != height) return false;
             pending.copy(s->frameBuffer, src, size_t(width) * 4, width, height);
             capture.mark(s, pending, true);
@@ -812,6 +871,7 @@ static bool pollHost(rfbScreenInfoPtr s, std::vector<char> &pixels, Capture &cap
         desktopAvailable = received;
         rfbMarkRectAsModified(s, 0, 0, s->width, s->height);
     }
+    if (layoutChanged) announceLayout(s, capture.layout);
     if (received) {
         desktopAvailable = true;
         svncPerformanceCapture(static_cast<uint8_t>(method), captureMicros);
@@ -821,15 +881,25 @@ static bool pollHost(rfbScreenInfoPtr s, std::vector<char> &pixels, Capture &cap
 }
 
 int wmain(int argc, wchar_t **argv) {
-    SetProcessDPIAware();
     setvbuf(stdout, nullptr, _IONBF, 0);
     setvbuf(stderr, nullptr, _IONBF, 0);
     Options options;
     if (!parseOptions(argc, argv, options)) {
         fprintf(stderr, "Usage: svnc-desktop --listen 127.0.0.1:PORT --password-file PATH [--view-only] "
-                        "[--disable-clipboard-to-remote] [--disable-clipboard-to-local] [--watermark] "
+                        "[--disable-clipboard-to-remote] [--disable-clipboard-to-local] [--watermark] [--share-all-monitors] "
                         "[--parent-pid PID] [--console-session ID [--rdp-session] --log-file PATH --sas-event NAME]\n");
         return 1;
+    }
+    if (options.shareAllMonitors) {
+        if (FAILED(SetProcessDpiAwareness(PROCESS_PER_MONITOR_DPI_AWARE))) {
+            PROCESS_DPI_AWARENESS current;
+            if (FAILED(GetProcessDpiAwareness(nullptr, &current)) || current != PROCESS_PER_MONITOR_DPI_AWARE) {
+                fprintf(stderr, "Multi-monitor capture requires physical pixel coordinates.\n");
+                return 1;
+            }
+        }
+    } else {
+        SetProcessDPIAware();
     }
     consoleCapture = options.consoleSession != 0;
     watermarkEnabled = options.watermark;
@@ -878,7 +948,7 @@ int wmain(int argc, wchar_t **argv) {
     }
     Capture capture;
     ConsoleDesktop desktop;
-    bool captureReady = !host && (!consoleCapture || desktop.follow(statusLog)) && capture.init(consoleCapture);
+    bool captureReady = !host && (!consoleCapture || desktop.follow(statusLog)) && capture.init(options);
     if (!host && !captureReady && !consoleCapture) {
         fprintf(stderr, "Cannot capture current interactive user desktop.\n");
         return 2;
@@ -889,6 +959,7 @@ int wmain(int argc, wchar_t **argv) {
     char *passwords[] = {password.data(), nullptr};
     auto s = worker ? nullptr : createServer(options, width, height, pixels, passwords);
     if (!worker && !s) return 4;
+    if (s && captureReady && options.shareAllMonitors) announceLayout(s, capture.layout);
     if (!host && !consoleCapture && !openClipboardOwner()) {
         fprintf(stderr, "Cannot initialize clipboard owner.\n");
         rfbShutdownServer(s, TRUE);
@@ -903,7 +974,7 @@ int wmain(int argc, wchar_t **argv) {
                        "console_session=%lu capture=%s\n",
             LIBVNCSERVER_PACKAGE_VERSION, width, height, options.port, (int)viewOnly, options.consoleSession,
             captureReady ? (capture.gdi.pixels ? "gdi" : "dxgi") : "pending");
-    ULONGLONG nextClipboard = 0, nextRecovery = 0;
+    ULONGLONG nextClipboard = 0, nextRecovery = 0, nextLayout = 0;
     ULONGLONG firstFrameDeadline = GetTickCount64() + 2000;
     bool tryGdi = false;
     WorkerInput workerInput;
@@ -951,6 +1022,16 @@ int wmain(int argc, wchar_t **argv) {
             DispatchMessageW(&message);
         }
         ULONGLONG now = GetTickCount64();
+        if (options.shareAllMonitors && captureReady &&
+            (now >= nextLayout || int(capture.layout.count) != GetSystemMetrics(SM_CMONITORS))) {
+            // Rearranging screens need not change the size of the virtual framebuffer.
+            nextLayout = now + 500;
+            CaptureLayout current;
+            if (!readLayout(current) || !(current == capture.layout)) {
+                loseCapture();
+                nextRecovery = now;
+            }
+        }
         bool clients = false;
         if (worker) {
             if (!workerInput.poll(clients, capture.width, capture.height)) break;
@@ -982,8 +1063,11 @@ int wmain(int argc, wchar_t **argv) {
         }
         if (!captureReady && now >= nextRecovery) {
             nextRecovery = now + 1000;
-            if ((!consoleCapture || desktop.follow(statusLog)) && capture.init(consoleCapture, tryGdi)) {
-                if (!worker) resizeScreen(s, pixels, capture.width, capture.height);
+            if ((!consoleCapture || desktop.follow(statusLog)) && capture.init(options, tryGdi)) {
+                if (!worker) {
+                    resizeScreen(s, pixels, capture.width, capture.height);
+                    if (options.shareAllMonitors) announceLayout(s, capture.layout);
+                }
                 captureReady = true;
                 desktopAvailable = !consoleCapture;
                 firstFrameDeadline = now + 2000;

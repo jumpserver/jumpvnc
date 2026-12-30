@@ -55,6 +55,7 @@ type VNCCompatibility struct {
 type VNC struct {
 	Watermark                Watermark        `yaml:"watermark,omitempty"`
 	ConnectToRDPSession      bool             `yaml:"connect_to_rdp_session,omitempty"`
+	ShareAllMonitors         bool             `yaml:"share_all_monitors,omitempty"`
 	Confirmation             string           `yaml:"confirmation,omitempty"`
 	ConfirmSeconds           int              `yaml:"confirm_seconds,omitempty"`
 	Compatibility            VNCCompatibility `yaml:"compatibility"`
@@ -261,6 +262,9 @@ func (c Config) validate() error {
 	}
 	if c.VNC.Watermark.Enabled && (c.VNC.Engine != "libvncserver" || !c.SSH.AllowVNC) {
 		return errors.New("vnc.watermark requires the built-in desktop server")
+	}
+	if c.VNC.ShareAllMonitors && (c.VNC.Engine != "libvncserver" || !c.SSH.AllowVNC) {
+		return errors.New("vnc.share_all_monitors requires the built-in desktop server")
 	}
 	switch c.VNC.Confirmation {
 	case "", "never", "always", "interactive":

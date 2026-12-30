@@ -251,10 +251,13 @@ func UpgradeInstalledAuth(original []byte, passwordFile string) ([]byte, error) 
 	return checkedSettingsEdit(doc, cfg)
 }
 
-func WithConnectionSettings(original []byte, mode string, seconds int, connectToRDPSession bool) ([]byte, error) {
+func WithConnectionSettings(original []byte, mode string, seconds int, connectToRDPSession, savedAllMonitors, shareAllMonitors bool) ([]byte, error) {
 	before, err := decodeSettings(bytes.NewReader(original))
 	if err != nil {
 		return nil, err
+	}
+	if before.VNC.ShareAllMonitors != savedAllMonitors {
+		return nil, errors.New("共享屏幕设置已更改，请重新打开管理窗口后再试")
 	}
 	doc, err := yamlSettings(original)
 	if err != nil {
@@ -273,6 +276,10 @@ func WithConnectionSettings(original []byte, mode string, seconds int, connectTo
 			return nil, err
 		}
 		before.VNC.ConnectToRDPSession = connectToRDPSession
+	}
+	if savedAllMonitors != shareAllMonitors {
+		setBoolSetting(v, "share_all_monitors", shareAllMonitors)
+		before.VNC.ShareAllMonitors = shareAllMonitors
 	}
 	before.VNC.Confirmation, before.VNC.ConfirmSeconds = mode, seconds
 	return checkedSettingsEdit(doc, before)

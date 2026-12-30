@@ -123,6 +123,10 @@ func TestInstalledManagementWindow(t *testing.T) {
 	click(idSectionConfirm)
 	expectVisible(idWatermarkEnabled, false)
 	expectVisible(idSessionMode, true)
+	expectVisible(idMonitorMode, true)
+	if mode, _, _ := sendMessage.Call(installedControl(hwnd, idMonitorMode), cbGetCurSel, 0, 0); mode != 0 {
+		t.Fatal("installed server did not default to sharing only the primary monitor")
+	}
 	if mode, _, _ := sendMessage.Call(installedControl(hwnd, idSessionMode), cbGetCurSel, 0, 0); mode != 0 {
 		t.Fatal("installed server did not default to the physical console")
 	}
@@ -181,6 +185,9 @@ func TestInstalledManagementWindow(t *testing.T) {
 	click(idSectionConfirm)
 	if got, want := control(idSessionMode).Max.X, control(idConfirmSave).Max.X; got != want {
 		t.Fatalf("shared desktop selector right edge = %d, want %d", got, want)
+	}
+	if got, want := control(idMonitorMode).Max.X, control(idConfirmSave).Max.X; got != want {
+		t.Fatalf("shared monitor selector right edge = %d, want %d", got, want)
 	}
 	click(menuConnections)
 	expectVisible(idRemoteList, true)

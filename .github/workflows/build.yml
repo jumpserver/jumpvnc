@@ -39,10 +39,10 @@ jobs:
           apt-get update
           apt-get install -y --no-install-recommends ca-certificates git build-essential cmake pkg-config \
             libjpeg62-turbo-dev zlib1g-dev libavcodec-dev libavutil-dev libswscale-dev ffmpeg \
-            libx11-dev libxtst-dev libxfixes-dev libxdamage1 python3-xlib openssl \
+            libx11-dev libxtst-dev libxfixes-dev libxrandr-dev libxdamage1 python3-xlib openssl \
             libpango1.0-dev fonts-dejavu-core fonts-noto-cjk \
             libwayland-dev libwayland-bin libxkbcommon-dev libpipewire-0.3-dev libsystemd-dev \
-            xvfb xterm xdotool xauth xclip tigervnc-tools tigervnc-viewer \
+            xvfb xterm xdotool xauth xclip x11-xserver-utils tigervnc-tools tigervnc-viewer \
             tigervnc-scraping-server openssh-client iproute2 xfonts-base sudo systemd
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:

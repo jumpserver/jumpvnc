@@ -41,6 +41,14 @@ func TestLibVNCCommand(t *testing.T) {
 	if runtime.GOOS == "linux" && !slices.Contains(cmd.Env, "JUMPVNC_WATERMARK_TOKEN="+watermarkToken()) {
 		t.Fatal("missing loopback token")
 	}
+	cfg.ShareAllMonitors = true
+	cmd, err = command(context.Background(), cfg)
+	if runtime.GOOS == "windows" {
+		want = append(want, "--share-all-monitors")
+	}
+	if err != nil || !slices.Equal(cmd.Args, want) {
+		t.Fatalf("unexpected monitor sharing arguments: %v, %v", cmd, err)
+	}
 }
 
 func TestDesktopPassword(t *testing.T) {

@@ -55,7 +55,7 @@ done
 
 # Install the module with its matching executable, but only require its libraries on Wayland.
 runtime_files=("$package/backends/linux/svnc-desktop")
-runtime_packages=(libavcodec61 libavutil59 libswscale8 libjpeg62-turbo zlib1g libx11-6 libxtst6 libxfixes3 libpangocairo-1.0-0)
+runtime_packages=(libavcodec61 libavutil59 libswscale8 libjpeg62-turbo zlib1g libx11-6 libxtst6 libxfixes3 libxrandr2 libpangocairo-1.0-0)
 if [[ $mode != no-start && ( ${XDG_SESSION_TYPE:-} == wayland || -n ${WAYLAND_DISPLAY:-} ) ]]; then
     runtime_files+=("$package/backends/linux/svnc-wayland.so")
     runtime_packages+=(libwayland-client0 libxkbcommon0 libpipewire-0.3-0t64 libsystemd0)

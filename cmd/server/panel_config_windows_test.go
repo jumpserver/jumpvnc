@@ -14,7 +14,8 @@ import (
 	"github.com/jumpserver/jumpvnc/internal/svncpassword"
 )
 
-const panelTestBase = "ssh:\n  user: desktop\n  host_key_file: host\n  authorized_keys_file: keys\n  allow_vnc: true\nvnc:\n  engine: libvncserver\n  executable: backend\n  password_file: password\n"
+const panelTestExternal = "ssh:\n  user: desktop\n  host_key_file: host\n  authorized_keys_file: keys\n  allow_vnc: true\n"
+const panelTestBase = panelTestExternal + "vnc:\n  engine: libvncserver\n  executable: backend\n  password_file: password\n"
 
 // Exercise native controls and protected config writes without an installed service.
 func openSettingsPanel(t *testing.T, section uintptr) (*windowsTray, *trayService) {
@@ -27,6 +28,9 @@ func openSettingsPanel(t *testing.T, section uintptr) (*windowsTray, *trayServic
 	}
 	service := &trayService{ctx: t.Context(), state: serviceRunning, cancel: func() {}}
 	tray := windowsTray{configPath: name, service: service}
+	if section == idSectionConfirm {
+		tray.registration = &serviceRegistration{configPath: name}
+	}
 	if err := tray.createWindow(); err != nil {
 		t.Fatal(err)
 	}
@@ -57,6 +61,48 @@ func panelControlEnabled(h uintptr) bool {
 }
 
 func clickPanelControl(h uintptr) { sendMessage.Call(h, 0x00f5, 0, 0) } // BM_CLICK
+
+func TestMonitorSharingPanel(t *testing.T) {
+	path := os.Getenv("JUMPVNC_MONITOR_SCREENSHOT")
+	if path == "" || !windows.GetCurrentProcessToken().IsElevated() {
+		t.Skip("requires an interactive Windows administrator desktop")
+	}
+	tray, service := openSettingsPanel(t, idSectionConfirm)
+	p := &tray.panel
+	selected := func() uintptr {
+		i, _, _ := sendMessage.Call(p.monitorMode, cbGetCurSel, 0, 0)
+		return i
+	}
+	if p.layout.current != idSectionConfirm || !panelControlEnabled(p.monitorMode) || selected() != 0 {
+		t.Fatal("expected primary monitor only")
+	}
+	writeInstalledPanelScreenshot(t, p.window, path)
+	for _, mode := range []uintptr{1, 0} {
+		service.state = serviceRunning
+		tray.updatePanel()
+		sendMessage.Call(p.monitorMode, cbSetCurSel, mode, 0)
+		sendMessage.Call(p.window, wmCommand, idMonitorMode|cbnSelChange<<16, p.monitorMode)
+		if strings.Contains(controlText(p.monitorHint), "所有获准连接") != (mode == 1) || controlText(p.monitorNotice) == "" {
+			t.Fatal("wrong monitor sharing notice")
+		}
+		if mode == 1 {
+			writeInstalledPanelScreenshot(t, p.window, path+".all.png")
+		}
+		clickPanelControl(p.confirmSave)
+		cfg, err := config.ReadSettings(tray.configPath)
+		if err != nil || cfg.VNC.ShareAllMonitors != (mode == 1) || cfg.VNC.ConnectToRDPSession ||
+			selected() != mode || service.state != serviceRestarting || controlText(p.monitorNotice) != "" {
+			t.Fatalf("failed to apply monitor setting %d: %v", mode, err)
+		}
+	}
+	if err := os.WriteFile(tray.configPath, []byte(panelTestExternal), 0600); err != nil {
+		t.Fatal(err)
+	}
+	tray.refreshPanelSettings(false)
+	if panelControlEnabled(p.monitorMode) || !strings.Contains(controlText(p.monitorHint), "仅内置") {
+		t.Fatal("external VNC server should not allow selecting shared monitors")
+	}
+}
 
 func TestClipboardPanel(t *testing.T) {
 	path := os.Getenv("JUMPVNC_CLIPBOARD_SCREENSHOT")

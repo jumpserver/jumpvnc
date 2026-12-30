@@ -9,6 +9,9 @@ const frontend = fileURLToPath(new URL('.', import.meta.url));
 const localizedFiles = [
   'index.html',
   'viewer.html',
+  'monitor.html',
+  'monitors.js',
+  'monitor-window.js',
   'app.js',
   'floating-toolbar.js',
   'manager.js',

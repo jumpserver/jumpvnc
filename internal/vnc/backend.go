@@ -232,6 +232,9 @@ func command(ctx context.Context, cfg config.VNC) (*exec.Cmd, error) {
 		}
 		// A desktop opened with the watermark off can be marked later.
 		args = append(args, "--watermark")
+		if runtime.GOOS == "windows" && cfg.ShareAllMonitors {
+			args = append(args, "--share-all-monitors")
+		}
 		cmd := exec.CommandContext(ctx, cfg.Executable, args...)
 		if runtime.GOOS == "linux" {
 			cmd.Env = append(os.Environ(), "JUMPVNC_WATERMARK_TOKEN="+watermarkToken())
