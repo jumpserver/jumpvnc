@@ -34,6 +34,17 @@ func startGateway(t *testing.T, mode string, options ...func(*config.Config)) (*
 
 func startGatewayWithSetup(t *testing.T, mode string, setup func(*sshgateway.Server), options ...func(*config.Config)) (*ssh.Client, string, string) {
 	t.Helper()
+	return gatewayFixture{setup: setup}.start(t, mode, options...)
+}
+
+type gatewayFixture struct {
+	setup      func(*sshgateway.Server)
+	banner     func(string) error
+	beforeEcho func(net.Conn) error
+}
+
+func (f gatewayFixture) start(t *testing.T, mode string, options ...func(*config.Config)) (*ssh.Client, string, string) {
+	t.Helper()
 	state := t.TempDir()
 	root := filepath.Join(state, "exchange")
 	if err := os.Mkdir(root, 0700); err != nil {
@@ -76,6 +87,12 @@ func startGatewayWithSetup(t *testing.T, mode string, setup func(*sshgateway.Ser
 				defer conn.Close()
 				conn.SetDeadline(time.Now().Add(5 * time.Second))
 				conn.Write([]byte("RFB 003.008\n"))
+				if f.beforeEcho != nil {
+					if err := f.beforeEcho(conn); err != nil {
+						t.Error(err)
+						return
+					}
+				}
 				io.Copy(conn, conn)
 			})
 		}
@@ -104,8 +121,8 @@ func startGatewayWithSetup(t *testing.T, mode string, setup func(*sshgateway.Ser
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { gateway.Close() })
-	if setup != nil {
-		setup(gateway)
+	if f.setup != nil {
+		f.setup(gateway)
 	}
 
 	listener := listen(t)
@@ -143,6 +160,7 @@ func startGatewayWithSetup(t *testing.T, mode string, setup func(*sshgateway.Ser
 		}
 		clientCfg.Auth = []ssh.AuthMethod{ssh.Password(testConnectionPassword)}
 	}
+	clientCfg.BannerCallback = f.banner
 	client, err := ssh.Dial("tcp4", listener.Addr().String(), clientCfg)
 	if err != nil {
 		t.Fatal(err)

@@ -10,6 +10,8 @@ struct Options {
     bool viewOnly = false;
     bool disableClipboardToRemote = false, disableClipboardToLocal = false;
     bool confirm = false;
+    bool watermark = false;
+    bool shareAllMonitors = false;
     std::wstring passwordFile;
     DWORD parentPid = 0;
     DWORD consoleSession = 0;
@@ -46,6 +48,10 @@ static bool parseOptions(int argc, wchar_t **argv, Options &out) {
         } else if (!wcscmp(argv[i], L"--disable-clipboard-to-local")) {
             if (out.disableClipboardToLocal) return false;
             out.disableClipboardToLocal = true;
+        } else if (!wcscmp(argv[i], L"--watermark") && !out.watermark) {
+            out.watermark = true;
+        } else if (!wcscmp(argv[i], L"--share-all-monitors") && !out.shareAllMonitors) {
+            out.shareAllMonitors = true;
         } else if (!wcscmp(argv[i], L"--confirm")) {
             out.confirm = true;
         } else if (!wcscmp(argv[i], L"--listen")) {
@@ -94,6 +100,7 @@ static bool parseOptions(int argc, wchar_t **argv, Options &out) {
         } else
             return false;
     }
+    if (out.watermark && !parent) return false;
     if (!out.handoff.empty() && (out.confirm || !parent || out.logFile.empty() ||
                                 (out.rfbHost ? out.consoleSession || !out.sasEvent.empty() || out.rdpSession
                                              : !out.consoleSession)))

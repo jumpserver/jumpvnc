@@ -41,7 +41,9 @@ JumpVNC is in early development. The [SVNC specification](docs/protocol.md) is a
 | **Video encoding** | H.264 video mode on Windows and Linux, with hardware encoding preferred and software fallback. Switch to Sharp mode for text-heavy work. |
 | **Remote audio** | Windows servers stream system audio from the default playback device to the Viewer. |
 
-Linux supports X11 and Wayland (native protocols on Hyprland/wlroots and xdg-desktop-portal + PipeWire on GNOME/KDE Plasma 6). Windows shares the physical console by default and can prefer an active RDP session. Multiple connections share the same desktop. Neither backend supports selecting a monitor, and Windows does not support rotated displays. Linux audio is not supported yet.
+Windows shares the primary display of the physical console by default. It can also share all displays or follow an active RDP session. DXGI capture does not support rotated displays.
+
+Linux X11 shares the entire root window. With RandR 1.5 or later, Viewer can show individual displays within it. Wayland shares a single authorized output using native protocols on Hyprland/wlroots or xdg-desktop-portal + PipeWire on GNOME/KDE Plasma 6. Linux audio is not supported yet.
 
 ## Use cases
 
@@ -94,6 +96,12 @@ The default file directory is `JumpVNC Files` under Public Documents.
 
 The `JumpVNC` service starts with Windows. With the default access policy, closing the management window, quitting the tray app, signing out, or switching users does not stop SSH or SFTP access. Uninstalling removes the service and firewall rule but keeps user configuration and files.
 
+#### Sharing multiple displays on Windows
+
+The built-in server defaults to **仅主显示器** (primary display only). To share all displays, open **设置 → 连接设置 → 共享屏幕** as an administrator, select **全部显示器** (all displays) and click **保存并应用**. Changing this setting restarts the running service and disconnects current sessions.
+
+**Every approved desktop connection receives all shared displays**, including any added later. Selecting one display in Viewer only changes the local view.
+
 #### Sharing an RDP session
 
 In the installed Server, open **设置 → 连接设置 → 共享桌面** and select **优先使用活动 RDP 会话** to share an active Remote Desktop session. Click **保存并应用**. The default is the physical console.
@@ -130,7 +138,7 @@ If no graphical session is available, run `bash install.sh --no-start`. The serv
 ssh-keygen -E sha256 -lf "/var/lib/jumpvnc/$(id -un)/ssh_host_ed25519_key.pub"
 ```
 
-Server packages are built on Debian 13 for amd64 and arm64. Other distributions need a compatible glibc, FFmpeg, and X11 runtime. See the [Linux installation guide](docs/linux-install.md) for service management and configuration, and [headless deployment](deployments/linux/README.md) for Xvfb desktops.
+Server packages are built on Debian 13 for amd64 and arm64. Other distributions need a compatible glibc, FFmpeg, and X11 runtime including libXrandr (`libxrandr2` on Debian). See the [Linux installation guide](docs/linux-install.md) for service management and configuration, and [headless deployment](deployments/linux/README.md) for Xvfb desktops.
 
 ### 3. Connect and transfer files
 
@@ -150,6 +158,7 @@ On macOS, open the DMG for your chip and drag JumpVNC into Applications. On Wind
 #### After connecting
 
 - On a locked Windows desktop, enter your Windows credentials on the remote sign-in screen.
+- When the server reports multiple displays, open **Tools → Displays** and select **All displays** or a single display. Click the icon to the right of a display to open it in a separate window on the same connection.
 - After the desktop opens, click **File transfer** in the title bar to browse remote directories. Drag files from your computer into the panel to upload, or select a file and download it. File management requires SFTP to be enabled on the server.
 - In Viewer **Settings**, switch between **Sharp** and **Video** modes or turn automatic text clipboard sync on or off. **Tools → Clipboard** shows the permissions reported by the server. With sync off, you can still send or copy text manually in permitted directions.
 - In the Windows Server panel, open **Settings → Clipboard**. Both directions are allowed by default. To let users paste commands into the server without copying text back to the Viewer, clear **Allow copy** and keep **Allow paste** selected. Saving restarts the running service and disconnects current sessions.
@@ -158,6 +167,18 @@ On macOS, open the DMG for your chip and drag JumpVNC into Applications. On Wind
 On the Windows console, right-click the JumpVNC tray icon and choose **远程连接** (Remote connections) to see source addresses and connection durations and to disconnect selected or all desktop sessions. For an installed service, only the elevated management window shows **设置** (Settings).
 
 See the [Viewer guide](client/README.md) for more operations. For legacy deployments using a public key and a separate VNC password, see [SSH tunnel compatibility](docs/protocol.md#71-ssh-本地转发).
+
+### Desktop watermarks
+
+The built-in desktop backend can embed a watermark in each viewer's outgoing pixels. It leaves the physical screen unchanged and requires no Viewer update. Enable **设置 → 画面水印** on Windows or set `vnc.watermark.enabled: true`. Local changes refresh active direct connections without reconnecting. Upgrade the Agent and its built-in desktop backend together. Direct connections have watermarking off by default.
+
+By default, the tiled watermark shows the hostname and client IP above the connection start time and random code at 12% opacity. Set `hide_hostname`, `hide_client_ip`, `hide_time` or `hide_code` under `vnc.watermark` to hide individual fields. Use `show_server_ip`, `show_current_time` (updated every minute), `show_user` (captured desktop account) and `show_permission` to add details. Supply optional `text` on its own line. Keep at least one field or nonblank text when enabled. IPs reflect the TCP endpoints and can include a proxy address. With auditing enabled, look up the code in `vnc.watermark` events.
+
+For direct connections, set `vnc.watermark.color` to a quoted RGB value such as `"#FFFFFF"` (default white). Set `vnc.watermark.font_size` to 0 for automatic sizing (default) or 1–100 for a size in remote desktop pixels. Long labels may shrink to fit.
+
+A [compatible NEC](docs/protocol.md#36-服务端画面水印jumpvnc-可选扩展) uses the Core session template and style. This overrides the local settings for that desktop, even when Core turns the watermark off. NEC checks Core at startup and every 30 seconds. Until the first valid response, the desktop uses local settings. Later failures preserve the last valid policy.
+
+The SSH credentials authorize this override. Any client with the same credentials and desktop access can also replace or disable its own watermark. Do not rely on the displayed text alone to identify the operator.
 
 ### Upgrades and password changes
 

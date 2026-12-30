@@ -63,6 +63,7 @@ const (
 	cbGetCurSel       = 0x0147
 	cbSetCurSel       = 0x014e
 	cbnSelChange      = 1
+	cbnEditChange     = 5
 	enChange          = 0x0300
 	swHide            = 0
 	swRestore         = 9
@@ -89,6 +90,8 @@ var (
 type managementWindow struct {
 	minTrack                                                        [2]int32
 	sessionMode, sessionHint                                        uintptr
+	monitorMode, monitorHint, monitorNotice                         uintptr
+	monitorSupported, savedAllMonitors                              bool
 	confirmMode, confirmSeconds, confirmSave, confirmHint           uintptr
 	confirmWaitHint                                                 uintptr
 	window, status, start, stop, restart, lastError, version        uintptr
@@ -106,6 +109,7 @@ type managementWindow struct {
 	classRegistered                                                 bool
 	layout                                                          panelLayout
 	clipboard                                                       clipboardPage
+	watermark                                                       watermarkPage
 	remote                                                          remotePage
 	about                                                           aboutPage
 }
@@ -207,6 +211,7 @@ func (t *windowsTray) updatePanel() {
 	setControlEnabled(t.panel.lastError, t.service.currentError() != nil || t.registration != nil)
 	canApply := t.canApplyPanelSettings()
 	t.updateClipboardSave()
+	t.updateWatermarkSave()
 	if t.panel.confirmSave != 0 {
 		setControlEnabled(t.panel.confirmSave, canApply && t.panel.rootEnabled)
 	}
@@ -231,6 +236,20 @@ func setControlEnabled(control uintptr, enabled bool) {
 		value = 1
 	}
 	enableWindow.Call(control, value)
+}
+
+func setPanelCheck(control uintptr, checked, enabled bool) {
+	var state uintptr
+	if checked {
+		state = 1
+	}
+	sendMessage.Call(control, 0x00f1, state, 0) // BM_SETCHECK
+	setControlEnabled(control, enabled)
+}
+
+func panelChecked(control uintptr) bool {
+	state, _, _ := sendMessage.Call(control, 0x00f0, 0, 0) // BM_GETCHECK
+	return state == 1
 }
 
 func (t *windowsTray) panelProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
@@ -262,7 +281,8 @@ func (t *windowsTray) panelProc(hwnd uintptr, message uint32, wParam, lParam uin
 	case 0x0138, 0x0134: // WM_CTLCOLORSTATIC, WM_CTLCOLORLISTBOX
 		return t.panel.controlBrush(wParam, lParam)
 	case 0x0135: // WM_CTLCOLORBTN
-		if lParam == t.panel.about.automatic || lParam == t.panel.clipboard.copy || lParam == t.panel.clipboard.paste {
+		if lParam == t.panel.about.automatic || lParam == t.panel.clipboard.copy || lParam == t.panel.clipboard.paste ||
+			t.panel.layout.current == idSectionWatermark {
 			return t.panel.controlBrush(wParam, lParam)
 		}
 	case 0x002b: // WM_DRAWITEM
@@ -303,8 +323,22 @@ func (t *windowsTray) panelProc(hwnd uintptr, message uint32, wParam, lParam uin
 			t.panel.updateRootSave()
 			return 0
 		}
-		if (command == idSessionMode || command == idConfirmMode) && notification == cbnSelChange && t.panel.confirmMode != 0 {
-			t.panel.updateConnectionSettings()
+		if command == idWatermarkSize && notification == cbnSelChange {
+			// An editable combo updates its text after CBN_SELCHANGE returns.
+			postMessage.Call(hwnd, wmCommand, idWatermarkSize|cbnEditChange<<16, lParam)
+			return 0
+		}
+		if command == idWatermarkColor && notification == enChange {
+			user32.NewProc("InvalidateRect").Call(t.panel.watermark.pick, 0, 0)
+		}
+		if (command == idWatermarkPosition && notification == cbnSelChange) ||
+			(command == idWatermarkSize && notification == cbnEditChange) ||
+			((command == idWatermarkText || command == idWatermarkColor || command == idWatermarkOpacity) && notification == enChange) {
+			t.updateWatermarkSave()
+			return 0
+		}
+		if (command == idSessionMode || command == idMonitorMode || command == idConfirmMode) && notification == cbnSelChange && t.panel.confirmMode != 0 {
+			t.updateConnectionSettings()
 			return 0
 		}
 		if t.panel.remote.visible && command == idRemoteList && notification == 1 {
@@ -328,7 +362,7 @@ func (t *windowsTray) panelProc(hwnd uintptr, message uint32, wParam, lParam uin
 				t.refreshPanelSettings(true)
 			}
 			t.showConnections(false)
-		case idSectionService, idSectionSSH, idSectionPassword, idSectionFiles, idSectionAccess, idSectionAdvanced, idSectionConfirm, idSectionClipboard:
+		case idSectionService, idSectionSSH, idSectionPassword, idSectionFiles, idSectionAccess, idSectionAdvanced, idSectionConfirm, idSectionClipboard, idSectionWatermark:
 			if !t.panel.remote.visible {
 				t.setPanelPage(command)
 			}
@@ -348,6 +382,13 @@ func (t *windowsTray) panelProc(hwnd uintptr, message uint32, wParam, lParam uin
 			t.updateClipboardSave()
 		case idClipboardSave:
 			t.saveClipboardSettings()
+		case idWatermarkEnabled, idWatermarkHostname, idWatermarkClientIP, idWatermarkCode, idWatermarkTime,
+			idWatermarkUser, idWatermarkServerIP, idWatermarkPermission, idWatermarkCurrentTime:
+			t.updateWatermarkSave()
+		case idWatermarkPick:
+			t.chooseWatermarkColor()
+		case idWatermarkSave:
+			t.saveWatermarkSettings()
 		case idSSHSave:
 			t.savePanelSSH()
 		case idConnectionCopy, idAccessPassword:

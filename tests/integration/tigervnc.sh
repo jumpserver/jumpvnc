@@ -75,13 +75,18 @@ if [[ -n ${SVNC_TEST_LIBVNC_BACKEND:-} ]]; then
 fi
 [[ $(ss -H -ltn 'sport = :5900' | awk '{print $4}') == '127.0.0.1:5900' ]]
 
-# Verify direct loopback RFB requires VNC authentication even without SSH.
+# The built-in desktop also requires the Agent preamble, even with the overlay off.
 (
     exec 3<>/dev/tcp/127.0.0.1/5900
     IFS= read -r -t 3 -u 3 version
     [[ $version == 'RFB 003.008' ]]
     printf 'RFB 003.008\n' >&3
-    [[ $(timeout 3 od -An -N 2 -t u1 <&3 | xargs) == '1 2' ]]
+    security=$(timeout 3 od -An -N 2 -t u1 <&3 | xargs)
+    if [[ -n ${SVNC_TEST_LIBVNC_BACKEND:-} ]]; then
+        [[ -z $security ]]
+    else
+        [[ $security == '1 2' ]]
+    fi
 )
 
 options=(-o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes

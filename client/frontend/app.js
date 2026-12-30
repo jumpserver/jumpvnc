@@ -12,6 +12,7 @@ import { audioRFB } from './system-audio.js';
 import { soundControls } from './sound-controls.js';
 import { floatingToolbar, syncSecureAttention } from './floating-toolbar.js';
 import { displayControls } from './display-controls.js';
+import { monitorControls } from './monitors.js';
 import { unlockControls } from './windows-unlock.js';
 import { videoRFB } from './video-rfb.js';
 import { backgroundFiles, fileLocationPath, fileLocationInfo, fileActions, bindFileDrop } from './file-location.js';
@@ -55,6 +56,7 @@ const confirmDisconnect = $('disconnect-confirm');
 
 let client;
 let foreground = false;
+const monitors = monitorControls($, call, toolbar, display, () => foreground);
 let foregroundRevision = 0;
 window.mygo.on('desktop-foreground', active => {
   if (foreground === active) return;
@@ -64,7 +66,7 @@ window.mygo.on('desktop-foreground', active => {
     cancelPaste();
   }
   foregroundRevision++;
-  client?.setForeground(active);
+  client?.setForeground(active || monitors.hasWindows());
   unlock.setForeground(active);
 });
 
@@ -733,6 +735,7 @@ function attachDesktop(profile, connection) {
     updateEndpoint();
     $('connection-view').hidden = true;
     display.attach(rfb);
+    monitors.attach(rfb, connection.id);
     status(t(screenOnly ? 'svnc.ViewOnly' : 'viewer.status.connected'));
     display.focus();
     if (connection.files && !screenOnly) fileService.connect(connection.id);
@@ -799,6 +802,7 @@ function resetDesktop(message = '', detail = '') {
   syncToolbarState();
   if (confirmDisconnect.open) confirmDisconnect.close('cancel');
   unlock.reset();
+  monitors.attach(null);
   display.attach(null);
   const state = desktopDisconnectState({ connected, fromJumpServer, fromJumpServerFile, message });
   setSoundDesktop(undefined);

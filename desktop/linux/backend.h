@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
-#include <rfb/rfb.h>
+#include "../monitor_layout.h"
 #include <algorithm>
 #include <chrono>
 #include <cstddef>
@@ -100,21 +100,7 @@ inline void svncApplyServerFormat(rfbScreenInfoPtr screen) {
 
 inline void svncResizeFramebuffer(rfbScreenInfoPtr screen, std::vector<char> &pixels, int width, int height) {
     if (width <= 0 || height <= 0 || (width == screen->width && height == screen->height)) return;
-    auto it = rfbGetClientIterator(screen);
-    while (auto cl = rfbClientIteratorNext(it)) {
-        if (cl->state != rfbClientRec::RFB_NORMAL || cl->useNewFBSize) continue;
-        if (rfbStatGetMessageCountRcvd(cl, rfbFramebufferUpdateRequest)) {
-            rfbCloseClient(cl);
-            continue;
-        }
-        // ServerInit precedes SetEncodings. Wait for the first request to decide.
-        cl->newFBSizePending = TRUE;
-        cl->clientFramebufferUpdateRequestHook = [](rfbClientPtr client, rfbFramebufferUpdateRequestMsg *) {
-            client->clientFramebufferUpdateRequestHook = nullptr;
-            if (!client->useNewFBSize) rfbCloseClient(client);
-        };
-    }
-    rfbReleaseClientIterator(it);
+    svnc::prepareFramebufferResize(screen);
     std::vector<char> resized(static_cast<size_t>(width) * height * 4);
     rfbNewFramebuffer(screen, resized.data(), width, height, 8, 3, 4);
     pixels.swap(resized);

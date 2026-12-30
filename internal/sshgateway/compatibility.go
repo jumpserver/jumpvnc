@@ -46,7 +46,8 @@ func (s *Server) ServeVNC(ctx context.Context, listener net.Listener) error {
 		active.Go(func() {
 			defer func() { <-slots }()
 			defer conn.Close()
-			backend, err := s.dialVNC(ctx)
+			ctx := context.WithValue(ctx, peerKey{}, desktopPeer{Address: conn.RemoteAddr().String(), LocalAddress: conn.LocalAddr().String()})
+			backend, err := s.dialVNC(ctx, log, nil)
 			if err != nil {
 				log.Info("vnc.compatibility", "result", "failed", "reason", "backend_unavailable")
 				return
@@ -56,7 +57,6 @@ func (s *Server) ServeVNC(ctx context.Context, listener net.Listener) error {
 			defer cancel()
 			viewer := &idleConn{Conn: conn, timeout: time.Duration(s.cfg.SSH.Limits.IdleTimeoutSeconds) * time.Second}
 			viewer.enable()
-			ctx = context.WithValue(ctx, peerKey{}, desktopPeer{Address: conn.RemoteAddr().String()})
 			s.relayVNC(ctx, viewer, backend, nil, log)
 		})
 	}

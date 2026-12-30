@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // X11 desktop adapter. SSH, authorization, audit and file transfer belong to the Go Agent.
 #include "backend.h"
+#include "../monitor_layout.h"
 #include "../performance_status.h"
 #include <X11/Xatom.h>
 #include <X11/XKBlib.h>
@@ -8,6 +9,7 @@
 #include <X11/Xutil.h>
 #include <X11/extensions/XTest.h>
 #include <X11/extensions/Xfixes.h>
+#include <X11/extensions/Xrandr.h>
 #include <X11/extensions/damagewire.h>
 #include <X11/keysym.h>
 #include <algorithm>
@@ -173,6 +175,12 @@ public:
             shutdown();
             return false;
         }
+        if (XRRQueryExtension(display_, &event, &err) && XRRQueryVersion(display_, &major, &minor) &&
+            (major > 1 || (major == 1 && minor >= 5))) {
+            randrEvent_ = event;
+            XRRSelectInput(display_, root_, RRScreenChangeNotifyMask | RRCrtcChangeNotifyMask |
+                                             RROutputChangeNotifyMask | RRResourceChangeNotifyMask);
+        }
         initDamage();
         return true;
     }
@@ -194,6 +202,8 @@ public:
             XEvent e;
             XNextEvent(display_, &e);
             if (damage_ && e.type == damageEvent_ + XDamageNotify) damaged_ = true;
+            if (randrEvent_ && (e.type == randrEvent_ + RRScreenChangeNotify || e.type == randrEvent_ + RRNotify))
+                nextLayout_ = 0;
             clipboard_.event(e);
         }
         clipboard_.poll(screen);
@@ -201,7 +211,7 @@ public:
     }
 
     void onAuthenticatedClientsChanged(unsigned, bool joined) override {
-        if (joined) nextFull_ = 0;
+        if (joined) nextFull_ = nextLayout_ = 0;
     }
 
     bool capture(rfbScreenInfoPtr screen, std::vector<char> &pixels) override {
@@ -211,9 +221,15 @@ public:
             return false;
         }
         const auto now = svncMonotonicMillis();
-        const bool full = !damage_ || now >= nextFull_ || width != screen->width || height != screen->height;
-        if (!full && !damaged_) return true;
+        const bool resized = width != screen->width || height != screen->height;
         svncResizeFramebuffer(screen, pixels, width, height);
+        if (randrEvent_ && (resized || now >= nextLayout_)) {
+            updateLayout(screen);
+            // Logical monitor edits do not always generate a CRTC or output notification.
+            nextLayout_ = now + 1000;
+        }
+        const bool full = !damage_ || now >= nextFull_ || resized;
+        if (!full && !damaged_) return true;
         XSync(display_, False);
         gXError = 0;
         if (damage_) {
@@ -243,6 +259,20 @@ public:
     }
 
 private:
+    void updateLayout(rfbScreenInfoPtr screen) {
+        // RandR monitor coordinates already use the root pixels captured and addressed by XTest.
+        int count = 0;
+        auto *info = XRRGetMonitors(display_, root_, True, &count);
+        std::vector<svnc::Monitor> monitors;
+        for (int i = 0; info && i < count; ++i) {
+            const auto &m = info[i];
+            monitors.push_back({uint32_t(m.name), m.x, m.y, m.width, m.height});
+            if (m.primary) std::swap(monitors.front(), monitors.back());
+        }
+        if (info) XRRFreeMonitors(info);
+        svnc::setMonitorLayout(screen, monitors);
+    }
+
     void initDamage() {
         // The original X11-only installation also works without libXdamage.
         damageLib_ = dlopen("libXdamage.so.1", RTLD_NOW | RTLD_LOCAL);
@@ -428,6 +458,8 @@ private:
 
     Display *display_ = nullptr;
     Window root_ = 0;
+    int randrEvent_ = 0;
+    uint64_t nextLayout_ = 0;
     void *damageLib_ = nullptr;
     void (*subtract_)(Display *, XID, XserverRegion, XserverRegion) = nullptr;
     XID damage_ = None;

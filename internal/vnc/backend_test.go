@@ -29,9 +29,25 @@ func TestLibVNCCommand(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"svnc-desktop", "--listen", cfg.Listen, "--password-file", password, "--parent-pid", strconv.Itoa(os.Getpid()), "--view-only", "--disable-clipboard-to-remote", "--disable-clipboard-to-local"}
+	want := []string{"svnc-desktop", "--listen", cfg.Listen, "--password-file", password, "--parent-pid", strconv.Itoa(os.Getpid()), "--view-only", "--disable-clipboard-to-remote", "--disable-clipboard-to-local", "--watermark"}
 	if !reflect.DeepEqual(cmd.Args, want) {
 		t.Fatalf("backend arguments = %q, want %q", cmd.Args, want)
+	}
+	cfg.Watermark = config.Watermark{Enabled: true, Text: "private label"}
+	cmd, err = command(context.Background(), cfg)
+	if err != nil || !slices.Equal(cmd.Args, want) {
+		t.Fatalf("expected watermark switch without label in process arguments: %v", err)
+	}
+	if runtime.GOOS == "linux" && !slices.Contains(cmd.Env, "JUMPVNC_WATERMARK_TOKEN="+watermarkToken()) {
+		t.Fatal("missing loopback token")
+	}
+	cfg.ShareAllMonitors = true
+	cmd, err = command(context.Background(), cfg)
+	if runtime.GOOS == "windows" {
+		want = append(want, "--share-all-monitors")
+	}
+	if err != nil || !slices.Equal(cmd.Args, want) {
+		t.Fatalf("unexpected monitor sharing arguments: %v, %v", cmd, err)
 	}
 }
 

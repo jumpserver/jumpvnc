@@ -116,6 +116,10 @@ func (s *Server) authConfig(log *slog.Logger) *ssh.ServerConfig {
 	if s.cfg.VNC.ConfirmationEnabled() {
 		cfg.ServerVersion = fmt.Sprintf("SSH-2.0-JumpVNC_confirm_%d", s.cfg.VNC.ConfirmationSeconds())
 	}
+	// Core controls its own desktops even when the local watermark is off.
+	if s.watermark.Load() != nil {
+		cfg.BannerCallback = func(ssh.ConnMetadata) string { return "JumpVNC " + watermarkRequest + " v2" }
+	}
 	cfg.AddHostKey(s.signer)
 	return cfg
 }

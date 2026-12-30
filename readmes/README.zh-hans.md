@@ -41,7 +41,9 @@ JumpVNC 仍在早期开发阶段，[SVNC 规范](../docs/protocol.md) 为 v0.1 �
 | **视频编码** | Windows 和 Linux 支持 H.264，优先使用硬件编码，失败时回退软件编码；文字办公可切换清晰模式。 |
 | **远端声音** | Windows 服务端可将默认播放设备的系统声音推送到 Viewer。 |
 
-Linux 支持 X11 与 Wayland（Hyprland/wlroots 原生协议以及 GNOME/KDE Plasma 6 的 xdg-desktop-portal + PipeWire）。Windows 默认共享物理控制台，也可优先共享活动 RDP 会话。多个连接访问同一个桌面。两个平台均不支持选择显示器，Windows 还不支持旋转屏；Linux 暂不支持音频。
+Windows 默认仅共享物理控制台的主显示器，也可共享全部显示器或优先共享活动 RDP 会话。DXGI 采集不支持旋转屏。
+
+Linux X11 共享整个根窗口，支持 RandR 1.5 及以上版本时，Viewer 可以单独查看其中一块屏幕。Wayland 仅共享已授权的单个输出，Hyprland/wlroots 使用原生协议，GNOME/KDE Plasma 6 使用 xdg-desktop-portal + PipeWire。Linux 暂不支持音频。
 
 ## 应用场景
 
@@ -92,6 +94,12 @@ Linux 支持 X11 与 Wayland（Hyprland/wlroots 原生协议以及 GNOME/KDE Pla
 
 `JumpVNC` 服务随系统启动。关闭管理窗口、退出托盘、注销或切换用户后，服务继续接受 SSH 和 SFTP 连接。卸载会移除服务和防火墙规则，保留用户配置及文件。
 
+#### Windows 多屏共享
+
+内置桌面服务默认选择「仅主显示器」。如需共享多屏，以管理员身份打开 **设置 → 连接设置 → 共享屏幕**，选择 **全部显示器**，点击「保存并应用」。更改此项会重启运行中的服务，当前连接会断开。
+
+**所有获准的桌面连接都能看到全部共享屏幕**，包括之后接入的显示器。在 Viewer 中选择单屏只改变本地显示范围。
+
 #### 共享 RDP 桌面
 
 Windows 安装版默认共享物理控制台。以管理员身份打开 **设置 → 连接设置 → 共享桌面**，选择 **优先使用活动 RDP 会话**，点击「保存并应用」。所有获准的连接都可访问该桌面，包括管理员的 RDP 桌面。需要由桌面用户逐次授权时，请将「确认方式」设为「始终确认」。
@@ -118,7 +126,7 @@ bash install.sh
 
 首次连接前，在被控机上[查看 SSH 主机指纹](../docs/linux-install.md#查看连接信息)。暂时没有图形会话时，可运行 `bash install.sh --no-start`，服务将在下次桌面登录时启动。
 
-当前下载包基于 Debian 13 构建，支持 amd64 / arm64。其他发行版需要提供兼容的 glibc、FFmpeg 及 X11 运行库。服务管理与配置见 [Linux 安装说明](../docs/linux-install.md)，无显示器部署见 [Xvfb 说明](../deployments/linux/README.md)。
+当前下载包基于 Debian 13 构建，支持 amd64 / arm64。其他发行版需要提供兼容的 glibc、FFmpeg 及 X11 运行库，包括 libXrandr（Debian 包名为 `libxrandr2`）。服务管理与配置见 [Linux 安装说明](../docs/linux-install.md)，无显示器部署见 [Xvfb 说明](../deployments/linux/README.md)。
 
 ### 3. 连接桌面与传输文件
 
@@ -138,6 +146,7 @@ macOS 打开对应芯片的 DMG，将 JumpVNC 拖入「应用程序」；Windows
 #### 进入桌面后
 
 - 连接到已锁定的 Windows 桌面时，请在远程登录界面手动输入 Windows 账号凭据。
+- 服务端上报多屏布局时，打开 Viewer 的「工具 → 显示器」，选择「全部显示器」或其中一块屏幕。点击显示器右侧的图标，可在同一连接中用独立窗口打开该屏。
 - 进入桌面后，点击标题栏的“文件传输”浏览远程目录，从本机文件管理器拖入文件上传，或选中文件下载到本机。文件管理需服务端已启用 SFTP。
 - 在 Viewer 的“设置”中切换清晰或视频模式，或开关“自动同步文本剪贴板”。“工具 → 剪贴板”显示服务端上报的权限。关闭自动同步后仍可按权限手动收发。
 - Windows 服务端的“设置 → 剪贴板”默认允许双向传输。若只允许向远端粘贴命令，取消勾选“允许复制”，保留“允许粘贴”。保存后会重启运行中的服务，当前连接会断开。
@@ -146,6 +155,38 @@ macOS 打开对应芯片的 DMG，将 JumpVNC 拖入「应用程序」；Windows
 在 Windows 物理桌面右键点击 JumpVNC 托盘图标，选择 **远程连接**，可查看来源地址、连接时长并断开所选或全部桌面连接。安装为系统服务后，只有以管理员身份打开的窗口才显示「设置」。
 
 更多操作见 [Viewer 使用说明](../client/README.md)。使用公钥和独立 VNC 密码的旧版部署见 [兼容接入](../docs/protocol.md#71-ssh-本地转发)。
+
+### 画面水印
+
+在 Windows 服务端以管理员身份打开「设置 → 画面水印」，勾选「启用水印」并保存。直连水印默认关闭。保存后，当前直连会话会自动刷新水印，连接编号和开始时间保持不变。也可直接在配置的 `vnc` 下修改以下内容。
+
+```yaml
+  watermark:
+    enabled: true
+    text: ""          # 可选的独立文字，留空省略
+    hide_hostname: false
+    hide_client_ip: false
+    hide_code: false
+    hide_time: false  # 连接开始时间
+    show_server_ip: false
+    show_current_time: false
+    show_user: false
+    show_permission: false
+    color: "#FFFFFF"  # 字体颜色，使用带引号的 #RRGGBB
+    font_size: 0      # 0 自动适配，固定字号为 1 到 100 像素
+    opacity: 12       # 不透明度，1 到 100
+    position: tile    # tile、top-left、top-right、bottom-left、bottom-right
+```
+
+内置桌面后端在编码前将水印写入发给每位用户的画面，本地显示器不受影响。Viewer 无需升级。直连默认第一行显示主机名称和客户端 IP，第二行显示连接开始时间和随机连接编号。开启审计后可用编号在 `vnc.watermark` 日志中查找对应连接。
+
+八项内容均可独立勾选。启用时至少选一项或填写自定义文字。客户端 IP 和服务端 IP 取自实际 TCP 连接，经过代理或地址转换时可能显示中转地址。登录用户指被控桌面的账号，无法获取时显示「用户未知」。操作权限显示「仅查看」或「远程控制」。两种时间均使用服务端本地时间，当前时间每分钟更新。Linux 使用英文内置标签。
+
+通过支持[水印扩展](../docs/protocol.md#36-服务端画面水印jumpvnc-可选扩展)的 NEC 连接时，水印的开关、内容和样式以 Core 为准。Core 关闭水印时，即便本机开启了水印，该连接也不会显示。NEC 启动时和每隔 30 秒读取一次配置，首次获取成功前暂用本机设置，此后读取失败保留上次有效配置。
+
+服务端复用 SVNC 凭据，不单独验证 NEC。持有相同凭据并获准访问桌面的客户端也能修改或关闭自己会话的水印。请勿仅凭水印文字认定操作者身份。
+
+升级时需一起更新 Agent 和内置桌面程序。之后修改水印开关、文字、颜色、字号、位置、不透明度或时间显示均无需重启服务。字号按远端桌面像素计算，文字过长时会缩小以适应画面。其他配置仍按原有方式生效。
 
 ### 升级与改密
 

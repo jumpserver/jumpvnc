@@ -22,6 +22,7 @@ import (
 )
 
 type Server struct {
+	watermark       atomic.Pointer[watermarkPolicy]
 	prompting       atomic.Bool
 	tickets         sync.Map // one-use SFTP password -> parent SSH connection context
 	cfg             config.Config
@@ -42,7 +43,7 @@ func (s *Server) SetVNCDialer(dial func(context.Context) (vnc.Desktop, error)) {
 	s.dialVNCBackend = dial
 }
 
-func (s *Server) dialVNC(ctx context.Context) (vnc.Desktop, error) {
+func (s *Server) openBackend(ctx context.Context) (vnc.Desktop, error) {
 	if s.dialVNCBackend != nil {
 		// Allow a fresh capture process to start during a console handoff.
 		ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
@@ -84,6 +85,9 @@ func New(cfg config.Config, log *slog.Logger) (*Server, error) {
 		return nil, err
 	}
 	s := &Server{cfg: cfg, log: log, signer: signer, keys: keys, Connections: &Connections{}}
+	if cfg.SSH.AllowVNC && cfg.VNC.Engine == "libvncserver" {
+		s.watermark.Store(&watermarkPolicy{cfg.VNC.Watermark, make(chan struct{})})
+	}
 	if cfg.SSH.PasswordFile != "" {
 		password, err := svncpassword.Read(cfg.SSH.PasswordFile)
 		if err != nil {
@@ -175,7 +179,10 @@ func (s *Server) serveConn(ctx context.Context, raw net.Conn, log *slog.Logger) 
 		return
 	}
 	transport.enable()
-	ctx = context.WithValue(ctx, peerKey{}, desktopPeer{conn.User(), raw.RemoteAddr().String(), conn.Permissions.Extensions["fingerprint"]})
+	ctx = context.WithValue(ctx, peerKey{}, desktopPeer{
+		User: conn.User(), Address: raw.RemoteAddr().String(), LocalAddress: raw.LocalAddr().String(),
+		Key: conn.Permissions.Extensions["fingerprint"],
+	})
 	log = log.With("user", conn.User())
 	if s.cfg.VNC.ConfirmationEnabled() {
 		grant := &access{cancel: cancel}

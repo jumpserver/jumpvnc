@@ -5,6 +5,7 @@
 #include <type_traits>
 #include "handoff_media.h"
 #include "capture_tiles.h"
+#include "capture_layout.h"
 
 // One service-owned mapping for the RFB host and the single selected worker.
 // No socket, authentication state or pointers cross the session boundary.
@@ -20,6 +21,7 @@ struct SharedDesktop {
     ULONGLONG generation, frame;
     bool clients, displayed;
     int width, height;
+    CaptureLayout layout;
     CaptureMethod method;
     uint64_t captureMicros;
     CaptureTiles pending;
@@ -125,17 +127,19 @@ public:
             generation = data->generation;
         }
     }
-    bool publish(const char *src, size_t pitch, int w, int h, CaptureMethod method, uint64_t micros,
+    bool publish(const char *src, size_t pitch, int w, int h, const CaptureLayout &layout, CaptureMethod method, uint64_t micros,
                  const CaptureTiles *selected, bool &changed) {
         if (w <= 0 || h <= 0 || w > CaptureTiles::limit || h > CaptureTiles::limit ||
             uint64_t(w) * h > 64000000 || pitch < size_t(w) * 4) return false;
         Lock lock(*this);
         if (!lock || data->generation != generation) return false;
-        const bool first = !data->frame || data->width != w || data->height != h || data->method != method;
+        const bool first = !data->frame || data->width != w || data->height != h ||
+                           data->method != method || !(data->layout == layout);
         if (first && (selected || !VirtualAlloc(data, sizeof(*data) + size_t(w) * h * 4, MEM_COMMIT, PAGE_READWRITE)))
             return false;
         changed = data->pending.update(pixels(), src, pitch, w, h, selected, first);
         if (!changed) return true;
+        if (first) data->layout = layout;
         data->width = w;
         data->height = h;
         data->method = method;
@@ -187,7 +191,7 @@ public:
             frame = 0;
         }
         if (!data->frame) return true;
-        if (frame != data->frame && apply(pixels(), data->width, data->height, data->method,
+        if (frame != data->frame && apply(pixels(), data->width, data->height, data->layout, data->method,
                                           data->captureMicros, data->pending)) {
             // A resize can reject this callback. Keep all pending tiles until the retry succeeds.
             data->pending.bits.reset();

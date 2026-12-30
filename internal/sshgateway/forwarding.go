@@ -9,8 +9,6 @@ import (
 	"time"
 
 	"golang.org/x/crypto/ssh"
-
-	"github.com/jumpserver/jumpvnc/internal/vnc"
 )
 
 type forwardRequest struct {
@@ -41,7 +39,7 @@ func (s *Server) forward(ctx context.Context, incoming ssh.NewChannel, log *slog
 		return
 	}
 	defer finish()
-	backend, err := s.dialVNC(ctx)
+	backend, err := s.dialVNC(ctx, log, nil)
 	if err != nil {
 		incoming.Reject(ssh.ConnectionFailed, "VNC backend unavailable")
 		log.Info("ssh.forward", "result", "failed", "reason", "backend_unavailable")
@@ -73,12 +71,19 @@ type desktopStream interface {
 	CloseWrite() error
 }
 
-func (s *Server) relayVNC(ctx context.Context, channel desktopStream, backend vnc.Desktop, requests <-chan *ssh.Request, log *slog.Logger) {
+func (s *Server) viewOnly(ctx context.Context) bool {
+	return s.cfg.VNC.ViewOnly || restricted(ctx)
+}
+
+func (s *Server) relayVNC(ctx context.Context, channel desktopStream, backend desktopConnection, requests <-chan *ssh.Request, log *slog.Logger) {
 	s.desktops.enter()
 	defer s.desktops.leave()
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	viewOnly := s.cfg.VNC.ViewOnly || restricted(ctx)
+	if backend.mark != nil {
+		go s.followWatermark(ctx, backend.mark, log)
+	}
+	viewOnly := s.viewOnly(ctx)
 	var unlock desktopUnlock
 	download := io.TeeReader(backend.TCPConn, &unlock.proof)
 	if s.Connections != nil {
@@ -93,10 +98,8 @@ func (s *Server) relayVNC(ctx context.Context, channel desktopStream, backend vn
 			unlock.control = backend.Control
 			unlock.account = backend.ConsoleAccount
 			unlock.send = ch.SendRequest
-			go unlock.serve(ctx, &s.desktops, requests)
-		} else {
-			go denyRequests(requests, ctx.Done(), log)
 		}
+		go s.serveDesktopRequests(ctx, requests, &unlock, backend.mark)
 	}
 	stop := context.AfterFunc(ctx, func() { backend.Close(); channel.Close() })
 	defer stop()
@@ -132,4 +135,26 @@ func (s *Server) relayVNC(ctx context.Context, channel desktopStream, backend vn
 	}
 	log.Info("vnc.session", "event", "end", "reason", reason, "duration_ms", time.Since(start).Milliseconds(),
 		"bytes_to_vnc", upload.bytes, "bytes_from_vnc", downloaded)
+}
+
+func (s *Server) serveDesktopRequests(ctx context.Context, requests <-chan *ssh.Request, unlock *desktopUnlock, mark *desktopWatermark) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case req, open := <-requests:
+			if !open {
+				return
+			}
+			var ok bool
+			if req.Type == watermarkRequest && mark != nil {
+				ok = mark.update(req.Payload)
+			} else {
+				ok = unlock.handle(ctx, &s.desktops, req)
+			}
+			if req.WantReply && req.Reply(ok, nil) != nil {
+				return
+			}
+		}
+	}
 }

@@ -100,6 +100,9 @@ func drawServerAction(d *panelDrawItem, primary, focus bool) {
 	font, _, _ := sendMessage.Call(d.Window, 0x0031, 0, 0) // WM_GETFONT
 	prev, _, _ := panelSelect.Call(d.DC, font)
 	panelTextMode.Call(d.DC, 1)
+	if d.ID == idWatermarkPick {
+		r.Left += 24
+	}
 	panelText(d.DC, controlText(d.Window), r, fg, 0x25)
 	panelSelect.Call(d.DC, prev)
 }
@@ -116,11 +119,14 @@ func (p *managementWindow) paintBackground(dc uintptr) {
 	panelFill(dc, panelRect{0, panelHeaderHeight, panelSidebarWidth, bounds.Bottom}, panelSide)
 	panelFill(dc, panelRect{panelSidebarWidth - 1, panelHeaderHeight, panelSidebarWidth, bounds.Bottom}, panelLine)
 	if p.layout.current == idSectionConfirm {
-		for _, y := range []int32{206, 290, 374} {
+		for _, y := range []int32{187, 249, 311, 374} {
 			panelFill(dc, panelRect{268, y, bounds.Right - 40, y + 1}, serverDivider)
 		}
 	} else if p.layout.current == idSectionClipboard {
 		panelFill(dc, panelRect{268, 200, bounds.Right - 40, 201}, serverDivider)
+	} else if p.layout.current == idSectionWatermark {
+		panelFill(dc, panelRect{268, 211, bounds.Right - 40, 212}, serverDivider)
+		panelFill(dc, panelRect{268, 374, bounds.Right - 40, 375}, serverDivider)
 	}
 }
 
@@ -134,7 +140,7 @@ func (p *managementWindow) controlBrush(dc, h uintptr) uintptr {
 	}
 	if p.layout.current == idSectionConfirm && !p.layout.side[h] {
 		fg = serverText
-		if h == p.sessionHint || h == p.confirmHint || h == p.confirmWaitHint {
+		if h == p.sessionHint || h == p.monitorHint || h == p.monitorNotice || h == p.confirmHint || h == p.confirmWaitHint {
 			fg = serverSecondary
 		}
 	}
@@ -142,6 +148,15 @@ func (p *managementWindow) controlBrush(dc, h uintptr) uintptr {
 		fg = serverSecondary
 		if p.layout.headings[h] || h == p.clipboard.copy || h == p.clipboard.paste {
 			fg = serverText
+		}
+	}
+	if p.layout.current == idSectionWatermark && !p.layout.side[h] && h != p.status {
+		fg = serverText
+		if h == p.watermark.hint {
+			fg = serverSecondary
+		}
+		if h == p.watermark.hint && p.watermark.invalid {
+			fg = serverDanger
 		}
 	}
 	if h == p.status && controlText(h) == "服务 · 运行中" {
@@ -198,7 +213,12 @@ func (p *managementWindow) updateFocusCue(msg windowMessage) {
 }
 
 func (p *managementWindow) drawItem(d *panelDrawItem) bool {
-	if d.Type == 4 && (d.ID == idConfirmSave || d.ID == idClipboardSave) {
+	if d.Type == 4 && d.ID == idWatermarkPick {
+		drawServerAction(d, false, p.layout.keyboardFocus)
+		panelRoundedSurface(d.DC, panelRect{10, 8, 26, 24}, uintptr(p.watermark.colorRef()), serverDivider, 3)
+		return true
+	}
+	if d.Type == 4 && (d.ID == idConfirmSave || d.ID == idClipboardSave || d.ID == idWatermarkSave) {
 		drawServerAction(d, true, p.layout.keyboardFocus)
 		return true
 	}
@@ -251,7 +271,7 @@ func (p *managementWindow) drawItem(d *panelDrawItem) bool {
 		panelFill(d.DC, panelRect{r.Left + 4, r.Bottom - 7, r.Right - 4, r.Bottom - 6}, fg)
 	} else {
 		id := uintptr(d.ID)
-		section := id == idSectionService || id == idSectionConfirm || id == idSectionFiles || id == idSectionClipboard || id == idSectionAccess || id == idSectionAdvanced
+		section := id == idSectionService || id == idSectionConfirm || id == idSectionFiles || id == idSectionClipboard || id == idSectionAccess || id == idSectionAdvanced || id == idSectionWatermark
 		tab := id == menuConnections || id == idRemoteBack || id == menuAbout
 		selected := id == p.layout.current || (id == idRemoteBack && p.layout.current != menuConnections && p.layout.current != menuAbout)
 		if id == idSectionAdvanced && p.layout.current >= idSectionSSH && p.layout.current <= idSectionPassword {

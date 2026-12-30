@@ -1,4 +1,38 @@
 import { scaleCursor, densityCursor } from './cursor-image.js';
+import { monitorLayout, sameLayout } from './monitor-layout.js';
+
+export function bindModifiers(target, keyboard, commandAsControl) {
+  // Native/synthetic WebView input can carry modifier flags without a
+  // separate modifier keydown. Reconcile before noVNC handles the key.
+  const modifiers = event => {
+    const mappings = [
+      ['shiftKey', 'ShiftLeft', 'ShiftRight', 0xffe1],
+      ['ctrlKey', 'ControlLeft', 'ControlRight', 0xffe3],
+      ['metaKey', 'MetaLeft', 'MetaRight', 0xffeb],
+    ];
+    if (commandAsControl()) mappings.push(['altKey', 'AltLeft', 'AltRight', 0xffe9]);
+    // Release old modifiers first: Command and Control can map to the
+    // same remote key when switching between successive shortcuts.
+    for (const [flag, left, right] of mappings) {
+      if (event.code === left || event.code === right) continue;
+      const held = keyboard._keyDownList;
+      if (!event[flag]) {
+        for (const code of [left, right]) {
+          if (code in held) keyboard._sendKeyEvent(held[code], code, false);
+        }
+      }
+    }
+    for (const [flag, left, right, sym] of mappings) {
+      if (event.code === left || event.code === right) continue;
+      const held = keyboard._keyDownList;
+      if (event[flag] && !(left in held) && !(right in held)) {
+        keyboard._sendKeyEvent(sym, left, true);
+      }
+    }
+  };
+  target?.addEventListener('keydown', modifiers, true);
+  target?.addEventListener('keyup', modifiers, true);
+}
 
 // Compatibility adapter for the pinned noVNC 1.7.0 and native LibVNCServer backends.
 export function nativeRFB(BaseRFB) {
@@ -19,36 +53,8 @@ export function nativeRFB(BaseRFB) {
 
     constructor(...args) {
       super(...args);
-      // Native/synthetic WebView input can carry modifier flags without a
-      // separate modifier keydown. Reconcile before noVNC handles the key.
-      const modifiers = event => {
-        const mappings = [
-          ['shiftKey', 'ShiftLeft', 'ShiftRight', 0xffe1],
-          ['ctrlKey', 'ControlLeft', 'ControlRight', 0xffe3],
-          ['metaKey', 'MetaLeft', 'MetaRight', 0xffeb],
-        ];
-        if (this.commandAsControl) mappings.push(['altKey', 'AltLeft', 'AltRight', 0xffe9]);
-        // Release old modifiers first: Command and Control can map to the
-        // same remote key when switching between successive shortcuts.
-        for (const [flag, left, right] of mappings) {
-          if (event.code === left || event.code === right) continue;
-          const held = this._keyboard._keyDownList;
-          if (!event[flag]) {
-            for (const code of [left, right]) {
-              if (code in held) this._keyboard._sendKeyEvent(held[code], code, false);
-            }
-          }
-        }
-        for (const [flag, left, right, sym] of mappings) {
-          if (event.code === left || event.code === right) continue;
-          const held = this._keyboard._keyDownList;
-          if (event[flag] && !(left in held) && !(right in held)) {
-            this._keyboard._sendKeyEvent(sym, left, true);
-          }
-        }
-      };
-      this._canvas?.addEventListener('keydown', modifiers, true);
-      this._canvas?.addEventListener('keyup', modifiers, true);
+      bindModifiers(this._canvas, this._keyboard, () => this.commandAsControl);
+      this._canvas?.addEventListener('blur', () => this.releaseDesktopInput());
     }
 
     _refreshCursor() {
@@ -86,6 +92,79 @@ export function nativeRFB(BaseRFB) {
 
     get desktopScale() { return this._display.scale; }
 
+    _handleExtendedDesktopSize() {
+      // Peek only. noVNC owns framing, resize acknowledgements and negotiation.
+      if (this._sock.rQwait('ExtendedDesktopSize', 4)) return false;
+      const bytes = 4 + 16 * this._sock.rQpeek8();
+      if (this._sock.rQwait('ExtendedDesktopSize', bytes)) return false;
+      this._incomingScreens = monitorLayout(this._sock.rQpeekBytes(bytes, false), this._FBU.width, this._FBU.height);
+      try { return super._handleExtendedDesktopSize(); }
+      finally { this._incomingScreens = undefined; }
+    }
+
+    _resize(width, height) {
+      const next = this._incomingScreens || [];
+      const changed = !sameLayout(this.monitors || [], next);
+      const refresh = changed && (this.monitors?.length > 1 || this.selectedMonitor) &&
+        this._rfbConnectionState === 'connected';
+      if (changed) this.releaseDesktopInput();
+      // noVNC preserves pixels across a resize. A moved display must not
+      // briefly show the previous occupant of its new coordinates.
+      if (refresh) this._display.fillRect(0, 0, this._fbWidth, this._fbHeight, [0, 0, 0]);
+      this.monitors = next;
+      if (this.selectedMonitor) {
+        this.selectedMonitor = next.find(s => s.id === this.selectedMonitor.id);
+        if (!this.selectedMonitor) this.monitorMissing = true;
+      }
+      super._resize(width, height);
+      if (refresh) {
+        this._display.flip();
+        BaseRFB.messages.fbUpdateRequest(this._sock, false, 0, 0, width, height);
+      }
+      if (changed) this.onMonitorLayout?.();
+    }
+
+    selectMonitor(id) {
+      const monitor = this.monitors.find(s => s.id === id);
+      if (id != null && !monitor) return;
+      this.releaseDesktopInput();
+      this.monitorMissing = false;
+      this.selectedMonitor = monitor;
+      this._updateClip();
+      this._updateScale();
+      this._screen.scrollTo(0, 0);
+    }
+
+    _updateClip() {
+      const m = this.selectedMonitor;
+      if (!m) return super._updateClip();
+      // Use noVNC's viewport so fit, manual zoom and input share one transform.
+      const d = this._display;
+      if (!d.clipViewport) d.clipViewport = true;
+      d.viewportChangeSize(m.width, m.height);
+      d.viewportChangePos(m.x - d._viewportLoc.x, m.y - d._viewportLoc.y);
+    }
+
+    releaseDesktopInput() {
+      clearTimeout(this._mouseMoveTimer);
+      this._mouseMoveTimer = null;
+      this._keyboard?._allKeysUp();
+      if (this._mouseButtonMask) this._sendMouse(this._mousePos.x, this._mousePos.y, 0);
+      this._mouseButtonMask = 0;
+    }
+
+    _sendMouse(x, y, mask) {
+      if (this.monitorMissing) return;
+      if (mask) this._mousePos = { x, y };
+      super._sendMouse(x, y, mask);
+    }
+
+    monitorPointer(x, y, mask) {
+      if (!this._viewOnly && this._rfbConnectionState === 'connected') {
+        BaseRFB.messages.pointerEvent(this._sock, x, y, mask);
+      }
+    }
+
     get canPan() {
       const screen = this._screen;
       return screen.scrollWidth > screen.clientWidth || screen.scrollHeight > screen.clientHeight;
@@ -100,9 +179,9 @@ export function nativeRFB(BaseRFB) {
     setDesktopScale(scale) {
       const screen = this._screen;
       const old = this.desktopScale || 1;
-      const cx = screen.scrollWidth <= screen.clientWidth ? this._display.width / 2
+      const cx = screen.scrollWidth <= screen.clientWidth ? (this.selectedMonitor?.width ?? this._display.width) / 2
         : (screen.scrollLeft + screen.clientWidth / 2) / old;
-      const cy = screen.scrollHeight <= screen.clientHeight ? this._display.height / 2
+      const cy = screen.scrollHeight <= screen.clientHeight ? (this.selectedMonitor?.height ?? this._display.height) / 2
         : (screen.scrollTop + screen.clientHeight / 2) / old;
       this._fixedScale = scale;
       this.scaleViewport = scale == null;

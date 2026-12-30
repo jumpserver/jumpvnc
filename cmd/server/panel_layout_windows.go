@@ -24,6 +24,24 @@ const (
 	idClipboardCopy
 	idClipboardPaste
 	idClipboardSave
+	idSectionWatermark
+	idWatermarkEnabled
+	idWatermarkText
+	idWatermarkPosition
+	idWatermarkOpacity
+	idWatermarkTime
+	idWatermarkSave
+	idWatermarkColor
+	idWatermarkPick
+	idWatermarkSize
+	idWatermarkHostname
+	idWatermarkClientIP
+	idWatermarkServerIP
+	idWatermarkCode
+	idWatermarkCurrentTime
+	idWatermarkUser
+	idWatermarkPermission
+	idMonitorMode
 )
 
 type panelLayout struct {
@@ -48,14 +66,20 @@ func (p *managementWindow) resize(width, height uintptr) {
 	dy := max(height, managementHeight) - managementHeight
 	for _, c := range p.layout.controls {
 		switch c.handle {
-		case p.status, p.about.check, p.accessPassword, p.passwordShow, p.rootBrowse, p.sessionMode, p.confirmMode, p.confirmSeconds:
+		case p.status, p.about.check, p.accessPassword, p.passwordShow, p.rootBrowse, p.sessionMode, p.monitorMode, p.confirmMode, p.confirmSeconds, p.watermark.enabled, p.watermark.pick:
+			c.x += dx
+		case p.watermark.clientIP, p.watermark.serverIP:
+			c.x += dx / 3
+		case p.watermark.code, p.watermark.permission:
+			c.x += dx * 2 / 3
+		case p.watermark.showTime, p.watermark.currentTime:
 			c.x += dx
 		case p.remote.disconnect, p.connectionCopy:
 			c.y += dy
-		case p.remote.all, p.sshSave, p.passwordSave, p.confirmSave, p.rootSave, p.clipboard.save:
+		case p.remote.all, p.sshSave, p.passwordSave, p.confirmSave, p.rootSave, p.clipboard.save, p.watermark.save:
 			c.x += dx
 			c.y += dy
-		case p.clipboard.notice:
+		case p.clipboard.notice, p.watermark.hint, p.monitorNotice:
 			c.w += dx
 			c.y += dy
 		case p.remote.list:
@@ -70,8 +94,9 @@ func (p *managementWindow) resize(width, height uintptr) {
 			c.w += dx - dx/2
 		case p.remote.title, p.remote.detail, p.remote.info, p.accessInfo, p.accessUser, p.accessGrant, p.accessHint,
 			p.version, p.layout.runUser, p.fingerprint, p.sshHint, p.passwordCurrent, p.passwordInput, p.passwordHint,
-			p.sessionHint, p.confirmHint, p.confirmWaitHint, p.rootInput, p.rootHint,
-			p.clipboard.copy, p.clipboard.paste, p.clipboard.hint:
+			p.sessionHint, p.monitorHint, p.confirmHint, p.confirmWaitHint, p.rootInput, p.rootHint,
+			p.clipboard.copy, p.clipboard.paste, p.clipboard.hint,
+			p.watermark.text, p.watermark.position, p.watermark.color, p.watermark.fontSize, p.watermark.opacity:
 			c.w += dx
 		default:
 			continue
@@ -180,11 +205,12 @@ func (t *windowsTray) createPanelControls() error {
 	button("服务", idSectionService, 12, 158, panelSidebarWidth-24)
 	button("文件传输", idSectionFiles, 12, 200, panelSidebarWidth-24)
 	button("剪贴板", idSectionClipboard, 12, 242, panelSidebarWidth-24)
+	button("画面水印", idSectionWatermark, 12, 284, panelSidebarWidth-24)
 	if t.registration != nil {
-		button("连接设置", idSectionConfirm, 12, 284, panelSidebarWidth-24)
-		button("高级设置", idSectionAdvanced, 12, 326, panelSidebarWidth-24)
+		button("连接设置", idSectionConfirm, 12, 326, panelSidebarWidth-24)
+		button("高级设置", idSectionAdvanced, 12, 368, panelSidebarWidth-24)
 	} else {
-		button("高级设置", idSectionAdvanced, 12, 284, panelSidebarWidth-24)
+		button("高级设置", idSectionAdvanced, 12, 326, panelSidebarWidth-24)
 	}
 
 	page = idSectionAccess
@@ -238,8 +264,8 @@ func (t *windowsTray) createPanelControls() error {
 	page = idSectionClipboard
 	l.confirmTitleFont, l.captionFont = panelFont(20, 600), panelFont(12, 400)
 	sendMessage.Call(heading("文本剪贴板", 0, 268, 78, 452), wmSetFont, l.confirmTitleFont, 0)
+	const checkStyle = wsTabStop | 3 | 0x20 | 0x100 // BS_AUTOCHECKBOX | BS_LEFTTEXT | BS_LEFT
 	clipboardRow := func(name, description string, id, y uintptr) uintptr {
-		const checkStyle = wsTabStop | 3 | 0x20 | 0x100 // BS_AUTOCHECKBOX | BS_LEFTTEXT | BS_LEFT
 		h := add("BUTTON", name, id, checkStyle, 0, 268, y, 452, 32)
 		sendMessage.Call(label(description, 0, 268, y+36, 452, 24), wmSetFont, l.captionFont, 0)
 		return h
@@ -253,24 +279,65 @@ func (t *windowsTray) createPanelControls() error {
 	}
 	p.clipboard.save = button("保存并应用", idClipboardSave, 604, 386, 116)
 
+	combo := func(id, x, y, width uintptr, options ...string) uintptr {
+		style := uintptr(cbsDropDownList)
+		if id == idWatermarkSize {
+			style = 0x02 | 0x40 // CBS_DROPDOWN | CBS_AUTOHSCROLL, allow custom sizes
+		}
+		h := add("COMBOBOX", "", id, wsTabStop|style|wsVScroll, 0, x, y, width, 150)
+		sendMessage.Call(h, 0x0153, ^uintptr(0), 26) // CB_SETITEMHEIGHT, selection field
+		for _, text := range options {
+			sendMessage.Call(h, cbAddString, 0, uintptr(unsafe.Pointer(windows.StringToUTF16Ptr(text))))
+		}
+		return h
+	}
+	page = idSectionWatermark
+	w := &p.watermark
+	sendMessage.Call(heading("画面水印", 0, 268, 78, 300), wmSetFont, l.confirmTitleFont, 0)
+	w.enabled = add("BUTTON", "启用水印", idWatermarkEnabled, checkStyle, 0, 634, 76, 86, 32)
+	label("自定义文字（可选）", 0, 268, 118, 138, 24)
+	w.text = edit(idWatermarkText, esAutoHScroll, 414, 112, 306, 30)
+	field := func(text string, id, x, y uintptr) uintptr {
+		return add("BUTTON", text, id, wsTabStop|3, 0, x, y, 92, 26) // BS_AUTOCHECKBOX
+	}
+	w.hostname = field("主机名称", idWatermarkHostname, 268, 150)
+	w.clientIP = field("客户端 IP", idWatermarkClientIP, 388, 150)
+	w.code = field("连接编号", idWatermarkCode, 508, 150)
+	w.showTime = field("连接时间", idWatermarkTime, 628, 150)
+	w.user = field("登录用户", idWatermarkUser, 268, 180)
+	w.serverIP = field("服务端 IP", idWatermarkServerIP, 388, 180)
+	w.permission = field("操作权限", idWatermarkPermission, 508, 180)
+	w.currentTime = field("当前时间", idWatermarkCurrentTime, 628, 180)
+	label("显示位置", 0, 268, 226, 138, 24)
+	w.position = combo(idWatermarkPosition, 414, 220, 306, "倾斜平铺", "左上角", "右上角", "左下角", "右下角")
+	label("字体颜色", 0, 268, 264, 138, 24)
+	w.color = edit(idWatermarkColor, esAutoHScroll, 414, 258, 182, 32)
+	w.pick = button("选择颜色", idWatermarkPick, 604, 258, 116)
+	label("字体大小（px）", 0, 268, 304, 138, 24)
+	w.fontSize = combo(idWatermarkSize, 414, 298, 306, "自动", "12", "14", "16", "18", "20", "24", "28", "32", "36", "48", "64", "72", "96")
+	label("不透明度（%）", 0, 268, 342, 138, 24)
+	w.opacity = edit(idWatermarkOpacity, esAutoHScroll|0x2000, 414, 336, 306, 30) // ES_NUMBER
+	w.hint = label("", 0, 268, 394, 328, 24)
+	sendMessage.Call(w.hint, wmSetFont, l.captionFont, 0)
+	w.save = button("保存并应用", idWatermarkSave, 604, 386, 116)
+
 	if t.registration != nil {
 		page = idSectionConfirm
 		title := heading("连接设置", 0, 268, 78, 452)
 		sendMessage.Call(title, wmSetFont, l.confirmTitleFont, 0)
 		row := func(name string, id, y, hintHeight uintptr, options ...string) (uintptr, uintptr) {
 			l.headings[label(name, 0, 268, y+6, 180, 24)] = true
-			h := add("COMBOBOX", "", id, wsTabStop|cbsDropDownList|wsVScroll, 0, 512, y, 208, 150)
-			sendMessage.Call(h, 0x0153, ^uintptr(0), 26) // CB_SETITEMHEIGHT, selection field
-			for _, text := range options {
-				sendMessage.Call(h, cbAddString, 0, uintptr(unsafe.Pointer(windows.StringToUTF16Ptr(text))))
-			}
-			hint := label("", 0, 268, y+40, 452, hintHeight)
+			h := combo(id, 512, y, 208, options...)
+			hint := label("", 0, 268, y+35, 452, hintHeight)
 			sendMessage.Call(hint, wmSetFont, l.captionFont, 0)
 			return h, hint
 		}
-		p.sessionMode, p.sessionHint = row("共享桌面", idSessionMode, 120, 38, "物理控制台", "优先使用活动 RDP 会话")
-		p.confirmMode, p.confirmHint = row("确认方式", idConfirmMode, 218, 24, "无需确认", "始终确认", "仅有人使用时确认")
-		p.confirmSeconds, p.confirmWaitHint = row("等待时间", idConfirmSeconds, 302, 24, "15 秒", "30 秒", "60 秒")
+		p.sessionMode, p.sessionHint = row("共享桌面", idSessionMode, 114, 36, "物理控制台", "优先使用活动 RDP 会话")
+		p.monitorMode, p.monitorHint = row("共享屏幕", idMonitorMode, 194, 20, "仅主显示器", "全部显示器")
+		p.confirmMode, p.confirmHint = row("确认方式", idConfirmMode, 256, 20, "无需确认", "始终确认", "仅有人使用时确认")
+		p.confirmSeconds, p.confirmWaitHint = row("等待时间", idConfirmSeconds, 318, 20, "15 秒", "30 秒", "60 秒")
+		p.monitorNotice = label("", 0, 268, 394, 328, 24)
+		sendMessage.Call(p.monitorNotice, wmSetFont, l.captionFont, 0)
 		p.confirmSave = button("保存并应用", idConfirmSave, 604, 386, 116)
 	}
 	page = idSectionFiles

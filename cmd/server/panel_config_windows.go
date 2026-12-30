@@ -36,6 +36,7 @@ func (t *windowsTray) refreshPanelSettings(keepDraft bool) {
 	keepDraft = keepDraft && p.rootEnabled && current != p.savedRoot
 	cfg, err := config.ReadSettings(t.configPath)
 	t.refreshClipboardSettings(cfg, err)
+	t.refreshWatermarkSettings(cfg, err)
 	if err != nil {
 		t.setPanelPasswordFile("")
 		p.rootEnabled = false
@@ -47,6 +48,8 @@ func (t *windowsTray) refreshPanelSettings(keepDraft bool) {
 		setControlText(p.rootHint, hint)
 		if p.confirmMode != 0 {
 			setControlText(p.sessionHint, "无法读取配置文件。请检查 YAML 配置。")
+			setControlText(p.monitorHint, "")
+			setControlText(p.monitorNotice, "")
 			setControlText(p.confirmHint, "")
 			setControlText(p.confirmWaitHint, "")
 			setControlEnabled(p.confirmSeconds, false)
@@ -70,9 +73,12 @@ func (t *windowsTray) refreshPanelSettings(keepDraft bool) {
 		p.rootEnabled = true
 		if p.confirmMode != 0 {
 			sendMessage.Call(p.sessionMode, cbSetCurSel, map[bool]uintptr{true: 1}[cfg.VNC.ConnectToRDPSession], 0)
+			p.monitorSupported = cfg.SSH.AllowVNC && cfg.VNC.Engine == "libvncserver"
+			p.savedAllMonitors = cfg.VNC.ShareAllMonitors
+			sendMessage.Call(p.monitorMode, cbSetCurSel, map[bool]uintptr{true: 1}[p.savedAllMonitors], 0)
 			sendMessage.Call(p.confirmMode, cbSetCurSel, map[string]uintptr{"always": 1, "interactive": 2}[cfg.VNC.Confirmation], 0)
 			sendMessage.Call(p.confirmSeconds, cbSetCurSel, map[int]uintptr{0: 1, 15: 0, 30: 1, 60: 2}[cfg.VNC.ConfirmSeconds], 0)
-			p.updateConnectionSettings()
+			t.updateConnectionSettings()
 		}
 		p.savedMode = cfg.SFTP.Mode
 		sendMessage.Call(p.sftpMode, cbSetCurSel, uintptr(sftpModeIndex(cfg.SFTP.Mode)), 0)
@@ -87,6 +93,7 @@ func (t *windowsTray) refreshPanelSettings(keepDraft bool) {
 	}
 	if p.confirmMode != 0 {
 		setControlEnabled(p.sessionMode, err == nil)
+		setControlEnabled(p.monitorMode, err == nil && p.monitorSupported)
 		setControlEnabled(p.confirmMode, err == nil)
 		setControlEnabled(p.confirmSave, err == nil && t.canApplyPanelSettings())
 	}
@@ -327,13 +334,28 @@ func (t *windowsTray) browsePanelRoot() {
 	setControlText(t.panel.rootInput, windows.UTF16ToString(path[:]))
 }
 
-func (p *managementWindow) updateConnectionSettings() {
+func (t *windowsTray) updateConnectionSettings() {
+	p := &t.panel
 	session, _, _ := sendMessage.Call(p.sessionMode, cbGetCurSel, 0, 0)
 	if session == 1 {
 		setControlText(p.sessionHint, "所有获准连接都可访问选中的桌面，包括管理员桌面。\r\n共享 Windows 列出的最后一个活动 RDP 会话，否则共享控制台。")
 	} else {
 		setControlText(p.sessionHint, "始终共享这台电脑的物理控制台。")
 	}
+	monitors, _, _ := sendMessage.Call(p.monitorMode, cbGetCurSel, 0, 0)
+	switch {
+	case !p.monitorSupported:
+		setControlText(p.monitorHint, "仅内置桌面服务支持选择共享屏幕。")
+	case monitors == 1:
+		setControlText(p.monitorHint, "所有获准连接都能看到全部显示器，包括之后接入的显示器。")
+	default:
+		setControlText(p.monitorHint, "仅共享主显示器的画面。")
+	}
+	notice := ""
+	if p.monitorSupported && (monitors == 1) != p.savedAllMonitors && t.service.canStop() {
+		notice = "保存后将重启服务，当前连接会断开。"
+	}
+	setControlText(p.monitorNotice, notice)
 	i, _, _ := sendMessage.Call(p.confirmMode, cbGetCurSel, 0, 0)
 	hints := []string{
 		"通过身份验证后可直接连接，无需桌面用户确认。",
@@ -359,11 +381,12 @@ func (t *windowsTray) saveConnectionSettings() {
 	i, _, _ := sendMessage.Call(p.confirmMode, cbGetCurSel, 0, 0)
 	j, _, _ := sendMessage.Call(p.confirmSeconds, cbGetCurSel, 0, 0)
 	session, _, _ := sendMessage.Call(p.sessionMode, cbGetCurSel, 0, 0)
-	if i > 2 || j > 2 || session > 1 {
+	monitors, _, _ := sendMessage.Call(p.monitorMode, cbGetCurSel, 0, 0)
+	if i > 2 || j > 2 || session > 1 || monitors > 1 {
 		return
 	}
 	err := updateProtectedFile(t.configPath, func(original []byte) ([]byte, error) {
-		return config.WithConnectionSettings(original, []string{"never", "always", "interactive"}[i], []int{15, 30, 60}[j], session == 1)
+		return config.WithConnectionSettings(original, []string{"never", "always", "interactive"}[i], []int{15, 30, 60}[j], session == 1, p.savedAllMonitors, monitors == 1)
 	})
 	if err != nil {
 		showTrayError(p.window, "无法保存连接设置", err)
