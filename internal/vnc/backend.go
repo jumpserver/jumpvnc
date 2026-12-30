@@ -230,7 +230,13 @@ func command(ctx context.Context, cfg config.VNC) (*exec.Cmd, error) {
 		if cfg.DisableClipboardToLocal {
 			args = append(args, "--disable-clipboard-to-local")
 		}
-		return exec.CommandContext(ctx, cfg.Executable, args...), nil
+		// A desktop opened with the watermark off can be marked later.
+		args = append(args, "--watermark")
+		cmd := exec.CommandContext(ctx, cfg.Executable, args...)
+		if runtime.GOOS == "linux" {
+			cmd.Env = append(os.Environ(), "JUMPVNC_WATERMARK_TOKEN="+watermarkToken())
+		}
+		return cmd, nil
 	default:
 		return nil, fmt.Errorf("unknown managed VNC engine %q", cfg.Engine)
 	}

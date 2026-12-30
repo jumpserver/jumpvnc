@@ -20,6 +20,7 @@ struct VideoClient {
     int left = 0, top = 0;
     unsigned requestedFps = 0;
     bool reset = true;
+    bool refresh = false;
     bool reportEncoder = false;
     bool writeOverBudget = false;
     uint64_t lastFrame = 0;
@@ -57,6 +58,10 @@ extern "C" rfbBool svncH264FrameDue(rfbClientPtr cl) {
     return found == clients.end() || milliseconds() - found->second->lastFrame >= 1000 / found->second->encoder.fps;
 }
 extern "C" void svncH264Reset(rfbClientPtr cl) { clients.erase(cl); }
+extern "C" void svncH264Refresh(rfbClientPtr cl) {
+    auto found = clients.find(cl);
+    if (found != clients.end()) found->second->refresh = true;
+}
 extern "C" void svncH264Offered(rfbClientPtr cl, unsigned encoding) {
     auto found = clients.find(cl);
     if (found != clients.end() && encoding == 0x4a56454d) // JumpVNC encoder metadata ("JVEM")
@@ -74,10 +79,11 @@ extern "C" rfbBool svncH264Send(rfbClientPtr cl, int x, int y, int w, int h) {
     if (ok && !video.encoder.hardware()) {
         rect = video.region.select(rect.width(), rect.height(), {x, y, x + w, y + h}, milliseconds());
     }
-    if (ok && (video.encoder.width() != static_cast<unsigned>(rect.width()) ||
+    if (ok && (video.refresh || video.encoder.width() != static_cast<unsigned>(rect.width()) ||
                video.encoder.height() != static_cast<unsigned>(rect.height()) ||
                video.left != rect.left || video.top != rect.top)) {
         ok = video.encoder.init(rect.width(), rect.height(), video.encoder.hardware());
+        video.refresh = false;
         video.left = rect.left;
         video.top = rect.top;
         video.reset = true;

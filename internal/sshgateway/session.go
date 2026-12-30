@@ -22,6 +22,7 @@ func (s *Server) session(ctx context.Context, incoming ssh.NewChannel, log *slog
 	defer channel.Close()
 	timer := time.NewTimer(time.Duration(s.cfg.SSH.Limits.HandshakeTimeoutSeconds) * time.Second)
 	defer timer.Stop()
+	var identity *watermarkIdentity
 	for {
 		select {
 		case <-timer.C:
@@ -31,6 +32,19 @@ func (s *Server) session(ctx context.Context, incoming ssh.NewChannel, log *slog
 			if !ok {
 				return
 			}
+			if req.Type == watermarkRequest {
+				grant, _ := ctx.Value(accessKey{}).(*access)
+				if identity != nil || s.watermark.Load() == nil || (grant != nil && (!grant.allowed.Load() || grant.filesOnly)) {
+					rejectRequest(req, log)
+					continue
+				}
+				identity = parseWatermarkIdentity(req.Payload)
+				clear(req.Payload)
+				if req.WantReply && req.Reply(identity != nil, nil) != nil {
+					return
+				}
+				continue
+			}
 			var subsystem struct{ Name string }
 			if req.Type != "subsystem" || ssh.Unmarshal(req.Payload, &subsystem) != nil {
 				rejectRequest(req, log)
@@ -38,7 +52,7 @@ func (s *Server) session(ctx context.Context, incoming ssh.NewChannel, log *slog
 			}
 			if subsystem.Name == "vnc" && s.cfg.SSH.AllowVNC {
 				timer.Stop()
-				s.vncSubsystem(ctx, channel, requests, req, log.With("subsystem", "vnc"))
+				s.vncSubsystem(ctx, channel, requests, req, log.With("subsystem", "vnc"), identity)
 				return
 			}
 			if subsystem.Name == "sftp" && !allowFiles(ctx) {
@@ -94,14 +108,14 @@ func rejectRequest(req *ssh.Request, log *slog.Logger) {
 	log.Info("policy.denied", "request", req.Type)
 }
 
-func (s *Server) vncSubsystem(ctx context.Context, channel ssh.Channel, requests <-chan *ssh.Request, req *ssh.Request, log *slog.Logger) {
+func (s *Server) vncSubsystem(ctx context.Context, channel ssh.Channel, requests <-chan *ssh.Request, req *ssh.Request, log *slog.Logger, identity *watermarkIdentity) {
 	finish, ok := claimDesktop(ctx)
 	if !ok {
 		rejectRequest(req, log)
 		return
 	}
 	defer finish()
-	backend, err := s.dialVNC(ctx)
+	backend, err := s.dialVNC(ctx, log, identity)
 	if err != nil {
 		// Out-of-band, so neither old viewers nor RFB readers see extra bytes.
 		_, _ = channel.SendRequest("svnc-error@jumpvnc", false, []byte("SVNC-3001"))

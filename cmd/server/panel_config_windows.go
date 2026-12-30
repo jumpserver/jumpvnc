@@ -36,6 +36,7 @@ func (t *windowsTray) refreshPanelSettings(keepDraft bool) {
 	keepDraft = keepDraft && p.rootEnabled && current != p.savedRoot
 	cfg, err := config.ReadSettings(t.configPath)
 	t.refreshClipboardSettings(cfg, err)
+	t.refreshWatermarkSettings(cfg, err)
 	if err != nil {
 		t.setPanelPasswordFile("")
 		p.rootEnabled = false

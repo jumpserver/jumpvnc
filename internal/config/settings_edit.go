@@ -84,6 +84,12 @@ func setBoolSetting(section *yaml.Node, key string, value bool) {
 	entry.Alias, entry.Content = nil, nil
 }
 
+func setIntSetting(section *yaml.Node, key string, value int) {
+	entry := yamlField(section, key)
+	entry.Kind, entry.Tag, entry.Value, entry.Style = yaml.ScalarNode, "!!int", strconv.Itoa(value), 0
+	entry.Alias, entry.Content = nil, nil
+}
+
 func checkedSettingsEdit(document *yaml.Node, expected Config) ([]byte, error) {
 	updated, err := encodeYAMLSettings(document)
 	if err != nil {
@@ -308,5 +314,77 @@ func WithClipboardSettings(original []byte, saved, policy ClipboardPolicy) ([]by
 	if *before.VNC.ClipboardPolicy() != policy {
 		return nil, errors.New("只读模式下无法开启此方向的剪贴板权限")
 	}
+	return checkedSettingsEdit(doc, before)
+}
+
+// WithWatermarkSettings preserves other settings and rejects stale edits.
+func WithWatermarkSettings(original []byte, saved, next Watermark) ([]byte, error) {
+	before, err := decodeSettings(bytes.NewReader(original))
+	if err != nil {
+		return nil, err
+	}
+	if !before.SSH.AllowVNC || before.VNC.Engine != "libvncserver" {
+		return nil, errors.New("画面水印需要启用内置桌面服务")
+	}
+	if before.VNC.Watermark != saved {
+		return nil, errors.New("水印设置已更改，请重新打开管理窗口后再试")
+	}
+	if saved == next {
+		return original, nil
+	}
+	doc, err := yamlSettings(original)
+	if err != nil {
+		return nil, err
+	}
+	vnc, err := yamlSettingsSection(doc.Content[0], "vnc", before.VNC)
+	if err != nil {
+		return nil, err
+	}
+	w, err := yamlSettingsSection(vnc, "watermark", saved)
+	if err != nil {
+		return nil, err
+	}
+	if saved.Enabled != next.Enabled {
+		setBoolSetting(w, "enabled", next.Enabled)
+	}
+	if saved.Text != next.Text {
+		setStringSetting(w, "text", next.Text)
+	}
+	if saved.Color != next.Color {
+		setStringSetting(w, "color", next.Color)
+	}
+	if saved.FontSize != next.FontSize {
+		setIntSetting(w, "font_size", next.FontSize)
+	}
+	if saved.Position != next.Position {
+		setStringSetting(w, "position", next.Position)
+	}
+	if saved.Opacity != next.Opacity {
+		setIntSetting(w, "opacity", next.Opacity)
+	}
+	for _, field := range []struct {
+		key        string
+		old, value bool
+	}{
+		{"hide_hostname", saved.HideHostname, next.HideHostname},
+		{"hide_client_ip", saved.HideClientIP, next.HideClientIP},
+		{"hide_code", saved.HideCode, next.HideCode},
+		{"hide_time", saved.HideTime, next.HideTime},
+		{"show_server_ip", saved.ShowServerIP, next.ShowServerIP},
+		{"show_current_time", saved.ShowCurrentTime, next.ShowCurrentTime},
+		{"show_user", saved.ShowUser, next.ShowUser},
+		{"show_permission", saved.ShowPermission, next.ShowPermission},
+	} {
+		if field.old != field.value {
+			setBoolSetting(w, field.key, field.value)
+		}
+	}
+	for i := 0; i < len(w.Content); i += 2 {
+		if w.Content[i].Value == "trusted_nec" {
+			w.Content = append(w.Content[:i], w.Content[i+2:]...)
+			break
+		}
+	}
+	before.VNC.Watermark = next
 	return checkedSettingsEdit(doc, before)
 }

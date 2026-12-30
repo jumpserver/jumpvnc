@@ -35,7 +35,7 @@ def flag_message(sock, flags, payload=b""):
     client_cut(sock, struct.pack(">I", flags) + payload, True)
 
 
-def connect(port):
+def connect(port, preamble=b""):
     for _ in range(100):
         try:
             sock = socket.create_connection(("127.0.0.1", port), timeout=1)
@@ -44,6 +44,8 @@ def connect(port):
             time.sleep(.05)
     else:
         raise RuntimeError("backend did not start")
+    if preamble:
+        sock.sendall(preamble)
     assert receive(sock, 12) == b"RFB 003.008\n"
     sock.sendall(b"RFB 003.008\n")
     assert 2 in receive(sock, receive(sock, 1)[0])

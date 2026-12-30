@@ -66,6 +66,14 @@ func rfbLoginFixture(t *testing.T, mode string) string {
 				if _, err := io.WriteString(conn, version); err != nil {
 					return
 				}
+				// Built-in workers register even an initially disabled watermark.
+				if mode != "external" {
+					frame, err := readWatermarkFrame(conn)
+					if err != nil || frame.op != 1 || frame.opacity != 0 {
+						t.Errorf("invalid desktop preamble: %v", err)
+						return
+					}
+				}
 				var versionReply [12]byte
 				if _, err := io.ReadFull(conn, versionReply[:]); err != nil || string(versionReply[:]) != version {
 					return

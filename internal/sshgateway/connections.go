@@ -11,7 +11,7 @@ import (
 )
 
 type peerKey struct{}
-type desktopPeer struct{ User, Address, Key string }
+type desktopPeer struct{ User, Address, LocalAddress, Key string }
 
 // RemoteConnection identifies a desktop channel, independently of SFTP channels.
 type RemoteConnection struct {

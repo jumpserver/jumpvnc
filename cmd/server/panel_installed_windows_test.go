@@ -106,8 +106,22 @@ func TestInstalledManagementWindow(t *testing.T) {
 	expectVisible(idClipboardCopy, true)
 	expectVisible(idClipboardPaste, true)
 	expectVisible(idClipboardSave, true)
-	click(idSectionConfirm)
+	click(idSectionWatermark)
 	expectVisible(idClipboardCopy, false)
+	expectVisible(idWatermarkEnabled, true)
+	expectVisible(idWatermarkText, true)
+	expectVisible(idWatermarkPosition, true)
+	expectVisible(idWatermarkColor, true)
+	expectVisible(idWatermarkPick, true)
+	expectVisible(idWatermarkSize, true)
+	expectVisible(idWatermarkOpacity, true)
+	for _, id := range []uintptr{idWatermarkHostname, idWatermarkClientIP, idWatermarkCode, idWatermarkTime,
+		idWatermarkUser, idWatermarkServerIP, idWatermarkPermission, idWatermarkCurrentTime} {
+		expectVisible(id, true)
+	}
+	expectVisible(idWatermarkSave, true)
+	click(idSectionConfirm)
+	expectVisible(idWatermarkEnabled, false)
 	expectVisible(idSessionMode, true)
 	if mode, _, _ := sendMessage.Call(installedControl(hwnd, idSessionMode), cbGetCurSel, 0, 0); mode != 0 {
 		t.Fatal("installed server did not default to the physical console")

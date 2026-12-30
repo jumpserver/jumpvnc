@@ -3,6 +3,7 @@
 #include "backend.h"
 #include "h264_bridge.h"
 #include "../performance_status.h"
+#include "../watermark_stream.h"
 #include "wayland_module.h"
 #include <algorithm>
 #include <arpa/inet.h>
@@ -29,6 +30,7 @@ static void stop(int) { running = 0; }
 static DesktopAccess accessPolicy;
 static bool desktopAvailable = true;
 static unsigned clientCount;
+static bool watermarkEnabled = false;
 static std::unique_ptr<DesktopBackend> backend;
 
 struct Options {
@@ -56,6 +58,8 @@ static bool options(int argc, char **argv, Options &out) {
             accessPolicy.clipboardToRemote = false;
         else if (!strcmp(argv[i], "--disable-clipboard-to-local") && accessPolicy.clipboardToLocal)
             accessPolicy.clipboardToLocal = false;
+        else if (!strcmp(argv[i], "--watermark") && !watermarkEnabled)
+            watermarkEnabled = true;
         else if (!strcmp(argv[i], "--listen") && !out.port && ++i < argc) {
             unsigned port;
             if (strncmp(argv[i], "127.0.0.1:", 10) || !number(argv[i] + 10, 65535, port)) return false;
@@ -96,6 +100,7 @@ static void releaseKeys(rfbClientPtr cl) {
 }
 
 static void disconnected(rfbClientPtr cl) {
+    if (watermarkEnabled) svncWatermarkDetach(cl);
     svncH264Reset(cl);
     svncPerformanceEnable(cl, FALSE);
     releaseKeys(cl);
@@ -105,7 +110,8 @@ static void disconnected(rfbClientPtr cl) {
 }
 
 static rfbNewClientAction connected(rfbClientPtr cl) {
-    if (clientCount >= 16) return RFB_CLIENT_REFUSE;
+    if (!admitDesktopClient(cl, watermarkEnabled, clientCount))
+        return RFB_CLIENT_REFUSE;
     cl->clientData = new ClientInput;
     cl->clientGoneHook = disconnected;
     cl->viewOnly = backend->isViewOnly() ? TRUE : FALSE;
@@ -195,7 +201,7 @@ int main(int argc, char **argv) {
     Options opts;
     if (!options(argc, argv, opts)) {
         fprintf(stderr, "Usage: svnc-desktop --listen 127.0.0.1:PORT --password-file PATH [--view-only] "
-                        "[--disable-clipboard-to-remote] [--disable-clipboard-to-local] [--parent-pid PID]\n");
+                        "[--disable-clipboard-to-remote] [--disable-clipboard-to-local] [--watermark] [--parent-pid PID]\n");
         return 1;
     }
     struct sigaction action{};

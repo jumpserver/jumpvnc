@@ -19,6 +19,7 @@ Go Agent 仍负责 SSH、公钥授权、审计、SFTP 和后端生命周期。Wa
 ```sh
 sudo apt-get install ca-certificates git build-essential cmake pkg-config \
   libjpeg62-turbo-dev zlib1g-dev libavcodec-dev libavutil-dev libswscale-dev \
+  libpango1.0-dev fonts-dejavu-core fonts-noto-cjk \
   libx11-dev libxtst-dev libxfixes-dev libwayland-dev libwayland-bin libxkbcommon-dev \
   libpipewire-0.3-dev libsystemd-dev
 sh desktop/linux/prepare-sources.sh
@@ -47,7 +48,9 @@ cp /path/to/client.pub "$state/authorized_keys"
 
 以已登录桌面的普通用户运行，继承当前图形会话环境（X11 的 `DISPLAY`/`XAUTHORITY`，或 Wayland 的 `WAYLAND_DISPLAY`/`XDG_SESSION_TYPE`/`XDG_RUNTIME_DIR`/`DBUS_SESSION_BUS_ADDRESS`）。可以沿用 [systemd 用户服务](../../deployments/jumpvnc.service)，从桌面终端导入环境后启动。仅监听 `127.0.0.1`，远程客户端仍通过 SSH 隧道接入，文件传输仅走专用 SFTP 目录。
 
-LibVNCServer 静态链接。Debian 13 的基础运行库为 `libavcodec61 libavutil59 libswscale8 libjpeg62-turbo zlib1g libx11-6 libxtst6 libxfixes3`。只有 Wayland 会话才加载与 `svnc-desktop` 同目录、同版本的 `svnc-wayland.so`。默认模块包含原生和 Portal 两个后端，另需 `libwayland-client0 libxkbcommon0 libpipewire-0.3-0t64 libsystemd0`。仅部署 X11 时可同时关闭两个构建选项，省去模块和相应的开发包。
+LibVNCServer 静态链接。Debian 13 的基础运行库为 `libavcodec61 libavutil59 libswscale8 libjpeg62-turbo zlib1g libx11-6 libxtst6 libxfixes3 libpangocairo-1.0-0`。只有 Wayland 会话才加载与 `svnc-desktop` 同目录、同版本的 `svnc-wayland.so`。默认模块包含原生和 Portal 两个后端，另需 `libwayland-client0 libxkbcommon0 libpipewire-0.3-0t64 libsystemd0`。仅部署 X11 时可同时关闭两个构建选项，省去模块和相应的开发包。
+
+服务端水印通过 Pango/Cairo 渲染，建议安装覆盖水印文字的字体（英文可用 `fonts-dejavu-core`，中文可用 `fonts-noto-cjk`）。单个缺字使用系统回退字形，整个水印无法绘制时会拒绝该连接。水印仅合成到发给该连接的画面，本机桌面不变。
 
 NVENC/VAAPI 另需相应 GPU 驱动及设备访问权限，程序不会修改权限。发布包附带固定版本 LibVNCServer 源码和许可证。离线构建可把该源码解压至 `desktop/linux/libvncserver`，或用 `SVNC_DEPENDENCIES` 指定包含该目录的路径。
 
@@ -69,11 +72,11 @@ NVENC/VAAPI 另需相应 GPU 驱动及设备访问权限，程序不会修改权
 
 ## 验证
 
-安装 `python3-xlib`、`openssl`、`xauth` 和 `xvfb`，在隔离的 Xvfb 中验证开启与禁用 DAMAGE 时的首帧、文字、滚动、窗口移动、边界像素和遮挡恢复。
+安装 `python3-xlib`、`openssl`、`xauth` 和 `xvfb`，在隔离的 Xvfb 中验证开启与禁用 DAMAGE 时的首帧、文字、滚动、窗口移动、边界像素、遮挡恢复、双连接水印隔离及静止画面上的水印热更新。
 
 ```sh
 for mode in "+extension DAMAGE" "-extension DAMAGE"; do
-  JUMPVNC_CAPTURE_SMOKE_XVFB=1 xvfb-run -a -s "-screen 0 800x600x24 $mode" \
+  JUMPVNC_CAPTURE_SMOKE_XVFB=1 SVNC_TEST_H264=1 xvfb-run -a -s "-screen 0 800x600x24 $mode" \
     python3 desktop/linux/x11_capture_smoke.py /tmp/svnc-linux-build/svnc-desktop
 done
 ```
@@ -81,7 +84,8 @@ done
 隔离环境安装 `ffmpeg xvfb xterm xdotool xauth xclip tigervnc-tools tigervnc-viewer openssh-client iproute2 xfonts-base`。以非 root 用户运行，确保测试端口 5922、5900、15900 空闲：
 
 ```sh
-cmake --build /tmp/svnc-linux-build --target h264-smoke wayland-smoke
+cmake --build /tmp/svnc-linux-build --target h264-smoke wayland-smoke watermark-smoke
+/tmp/svnc-linux-build/watermark-smoke
 /tmp/svnc-linux-build/wayland-smoke
 /tmp/svnc-linux-build/h264-smoke software
 /tmp/svnc-linux-build/h264-smoke auto

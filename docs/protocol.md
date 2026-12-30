@@ -189,6 +189,36 @@ Agent 通过当前控制台用户令牌识别 Windows 本地账号。Viewer 只�
 
 Web 仍由 guacd 传输文件。仅获准控制且允许文件传输时，Koko 在原 SSH 连接发起空载荷、要求应答的 `svnc-file-ticket@jumpvnc` 全局请求。应答是 30 秒内一次有效的专用 SFTP 登录凭证。不得记录该凭证。文件连接不能打开桌面，并随所属桌面结束。
 
+### 3.6 服务端画面水印（JumpVNC 可选扩展）
+
+Agent 启用内置桌面服务时，会在 SSH 认证阶段发送 `JumpVNC watermark-identity@jumpvnc v2` banner，与本地水印开关无关。NEC 校验目标主机、通过 SSH 认证和必要的连接确认后，仅向声明此版本的目标发送水印。NEC 使用 Core 授权的用户和资产信息展开会话模板，已有有效策略时在 `subsystem vnc` 请求前发送。后续策略变化复用同一条桌面通道。
+
+```text
+byte     SSH_MSG_CHANNEL_REQUEST
+uint32   recipient_channel
+string   "watermark-identity@jumpvnc"
+boolean  FALSE
+byte     2
+boolean  enabled
+string   text
+uint32   rgb
+uint32   opacity
+uint32   font_size
+uint32   width
+uint32   height
+uint32   rotate
+```
+
+启用时，文字为非空 UTF-8，最多 2048 字节、8 行。仅允许 LF 换行，拒绝其他控制字符、格式控制符和行段分隔符。颜色为 0xRRGGBB，不透明度为 1–100%，字号为 1–100 像素，水平和垂直平铺间距为 1–8192 像素，旋转角度为 0–359 度。关闭时文本为空，样式字段全为零。绘制时会缩小超长文字并限制平铺密度。
+
+每个通道在请求子系统前最多接受一份有效策略。桌面启动后可继续更新。首份有效策略会覆盖本地水印设置，包括关闭水印，作用域限于当前桌面通道。无效请求不改变现有状态。全局请求、SFTP 和直接端口转发不能更新水印。扩展不改变 `svnc-confirm@jumpvnc` 或 RFB 格式，不授予额外的桌面或文件访问权限。
+
+**信任边界**　Agent 通过现有 SVNC 凭据和连接确认授权桌面，不单独验证 NEC。持有相同凭据并获准访问桌面的客户端也能构造请求，替换或关闭自己会话的水印。水印文字不能独立证明操作者身份。
+
+未收到策略的桌面使用[本地水印设置](../readmes/README.zh-hans.md#画面水印)。直连时，Agent 根据连接两端的实际 TCP 地址和生效的桌面权限生成内容，保留随机连接编号和连接开始时间。启用审计后可通过 `vnc.watermark` 事件关联来源地址。勾选当前时间后每分钟刷新，勾选登录用户后每三秒检查一次被控桌面账号。内容未变化时无需重绘。NEC 在启动时和每隔 30 秒从 Core 获取配置。首次获取失败时暂用本地设置，之后获取成功即可接管已有连接，停止本地字段刷新。后续获取失败时保留上次有效策略。
+
+Agent 热加载本地水印设置，配置无效时保留上次有效值。更新时，Agent 短暂连接现有回环端口，沿用 Windows 父进程校验或 Linux 进程令牌，按连接的内部标识替换或移除对应水印并触发全屏刷新。已连接的 Viewer 无需重连。
+
 ## 4. 文件通道（可选）
 
 文件服务在同一个 SSH 连接的新 `session` 通道中，通过 `subsystem` 请求名称 `sftp` 建立。客户端必须检查请求结果，再进行标准 SFTP 初始化。桌面与文件可同时使用不同通道，也可分别建立 SSH 连接。
