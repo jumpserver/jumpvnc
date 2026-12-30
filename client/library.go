@@ -64,6 +64,19 @@ func (s *libraryStore) read() (Library, error) {
 	return s.load()
 }
 
+func (s *libraryStore) server(id string) (Server, error) {
+	lib, err := s.read()
+	if err != nil {
+		return Server{}, err
+	}
+	for _, server := range lib.Servers {
+		if server.ID == id {
+			return server, nil
+		}
+	}
+	return Server{}, errors.New("连接已被删除")
+}
+
 func (s *libraryStore) load() (Library, error) {
 	data, err := os.ReadFile(s.filename)
 	if errors.Is(err, os.ErrNotExist) {

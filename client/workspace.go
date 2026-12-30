@@ -22,7 +22,7 @@ var desktopForeground = mygo.NewEvent[bool]("desktop-foreground")
 var desktopFullScreen = mygo.NewEvent[bool]("desktop-fullscreen")
 var viewerFileDrop = mygo.NewEvent[mygo.FileDropEvent]("viewer-file-drop")
 var libraryTitleBar = mygo.NewEvent[libraryHeader]("library-titlebar")
-var libraryShown = mygo.NewEvent[bool]("library-shown")
+var libraryRefresh = mygo.NewEvent[bool]("library-refresh")
 
 type libraryHeader struct {
 	Insets     ui.TitleBar
@@ -449,7 +449,7 @@ func (m *Manager) setFront(page *mygo.Page) {
 	}
 	if m.selected == 0 {
 		m.syncLibraryBar()
-		libraryShown.EmitPage(page, true)
+		libraryRefresh.EmitPage(page, true)
 	} else {
 		desktopForeground.EmitPage(page, true)
 	}

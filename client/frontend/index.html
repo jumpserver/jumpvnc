@@ -58,7 +58,7 @@
         <div><div class="heading-line"><h1 id="page-title" data-i18n="manager.nav.all">所有连接</h1><span id="result-count" class="count-badge">0</span></div><p id="page-description" data-i18n="manager.page.allDescription">集中管理你的远程桌面。</p></div>
         <div id="folder-actions" class="folder-actions" hidden><button id="rename-folder" class="text-button" data-i18n="manager.page.renameFolder">重命名分类</button><button id="delete-folder" class="text-button" data-i18n="manager.page.deleteFolder">删除分类</button></div>
         <div class="toolbar" aria-label="连接操作" data-i18n-aria-label="manager.toolbar.actions">
-          <label class="sort-control" title="排序" data-i18n-title="manager.toolbar.sort"><svg class="icon"><use href="#i-sort"/></svg><select id="sort" aria-label="连接排序" data-i18n-aria-label="manager.toolbar.sortLabel"><option value="name" data-i18n="manager.sort.name">名称排序</option><option value="recent" data-i18n="manager.sort.recent">最近打开</option><option value="created" data-i18n="manager.sort.created">最近添加</option></select></label>
+          <label class="sort-control" title="排序" data-i18n-title="manager.toolbar.sort"><svg class="icon"><use href="#i-sort"/></svg><select id="sort" aria-label="连接排序" data-i18n-aria-label="manager.toolbar.sortLabel"><option value="name" data-i18n="manager.sort.name">名称排序</option><option value="recent" data-i18n="manager.sort.recent">最近连接</option><option value="created" data-i18n="manager.sort.created">最近添加</option></select></label>
           <button id="layout" class="icon-button" title="切换为列表视图" aria-label="切换为列表视图" aria-pressed="false"><svg class="icon"><use href="#i-list"/></svg></button>
           <span class="toolbar-divider"></span>
           <button id="import-connections" class="icon-button" type="button" title="导入 JumpVNC 连接" aria-label="导入 JumpVNC 连接" data-i18n-title="manager.toolbar.import" data-i18n-aria-label="manager.toolbar.import"><svg class="icon"><use href="#i-import"/></svg></button>
@@ -72,7 +72,7 @@
           <th scope="col" data-i18n="manager.dialog.name">连接名称</th>
           <th class="protocol-cell" scope="col" data-i18n="manager.dialog.protocol">协议</th>
           <th class="folder-cell" scope="col" data-i18n="manager.dialog.folder">所属分类</th>
-          <th class="recent-cell" scope="col" data-i18n="manager.sort.recent">最近打开</th>
+          <th class="recent-cell" scope="col" data-i18n="manager.sort.recent">最近连接</th>
           <th class="actions-cell" scope="col" data-i18n="manager.table.actions">操作</th>
         </tr></thead>
         <tbody id="server-rows"></tbody>
