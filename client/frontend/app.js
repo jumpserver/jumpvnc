@@ -47,7 +47,10 @@ const unlock = unlockControls($, call, () => {
   clipboard?.pause(paused);
   if (paused) call('ProtectUnlockClipboard', id).catch(() => {});
 });
-const toolbar = floatingToolbar($, unlock, display.focus);
+const toolbar = floatingToolbar($, unlock, display.focus, syncToolbarState);
+function syncToolbarState() {
+  window.mygo.call('Manager.SetToolbarState', toolbar.pinned, screenOnly, !$('send-secure-attention').hidden).catch(console.error);
+}
 const setSoundDesktop = soundControls($('sound-toggle'), $('sound-controls'));
 const confirmDisconnect = $('disconnect-confirm');
 
@@ -224,8 +227,14 @@ function loadQuality(id) {
   selectQuality();
 }
 
-function publishTabSignal(online, signal) {
-  window.mygo.call('Manager.SetTabSignal', online, signal).catch(console.error);
+window.mygo.on('desktop-preview', request => {
+  if (!connected || !client || disconnecting) return;
+  const image = client.desktopPreview();
+  if (image) window.mygo.call('Manager.SetDesktopPreview', request, image).catch(console.error);
+});
+
+function publishTabSignal(online, signal, latency = -1) {
+  window.mygo.call('Manager.SetTabSignal', online, signal, latency).catch(console.error);
 }
 
 function resetPerformance() {
@@ -302,7 +311,7 @@ function startPerformance(rfb, id, transport) {
   labels[1].dataset.i18n = managed ? 'viewer.diagnostics.gatewayVariation' : 'viewer.diagnostics.variation';
   for (const label of labels) label.textContent = t(label.dataset.i18n);
   let stopped = false;
-  let lastSignal = 0;
+  let lastSignal = 0, lastLatency = -1;
   publishTabSignal(true, lastSignal);
   let timer;
   const active = () => !stopped && client === rfb && connected;
@@ -380,9 +389,11 @@ function startPerformance(rfb, id, transport) {
     refreshDiagnostics = () => showMetrics(current, snapshot, rates, transport);
     if (diagnostics.open) refreshDiagnostics();
     const signal = signalLevel(rttMillis);
-    if (signal !== lastSignal) {
+    const latency = rttMillis === null ? -1 : Math.round(rttMillis);
+    if (signal !== lastSignal || latency !== lastLatency) {
       lastSignal = signal;
-      publishTabSignal(true, signal);
+      lastLatency = latency;
+      publishTabSignal(true, signal, latency);
     }
     const { value, unit } = formatReceiveRate(receiveMbps);
     $('overlay-updates').textContent = sample ? sample.updatesPerSecond.toFixed(1) : '—';
@@ -690,7 +701,10 @@ function attachDesktop(profile, connection) {
     const endpoint = fromJumpServer ? serverName : desktopEndpoint(profile);
     $('connection-endpoint').textContent = `${profile.jump ? profile.jump + ' → ' : ''}${endpoint}`;
     $('connection-backend').textContent = desktopName || t('viewer.status.awaitingDesktopName');
-    if (connected) syncSecureAttention($('send-secure-attention'), desktopName, screenOnly);
+    if (connected) {
+      syncSecureAttention($('send-secure-attention'), desktopName, screenOnly);
+      syncToolbarState();
+    }
   };
   rfb.addEventListener('desktopname', ({ detail }) => {
     desktopName = detail.name;
@@ -785,6 +799,7 @@ function resetDesktop(message = '', detail = '') {
   $('view-only-indicator').hidden = true;
   toolbar.setConnected(false);
   syncSecureAttention($('send-secure-attention'));
+  syncToolbarState();
   if (confirmDisconnect.open) confirmDisconnect.close('cancel');
   unlock.reset();
   monitors.attach(null);
@@ -1062,12 +1077,10 @@ function toggleFilePanel() {
   display.focus();
 }
 $('files-toggle').addEventListener('click', toggleFilePanel);
-window.mygo.on('toggle-file-transfer', () => {
-  if (!foreground) return;
-  toolbar.close();
-  if (diagnostics.open) diagnostics.close();
-  // The inline security pane closes asynchronously with the toolbar.
-  if (!document.querySelector('dialog[open]:not(#control-center dialog)')) toggleFilePanel();
+window.mygo.on('desktop-tool', action => {
+  if (!foreground || !connected || disconnecting) return;
+  if (action === 'files' && diagnostics.open) diagnostics.close();
+  toolbar.nativeAction(action, client);
 });
 $('send-secure-attention').addEventListener('click', () => {
   if (!connected || !client) return;
@@ -1077,6 +1090,7 @@ $('send-secure-attention').addEventListener('click', () => {
 });
 $('files-close').addEventListener('click', () => showPanel(null));
 window.mygo.on('desktop-fullscreen', active => {
+  toolbar.setFullScreen(active);
   $('exit-fullscreen').hidden = !active;
   const toggle = $('toggle-fullscreen');
   toggle.classList.toggle('fullscreen', active);

@@ -17,7 +17,7 @@ const (
 )
 
 var networkStatus = mygo.NewEvent[float32]("tab-network-status")
-var toggleFiles = mygo.NewEvent[bool]("toggle-file-transfer")
+var desktopTool = mygo.NewEvent[string]("desktop-tool")
 var desktopForeground = mygo.NewEvent[bool]("desktop-foreground")
 var desktopFullScreen = mygo.NewEvent[bool]("desktop-fullscreen")
 var viewerFileDrop = mygo.NewEvent[mygo.FileDropEvent]("viewer-file-drop")
@@ -39,11 +39,9 @@ type libraryTab struct {
 
 // Match the connection library's grid and monitor symbols.
 var (
-	libraryIcon        = tabIcon("M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z")
-	desktopIcon        = tabIcon("M5 4h14q2 0 2 2v9q0 2-2 2H5q-2 0-2-2V6q0-2 2-2z M12 17v4 M8 21h8")
-	filesIcon          = tabIcon("M4 4h5l3 3h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z M12 17v-7m-3 3 3-3 3 3")
-	exitFullScreenIcon = tabIcon("M3 9h6V3 M15 3v6h6 M21 15h-6v6 M9 21v-6H3")
-	closeIcon          = tabIcon("M6 6l12 12 M18 6L6 18")
+	libraryIcon = tabIcon("M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z")
+	desktopIcon = tabIcon("M5 4h14q2 0 2 2v9q0 2-2 2H5q-2 0-2-2V6q0-2 2-2z M12 17v4 M8 21h8")
+	closeIcon   = tabIcon("M6 6l12 12 M18 6L6 18")
 )
 
 func tabIcon(path string) *ui.SVG {
@@ -57,9 +55,15 @@ type workspaceTab struct {
 	view           *mygo.WebView
 	online         bool
 	signal         int
+	rttMillis      int
+	preview        *ui.Bitmap
+	previewRequest string
 	filesAvailable bool
 	filesOpen      bool
 	transferring   bool
+	pinned         bool
+	viewOnly       bool
+	windows        bool
 }
 
 func (m *Manager) showWindow() {
@@ -85,7 +89,7 @@ func (m *Manager) showWindow() {
 	win.OnLeaveFullScreen(fullScreenChanged)
 	win.OnFileDrop(func(event *mygo.FileDropEvent) {
 		tab := m.selectedDesktop()
-		if tab == nil || !tab.filesOpen || !tab.filesAvailable || tab.transferring {
+		if m.overview || tab == nil || !tab.filesOpen || !tab.filesAvailable || tab.transferring {
 			return
 		}
 		// MyGo reports both native and WebView drops relative to the window.
@@ -102,7 +106,7 @@ func (m *Manager) showWindow() {
 		for _, tab := range m.tabs {
 			m.viewer.detach(tab.view.Page())
 		}
-		m.tabs, m.selected = nil, 0
+		m.tabs, m.selected, m.overview = nil, 0, false
 		m.viewer.mu.Lock()
 		m.viewer.front = nil
 		m.viewer.mu.Unlock()
@@ -209,7 +213,7 @@ func (m *Manager) ToggleFullScreen(ctx context.Context) {
 	page := mygo.CallerPage(ctx)
 	mygo.RunOnMain(func() {
 		// A pending IPC request may arrive after the user switched or closed tabs.
-		if ctx.Err() != nil || len(m.tabs) == 0 || page != m.tabs[m.selected].view.Page() {
+		if ctx.Err() != nil || m.overview || len(m.tabs) == 0 || page != m.tabs[m.selected].view.Page() {
 			return
 		}
 		if m.selected == 0 {
@@ -220,7 +224,7 @@ func (m *Manager) ToggleFullScreen(ctx context.Context) {
 	})
 }
 
-func (m *Manager) SetTabSignal(ctx context.Context, online bool, signal int) {
+func (m *Manager) SetTabSignal(ctx context.Context, online bool, signal, rttMillis int) {
 	if signal < 0 || signal > 4 {
 		return
 	}
@@ -230,12 +234,32 @@ func (m *Manager) SetTabSignal(ctx context.Context, online bool, signal int) {
 			if i == 0 || tab.view.Page() != page {
 				continue
 			}
-			if tab.online != online || tab.signal != signal {
-				tab.online, tab.signal = online, signal
+			changed := tab.online != online || tab.signal != signal
+			latencyChanged := tab.rttMillis != rttMillis
+			tab.online, tab.signal, tab.rttMillis = online, signal, rttMillis
+			if changed {
 				m.syncLibraryBar()
+				tab.syncPreview(m.overview)
+			}
+			if changed || (latencyChanged && i == m.selected) {
 				m.window.Invalidate()
 			}
 			return
+		}
+	})
+}
+
+func (m *Manager) SetToolbarState(ctx context.Context, pinned, viewOnly, windows bool) {
+	page := mygo.CallerPage(ctx)
+	mygo.RunOnMain(func() {
+		for i, tab := range m.tabs {
+			if i > 0 && tab.view.Page() == page {
+				tab.pinned, tab.viewOnly, tab.windows = pinned, viewOnly, windows
+				if i == m.selected {
+					m.window.Invalidate()
+				}
+				return
+			}
 		}
 	})
 }
@@ -280,7 +304,7 @@ func (m *Manager) openViewerTab(server Server, launch *jumpServerLaunch) error {
 	for i, tab := range m.tabs {
 		if tab.serverID == server.ID {
 			tab.title = server.Name
-			m.selected = i
+			m.selected, m.overview = i, false
 			m.window.Invalidate()
 			return nil
 		}
@@ -300,7 +324,7 @@ func (m *Manager) openViewerTab(server Server, launch *jumpServerLaunch) error {
 		return err
 	}
 	m.tabs = append(m.tabs, &workspaceTab{id: rand.Text(), serverID: server.ID, title: server.Name, view: view})
-	m.selected = len(m.tabs) - 1
+	m.selected, m.overview = len(m.tabs)-1, false
 	m.window.Invalidate()
 	return nil
 }
@@ -317,9 +341,9 @@ func (m *Manager) CloseCurrentTab(ctx context.Context) {
 	})
 }
 
-func (m *Manager) closeTab(i int) {
+func (m *Manager) closeTab(i int) bool {
 	if i <= 0 || i >= len(m.tabs) || !m.confirmClose(m.tabs[i], mygo.Dialog.Message) {
-		return
+		return false
 	}
 	view := m.tabs[i].view
 	m.viewer.detach(view.Page())
@@ -330,6 +354,7 @@ func (m *Manager) closeTab(i int) {
 	view.Destroy()
 	m.syncLibraryBar()
 	m.window.Invalidate()
+	return true
 }
 
 func (tab *workspaceTab) signalColor() string {
@@ -391,139 +416,6 @@ func (m *Manager) LibraryTabAction(ctx context.Context, id, action string, x flo
 	})
 }
 
-func (m *Manager) drawTab(c *ui.Context, tabs ui.TabsParts, i int, item *workspaceTab) bool {
-	name := item.title
-	if i == 0 {
-		name = m.libraryLabel
-	}
-	active := i == m.selected
-	ink := ui.Hex("#59676a")
-	primary := ui.Hex("#117863")
-	closed := false
-	group := ui.Row(c.Key(item.serverID)).Height(30).Padding(0, 4).Radius(6).AlignItems(ui.Center)
-	if active {
-		ink = ui.Hex("#233132")
-		group.Background(ui.Hex("#ffffff"))
-		if m.viewer.front != item.view.Page() {
-			group.ScrollIntoView()
-		}
-	} else if group.Hovered() {
-		group.Background(ui.Hex("#f1f4f4"))
-	}
-	group.Children(func() {
-		if i > 0 {
-			icon := ui.ButtonBase(c.Key("network")).Width(30).Height(30).Radius(6).FocusRingColor(primary).FocusRingOffset(1).
-				Label(m.networkLabel + " · " + name).Tooltip(m.networkLabel).Disabled(!item.online)
-			if icon.Hovered() || icon.FocusVisible() {
-				icon.Background(ui.Hex("#e5f0ee"))
-			}
-			icon.Children(func() { ui.Icon(c, desktopIcon).Width(16).Height(16).TextColor(ui.Hex(item.signalColor())) })
-			if icon.Clicked() {
-				m.selected = i
-				bounds := icon.Bounds()
-				networkStatus.EmitPage(item.view.Page(), bounds.X+bounds.W/2)
-			}
-		}
-		tab := tabs.Tab(i).Height(30).Padding(0, 4).Gap(8).AlignItems(ui.Center).Label(name).Tooltip(name).
-			FocusRingColor(primary).FocusRingOffset(1)
-		tab.Children(func() {
-			if i == 0 {
-				ui.Icon(c, libraryIcon).Width(16).Height(16).TextColor(ink)
-			}
-			ui.Text(c, name).FontSize(13).FontWeight(500).TextColor(ink).MaxWidth(180).SingleLine()
-		})
-		if i == 0 {
-			return
-		}
-		action := m.closeLabel + " " + name
-		close := ui.ButtonBase(c.Key("close")).Width(30).Height(30).Radius(6).Label(action).Tooltip(action).
-			FocusRingColor(primary).FocusRingOffset(1)
-		if close.Hovered() || close.FocusVisible() {
-			close.Background(ui.Hex("#dce3e2"))
-		}
-		close.Children(func() {
-			glyph := ui.Icon(c, closeIcon).Width(16).Height(16).TextColor(ui.Hex("#59676a"))
-			if !active && !group.Hovered() && !close.Hovered() && !close.Focused() {
-				glyph.Opacity(0)
-			}
-		})
-		closed = close.Clicked()
-	})
-	return closed
-}
-
-func (m *Manager) drawTabFiles(c *ui.Context) {
-	tab := m.selectedDesktop()
-	if tab == nil || !tab.filesAvailable {
-		return
-	}
-	primary := ui.Hex("#117863")
-	ink := ui.Hex("#233132")
-	button := ui.ButtonBase(c.Key("files")).Height(30).Margin(0, 0, 0, 8).Padding(0, 8).Radius(6).
-		AlignItems(ui.Center).Gap(8).Label(m.filesLabel).Expanded(tab.filesOpen).FocusRingColor(primary).FocusRingOffset(1)
-	if tab.filesOpen {
-		button.Background(ui.Hex("#e5f0ee"))
-		ink = primary
-	} else if button.Hovered() || button.FocusVisible() {
-		button.Background(ui.Hex("#f1f4f4"))
-	}
-	button.Children(func() {
-		ui.Icon(c, filesIcon).Width(16).Height(16).TextColor(primary)
-		ui.Text(c, m.filesLabel).FontSize(13).FontWeight(500).TextColor(ink).SingleLine()
-		if tab.transferring {
-			ui.Box(c).Width(6).Height(6).Radius(3).Background(primary)
-		}
-	})
-	if button.Clicked() {
-		toggleFiles.EmitPage(tab.view.Page(), true)
-	}
-}
-
-func (m *Manager) drawFullScreenExit(c *ui.Context) {
-	label := "退出全屏"
-	if m.locale == "en" {
-		label = "Exit full screen"
-	}
-	button := ui.ButtonBase(c.Key("full-screen")).Height(30).Margin(0, 0, 0, 8).Padding(0, 8).Radius(6).
-		AlignItems(ui.Center).Gap(8).Label(label).FocusRingColor(ui.Hex("#117863")).FocusRingOffset(1)
-	if button.Hovered() || button.FocusVisible() {
-		button.Background(ui.Hex("#f1f4f4"))
-	}
-	button.Children(func() {
-		ink := ui.Hex("#233132")
-		ui.Icon(c, exitFullScreenIcon).Width(16).Height(16).TextColor(ink)
-		ui.Text(c, label).FontSize(13).FontWeight(500).TextColor(ink).SingleLine()
-	})
-	if button.Clicked() {
-		m.window.SetFullScreen(false)
-	}
-}
-
-func (m *Manager) drawTabBar(c *ui.Context, bar ui.TitleBar, fullScreen bool) {
-	toClose := -1
-	ui.Row(c).Height(tabBarHeight).Shrink(0).Padding(0, bar.Right+8, 0, bar.Left+8).
-		AlignItems(ui.Center).Background(ui.Hex("#ecf0f0")).DragWindow().Children(func() {
-		ui.ScrollHorizontal(c).Grow(1).Height(36).AlignItems(ui.Center).Children(func() {
-			tabs := ui.TabsBase(c, &m.selected, len(m.tabs))
-			tabs.List.Gap(8).Children(func() {
-				for i, item := range m.tabs {
-					if m.drawTab(c, tabs, i, item) {
-						toClose = i
-					}
-				}
-			})
-		})
-		if fullScreen {
-			m.drawFullScreenExit(c)
-		} else {
-			m.drawTabFiles(c)
-		}
-	})
-	if toClose != -1 {
-		m.closeTab(toClose)
-	}
-}
-
 func (m *Manager) selectedDesktop() *workspaceTab {
 	if m.selected <= 0 || m.selected >= len(m.tabs) || !m.tabs[m.selected].online {
 		return nil
@@ -550,6 +442,11 @@ func (m *Manager) setFront(page *mygo.Page) {
 	if page == nil {
 		return
 	}
+	if previous == nil {
+		for _, tab := range m.tabs[1:] {
+			tab.syncPreview(false)
+		}
+	}
 	if m.selected == 0 {
 		m.syncLibraryBar()
 		libraryShown.EmitPage(page, true)
@@ -565,12 +462,28 @@ func (m *Manager) drawWorkspace(c *ui.Context) {
 	ui.Column(c).Fill().AlignItems(ui.Stretch).Children(func() {
 		bar := c.TitleBar()
 		fullScreen := m.window.IsFullScreen()
+		if m.selected == 0 || fullScreen {
+			m.overview = false
+		}
 		if m.nativeTabBarVisible(fullScreen) {
 			m.drawTabBar(c, bar, fullScreen)
 		}
 		if m.libraryBar != bar {
 			m.libraryBar = bar
 			m.syncLibraryBar()
+		}
+		if m.overview {
+			// No desktop may receive remote input, clipboard or file drops in the grid.
+			if m.viewer.front != nil {
+				m.setFront(nil)
+				for _, tab := range m.tabs[1:] {
+					tab.syncPreview(true)
+				}
+			}
+			if i := m.drawOverview(c); i != 0 {
+				m.closeTab(i)
+			}
+			return
 		}
 		current := m.tabs[m.selected].view
 		m.setFront(current.Page())

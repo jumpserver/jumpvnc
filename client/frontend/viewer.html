@@ -9,11 +9,17 @@
 </head>
 <body>
   <span id="connection-status" class="sr-only" aria-live="polite" data-i18n="viewer.status.notConnected">未连接</span>
+  <button id="fullscreen-toolbar-grip" type="button" aria-controls="floating-toolbar" aria-expanded="false" data-i18n-aria-label="viewer.toolbar.desktopTools" hidden>
+    <svg viewBox="0 0 88 8" aria-hidden="true">
+      <path fill="currentColor" d="M0 8C11 8 11 1 23 1H65C77 1 77 8 88 8Z"/>
+      <path d="M39.5 3l4.5 3 4.5-3" fill="none" stroke="white" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>
+  </button>
   <nav id="floating-toolbar" aria-label="桌面工具" data-i18n-aria-label="viewer.toolbar.desktopTools" hidden>
     <button id="tools-trigger" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="control-center" data-i18n-aria-label="viewer.toolbar.controls">
       <img src="./icon.png" width="24" height="24" alt="" draggable="false"><span data-i18n="viewer.toolbar.controls">工具</span>
     </button>
-    <div id="tool-shortcuts" hidden>
+    <div id="tool-shortcuts">
       <hr>
       <button id="files-toggle" type="button" aria-controls="files-panel" aria-expanded="false" data-i18n-title="viewer.files.title" data-i18n-aria-label="viewer.files.title" hidden>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 20V4m-4 4 4-4 4 4m6-4v16m-4-4 4 4 4-4"/></svg><span data-i18n="viewer.files.title">文件传输</span>

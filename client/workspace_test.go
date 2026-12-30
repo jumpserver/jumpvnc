@@ -89,29 +89,6 @@ func TestLibraryHeaderFollowsOpenDesktops(t *testing.T) {
 	}
 }
 
-func TestTabFilesFollowsSelectedDesktop(t *testing.T) {
-	desktop := &workspaceTab{online: true, filesAvailable: true}
-	m := Manager{filesLabel: "File transfer", tabs: []*workspaceTab{{}, desktop, {online: true}}}
-	view := ui.NewTester(m.drawTabFiles, 240, tabBarHeight)
-	check := func(selected int, visible, open bool) {
-		t.Helper()
-		m.selected = selected
-		view.Frame()
-		button, ok := view.AccessByRole(ui.RoleButton, m.filesLabel)
-		if ok != visible || ok && (button.Expanded != open || button.Disabled || !button.Focusable) {
-			t.Fatalf("tab %d: visible=%t, expanded=%t, disabled=%t, focusable=%t", selected, ok, button.Expanded, button.Disabled, button.Focusable)
-		}
-	}
-	check(0, false, false)
-	check(1, true, false)
-	desktop.filesOpen, desktop.transferring = true, true
-	check(1, true, true)
-	check(2, false, false)
-	check(1, true, true)
-	desktop.online = false
-	check(1, false, false)
-}
-
 func TestClosingTabPreservesOtherDesktop(t *testing.T) {
 	newSession := func() *session {
 		ctx, cancel := context.WithCancel(t.Context())
@@ -158,7 +135,9 @@ func TestTransferCloseRequiresExplicitConfirmationForTheTargetTab(t *testing.T) 
 		if opts.CancelButton != 0 || opts.DefaultButton != 0 || opts.Buttons[0] != "取消" {
 			t.Fatal("closing a transferring tab must default to cancel")
 		}
-		m.closeTab(1)
+		if m.closeTab(1) {
+			t.Fatal("reported a disconnect while confirmation was pending")
+		}
 		e := new(mygo.CloseEvent)
 		m.confirmWindowClose(e)
 		if !e.DefaultPrevented() {
