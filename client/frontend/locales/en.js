@@ -118,7 +118,7 @@ export default {
   'manager.toolbar.sort': 'Sort',
   'manager.toolbar.sortLabel': 'Sort connections',
   'manager.sort.name': 'Name',
-  'manager.sort.recent': 'Recently opened',
+  'manager.sort.recent': 'Last connected',
   'manager.sort.created': 'Recently added',
   'manager.toolbar.listView': 'Switch to list view',
   'manager.toolbar.cardView': 'Switch to card view',

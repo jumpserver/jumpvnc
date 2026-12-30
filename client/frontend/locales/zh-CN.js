@@ -118,7 +118,7 @@ export default {
   'manager.toolbar.sort': '排序',
   'manager.toolbar.sortLabel': '连接排序',
   'manager.sort.name': '名称排序',
-  'manager.sort.recent': '最近打开',
+  'manager.sort.recent': '最近连接',
   'manager.sort.created': '最近添加',
   'manager.toolbar.listView': '切换为列表视图',
   'manager.toolbar.cardView': '切换为卡片视图',

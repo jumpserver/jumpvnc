@@ -722,7 +722,7 @@ function attachDesktop(profile, connection) {
     if (current() && connected) clipboard?.sync(true).catch(clipboardError);
   });
   const showDesktop = () => {
-    if (!current()) return;
+    if (!current() || disconnecting) return;
     const reconnecting = reconnect.active;
     reconnect.stop();
     stopConfirmation();
@@ -732,6 +732,7 @@ function attachDesktop(profile, connection) {
     screen.hidden = false;
     connecting = false;
     connected = true;
+    if (!fromJumpServer && !fromJumpServerFile) call('DesktopConnected', connection.id).catch(console.error);
     updateEndpoint();
     $('connection-view').hidden = true;
     display.attach(rfb);

@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"sync"
 	"testing"
+
+	"github.com/egoist/mygo"
 )
 
 func testLibrary(t *testing.T) *libraryStore {
@@ -77,6 +79,46 @@ func TestLibraryRoundTripAndFolderRemoval(t *testing.T) {
 	lib, err = reopened.deleteServers(server.ID)
 	if err != nil || len(lib.Servers) != 0 {
 		t.Fatalf("delete failed: %v", err)
+	}
+}
+
+func TestRecentConnectionRequiresCurrentLocalDesktop(t *testing.T) {
+	store := testLibrary(t)
+	store.initial.Servers = []Server{{ID: "local", LastOpened: 123}, {ID: "other"}}
+	saved, err := store.server("local")
+	if err != nil {
+		t.Fatal(err)
+	}
+	state := &viewerSession{store: store, server: saved, desktop: &Desktop{}}
+	v := Viewer{sessions: map[*mygo.Page]*viewerSession{nil: state}}
+	if err := v.DesktopConnected(t.Context(), "cancelled"); err == nil {
+		t.Fatal("accepted a cancelled connection")
+	}
+	state.desktop.current = &session{id: "current", ctx: t.Context()}
+	if err := v.DesktopConnected(t.Context(), "stale"); err == nil {
+		t.Fatal("accepted a callback from a previous connection")
+	}
+	state.launch = &jumpServerLaunch{}
+	if err := v.DesktopConnected(t.Context(), "current"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(store.filename); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("opening a tab, failed attempts or managed sessions wrote local history")
+	}
+	state.launch = nil
+	if err := v.DesktopConnected(t.Context(), "current"); err != nil {
+		t.Fatal(err)
+	}
+	reopened := &libraryStore{filename: store.filename}
+	lib, err := reopened.read()
+	if err != nil || len(lib.Servers) != 2 || lib.Servers[0].LastOpened <= 123 || lib.Servers[1].LastOpened != 0 {
+		t.Fatalf("expected only the connected desktop to be updated: %+v, %v", lib.Servers, err)
+	}
+	if _, err := store.deleteServers("local"); err != nil {
+		t.Fatal(err)
+	}
+	if err := v.DesktopConnected(t.Context(), "current"); err == nil {
+		t.Fatal("accepted a deleted connection")
 	}
 }
 

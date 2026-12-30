@@ -24,7 +24,7 @@ test('search combines text terms with folder and favorite filters', () => {
   assert.deepEqual(selectServers(library, 'folder', '', '', 'name').map(s => s.id), ['d']);
 });
 
-test('natural name sorting, recent opens, and new connections do not mutate the library', () => {
+test('natural name sorting, recent connections, and new connections do not mutate the library', () => {
   assert.deepEqual(selectServers(library, 'folder', 'work', '', 'name').map(s => s.id), ['b', 'a']);
   assert.deepEqual(selectServers(library, 'all', '', '', 'recent').map(s => s.id), ['a', 'd', 'b', 'c']);
   assert.deepEqual(selectServers(library, 'all', '', '', 'created').map(s => s.id), ['d', 'b', 'c', 'a']);

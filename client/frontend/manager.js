@@ -24,6 +24,7 @@ let deletion;
 let listView = true;
 let ready = false;
 let reading = false;
+let pendingRefresh = false;
 let mutating = false;
 let toastTimer;
 let pendingImports = true; // Drain files delivered before this page subscribed.
@@ -271,7 +272,11 @@ function syncControls() {
 }
 
 async function refresh() {
-  if (reading || mutating) return;
+  if (reading || mutating) {
+    pendingRefresh = true;
+    return;
+  }
+  pendingRefresh = false;
   reading = true;
   syncControls();
   try {
@@ -286,7 +291,7 @@ async function refresh() {
   } finally {
     reading = false;
     syncControls();
-    drainImports();
+    drainPending();
   }
 }
 
@@ -305,7 +310,7 @@ async function mutate(operation, errorID = 'error') {
   } finally {
     mutating = false;
     syncControls();
-    drainImports();
+    drainPending();
   }
 }
 
@@ -333,19 +338,21 @@ async function importConnections(method, ...args) {
   } finally {
     mutating = false;
     syncControls();
-    drainImports();
+    drainPending();
   }
 }
 
-function drainImports() {
-  if (!pendingImports || !ready || reading || mutating) return;
+function drainPending() {
+  if (reading || mutating) return;
+  if (pendingRefresh) return refresh();
+  if (!pendingImports || !ready) return;
   pendingImports = false;
   importConnections('ImportPending');
 }
 
 window.mygo.on('svnc-import-requested', () => {
   pendingImports = true;
-  drainImports();
+  drainPending();
 });
 
 async function openServer(server) {
@@ -355,8 +362,6 @@ async function openServer(server) {
   render();
   try {
     await call('OpenServer', server.id);
-    const saved = library.servers.find(s => s.id === server.id);
-    if (saved) saved.lastOpened = Date.now();
     errorAt('error');
   } catch (error) {
     errorAt('error', errorText(error));
@@ -793,5 +798,5 @@ if (!ready) $('status-count').textContent = t('manager.status.reading');
 syncControls();
 refresh();
 // A focus event can land between pointer-down and click on a connection.
-// Refresh when the library tab is shown, before the user interacts with it.
-window.mygo.on('library-shown', refresh);
+// Refresh on tab selection or after a desktop connects in the background.
+window.mygo.on('library-refresh', refresh);

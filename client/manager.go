@@ -68,17 +68,7 @@ func (*Manager) ChooseIdentity(ctx context.Context) (string, error) {
 }
 
 func (m *Manager) OpenServer(ctx context.Context, id string) error {
-	var server Server
-	_, err := m.store.update(func(lib *Library) error {
-		for i := range lib.Servers {
-			if lib.Servers[i].ID == id {
-				lib.Servers[i].LastOpened = time.Now().UnixMilli()
-				server = lib.Servers[i]
-				return nil
-			}
-		}
-		return errors.New("连接已被删除")
-	})
+	server, err := m.store.server(id)
 	if err != nil {
 		return err
 	}
@@ -135,16 +125,7 @@ func (v *Viewer) Defaults(ctx context.Context) (Server, error) {
 	if state.launch != nil {
 		return state.server, nil
 	}
-	lib, err := state.store.read()
-	if err != nil {
-		return Server{}, err
-	}
-	for _, server := range lib.Servers {
-		if server.ID == state.server.ID {
-			return server, nil
-		}
-	}
-	return Server{}, errors.New("连接已被删除")
+	return state.store.server(state.server.ID)
 }
 
 func (v *Viewer) SaveProfile(ctx context.Context, p Profile) (Server, error) {
@@ -228,6 +209,31 @@ func (v *Viewer) connect(ctx context.Context, p Profile) (Connection, error) {
 		return Connection{}, closed
 	}
 	return connection, err
+}
+
+// Connect only prepares the stream. The RFB client confirms desktop access later.
+func (v *Viewer) DesktopConnected(ctx context.Context, id string) error {
+	state, err := v.caller(ctx)
+	if err != nil || state.launch != nil {
+		return err
+	}
+	if _, err := state.desktop.sessionByID(id); err != nil {
+		return err
+	}
+	_, err = state.store.update(func(lib *Library) error {
+		for i := range lib.Servers {
+			if lib.Servers[i].ID == state.server.ID {
+				lib.Servers[i].LastOpened = time.Now().UnixMilli()
+				return nil
+			}
+		}
+		return errors.New("连接已被删除")
+	})
+	if win := mygo.CallerWindow(ctx); err == nil && win != nil {
+		// The user may already be back in the library during authentication.
+		libraryRefresh.Emit(win, true)
+	}
+	return err
 }
 
 // Remember only the path for the same saved SSH endpoint. Another window may
