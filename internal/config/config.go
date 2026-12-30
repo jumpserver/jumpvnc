@@ -53,6 +53,7 @@ type VNCCompatibility struct {
 }
 
 type VNC struct {
+	Watermark                Watermark        `yaml:"watermark,omitempty"`
 	ConnectToRDPSession      bool             `yaml:"connect_to_rdp_session,omitempty"`
 	Confirmation             string           `yaml:"confirmation,omitempty"`
 	ConfirmSeconds           int              `yaml:"confirm_seconds,omitempty"`
@@ -148,6 +149,7 @@ func parseSettings(input io.Reader) (Config, error) {
 	if err := decoder.Decode(&trailing); !errors.Is(err, io.EOF) {
 		return Config{}, errors.New("expected a single YAML document")
 	}
+	cfg.VNC.Watermark.LegacyNEC = ""
 	return cfg, nil
 }
 
@@ -254,6 +256,12 @@ func samePath(a, b string) bool {
 }
 
 func (c Config) validate() error {
+	if err := c.VNC.Watermark.Validate(); err != nil {
+		return err
+	}
+	if c.VNC.Watermark.Enabled && (c.VNC.Engine != "libvncserver" || !c.SSH.AllowVNC) {
+		return errors.New("vnc.watermark requires the built-in desktop server")
+	}
 	switch c.VNC.Confirmation {
 	case "", "never", "always", "interactive":
 	default:

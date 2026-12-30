@@ -11,6 +11,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"syscall"
+	"time"
 
 	"github.com/jumpserver/jumpvnc/internal/config"
 	"github.com/jumpserver/jumpvnc/internal/sshgateway"
@@ -147,6 +148,9 @@ func runWithBackend(ctx context.Context, name string, log *slog.Logger, ready fu
 		defer backend.Stop()
 	}
 	gateway.SetVNCDialer(backend.Dial)
+	if cfg.SSH.AllowVNC && cfg.VNC.Engine == "libvncserver" {
+		go watchWatermark(ctx, name, log, gateway.SetWatermark)
+	}
 	var compatibility net.Listener
 	if cfg.VNC.Compatibility.Enabled {
 		compatibility, err = listenTCP(cfg.VNC.Compatibility.Listen)
@@ -193,4 +197,40 @@ func listenTCP(address string) (net.Listener, error) {
 		network = "tcp4"
 	}
 	return net.Listen(network, address)
+}
+
+// The service and the Windows settings panel run in different processes.
+// Observe atomic replacements as well as in-place edits on Linux. Only the
+// watermark can change here; all access settings still require a restart.
+func watchWatermark(ctx context.Context, name string, log *slog.Logger, apply func(config.Watermark)) {
+	ticker := time.NewTicker(300 * time.Millisecond)
+	defer ticker.Stop()
+	var previous os.FileInfo
+	var invalid bool
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+		info, err := os.Stat(name)
+		if err != nil || !info.Mode().IsRegular() {
+			continue
+		}
+		if previous != nil && previous.ModTime() == info.ModTime() && previous.Size() == info.Size() && os.SameFile(previous, info) {
+			continue
+		}
+		next, err := config.ReadSettings(name)
+		if err != nil {
+			if !invalid {
+				invalid = true
+				log.Warn("vnc.watermark.invalid_config")
+			}
+			continue
+		}
+		previous, invalid = info, false
+		if next.SSH.AllowVNC && next.VNC.Engine == "libvncserver" {
+			apply(next.VNC.Watermark)
+		}
+	}
 }

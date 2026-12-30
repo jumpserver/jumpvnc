@@ -7,6 +7,7 @@ import (
 	"io"
 	"net"
 	"os"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -44,6 +45,29 @@ func TestConsoleAccountRejectsInactiveSession(t *testing.T) {
 		if consoleAccount(session) != "" {
 			t.Fatal("resolved an account outside the active console session")
 		}
+	}
+}
+
+func TestLoginUserDuringHandoff(t *testing.T) {
+	var session uint32
+	if windows.ProcessIdToSessionId(windows.GetCurrentProcessId(), &session) != nil || session == 0 {
+		t.Skip("no interactive Windows session")
+	}
+	desktop := Desktop{TCPConn: &net.TCPConn{}}
+	user := desktop.LoginUser()
+	desktop.currentSession = new(atomic.Uint32)
+	for _, unavailable := range []uint32{0, ^uint32(0)} {
+		desktop.currentSession.Store(unavailable)
+		if desktop.LoginUser() != "" {
+			t.Fatal("reported the agent's session during a capture handoff")
+		}
+	}
+	if user == "" {
+		t.Skip("no reported interactive login")
+	}
+	desktop.currentSession.Store(session)
+	if desktop.LoginUser() != user {
+		t.Fatal("active capture session differs from the standalone desktop")
 	}
 }
 

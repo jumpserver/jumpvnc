@@ -41,3 +41,29 @@ func sessionProtocol(id uint32) (uint16, error) {
 	}
 	return *protocol, nil
 }
+
+// LoginUser identifies the captured desktop, independently of console unlock rights.
+func (d Desktop) LoginUser() string {
+	session := d.CurrentSessionID()
+	if session == 0 && d.currentSession == nil && d.TCPConn != nil {
+		// The standalone backend runs in the same interactive session as the agent.
+		if windows.ProcessIdToSessionId(windows.GetCurrentProcessId(), &session) != nil {
+			return ""
+		}
+	}
+	if session == 0 || session == ^uint32(0) {
+		return ""
+	}
+	const wtsUserName = 5
+	var name *uint16
+	var size uint32
+	ok, _, _ := queryWTS.Call(0, uintptr(session), wtsUserName, uintptr(unsafe.Pointer(&name)), uintptr(unsafe.Pointer(&size)))
+	if ok == 0 || name == nil {
+		return ""
+	}
+	defer windows.WTSFreeMemory(uintptr(unsafe.Pointer(name)))
+	if d.currentSession != nil && d.CurrentSessionID() != session {
+		return ""
+	}
+	return windows.UTF16ToString(unsafe.Slice(name, size/2))
+}

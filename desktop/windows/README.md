@@ -32,12 +32,13 @@ Windows x64 需要 Visual Studio 2022 C++ Build Tools、Windows SDK、CMake、NA
 
 测试 x264 软件编码时，从 VideoLAN x264 的固定提交 `31e19f92f00c7003fa115047ce50978bc98c3a0d` 构建带 x86 汇编优化的 Windows x64 静态库。使用与后端匹配的工具链，configure 参数为 `--enable-static --disable-cli --disable-opencl --bit-depth=8 --chroma-format=420`。将安装前缀传给 `.\build.ps1 -X264Root C:\path\to\x264`，交叉构建可传 `-DSVNC_X264_ROOT=<prefix>`。测试版在软件路径使用 `ultrafast` 和 `zerolatency`，启动日志显示 `encoder=x264-ultrafast hardware=0`；x264 初始化失败时仍可使用 Windows 内置编码器。分发测试二进制时请附上匹配的 x264 源码和 COPYING。对比两种编码器时，用 `Get-Process svnc-desktop | Select-Object PriorityClass` 核对两个进程的优先级，并保持 RDP 播放状态一致。
 
-不操作当前桌面的光标/按键检查：
+光标、按键和水印检查不会操作当前桌面。水印使用 GDI 在内存中绘制，中文显示需要系统安装相应字体。
 
 ```powershell
-cmake --build build --config Release --target input-smoke cursor-smoke
+cmake --build build --config Release --target input-smoke cursor-smoke watermark-smoke
 .\build\Release\input-smoke.exe
 .\build\Release\cursor-smoke.exe
+.\build\Release\watermark-smoke.exe
 ```
 
 通过回环 SSH 隧道验证实际 Alpha 协商和回退：设置 `SVNC_RFB_ALPHA_ADDRESS`、`SVNC_RFB_PASSWORD_FILE`，运行 `go test ./tests/integration -run TestLibVNCAlphaCursor -v -count=1`。该检查只读，不移动鼠标、不注入按键、不改写剪贴板。

@@ -122,23 +122,6 @@ func (u *desktopUnlock) announce(ctx context.Context, access *desktopAccess) boo
 	}
 }
 
-func (u *desktopUnlock) serve(ctx context.Context, access *desktopAccess, requests <-chan *ssh.Request) {
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case req, open := <-requests:
-			if !open {
-				return
-			}
-			ok := u.handle(ctx, access, req)
-			if req.WantReply && req.Reply(ok, nil) != nil {
-				return
-			}
-		}
-	}
-}
-
 func (u *desktopUnlock) handle(ctx context.Context, access *desktopAccess, req *ssh.Request) bool {
 	defer clear(req.Payload)
 	if !req.WantReply || !u.proof.ok.Load() || ctx.Err() != nil || u.control == nil {

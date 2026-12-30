@@ -90,6 +90,58 @@ func TestClipboardPanelRejectsStaleOrUnsupportedSettings(t *testing.T) {
 	}
 }
 
+func TestWithWatermarkSettings(t *testing.T) {
+	original := []byte(clipboardPanelBase + "  disable_clipboard_to_remote: true # preserve\n")
+	enabled := Watermark{Enabled: true}
+	updated, err := WithWatermarkSettings(original, Watermark{}, enabled)
+	if err != nil || string(updated) != string(original)+"  watermark:\n    enabled: true\n" {
+		t.Fatalf("enabling watermark rewrote unrelated options: %s, %v", updated, err)
+	}
+	withComments := append(updated, "    opacity: 14 # keep\n    trusted_nec: '192.0.2.10' # internal\n"...)
+	saved := Watermark{Enabled: true, Opacity: 14}
+	next := Watermark{
+		Enabled: true, Text: "测试 #1", Color: "#123AbC", FontSize: 24, Opacity: 22, Position: "bottom-right",
+		HideHostname: true, HideClientIP: true, HideCode: true, HideTime: true,
+		ShowServerIP: true, ShowCurrentTime: true, ShowUser: true, ShowPermission: true,
+	}
+	updated, err = WithWatermarkSettings(withComments, saved, next)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := decodeSettings(bytes.NewReader(updated))
+	if err != nil || got.VNC.Watermark != next || !got.VNC.DisableClipboardToRemote ||
+		!bytes.Contains(updated, []byte("22 # keep")) || bytes.Contains(updated, []byte("trusted_nec")) {
+		t.Fatalf("unexpected saved configuration: %s, %v", updated, err)
+	}
+	if _, err := WithWatermarkSettings(updated, saved, enabled); err == nil {
+		t.Fatal("stale form could overwrite current watermark")
+	}
+	updated, err = WithWatermarkSettings(updated, next, enabled)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err = decodeSettings(bytes.NewReader(updated))
+	if err != nil || got.VNC.Watermark != enabled {
+		t.Fatalf("failed to reset watermark options: %s, %v", updated, err)
+	}
+}
+
+func TestWatermarkPanelRejectsUnsafeChanges(t *testing.T) {
+	ssh, _, _ := strings.Cut(clipboardPanelBase, "vnc:\n")
+	for _, original := range []string{
+		ssh + "vnc:\n  engine: external\n",
+		strings.Replace(clipboardPanelBase, "allow_vnc: true", "allow_vnc: false", 1),
+		clipboardPanelBase + "  watermark:\n    enabled: &flag false\naudit: *flag\n",
+	} {
+		if _, err := WithWatermarkSettings([]byte(original), Watermark{}, Watermark{Enabled: true}); err == nil {
+			t.Fatal("accepted unsupported backend or a change affecting another field")
+		}
+	}
+	if _, err := WithWatermarkSettings([]byte(clipboardPanelBase), Watermark{}, Watermark{Enabled: true, Opacity: 101}); err == nil {
+		t.Fatal("accepted invalid watermark opacity")
+	}
+}
+
 func TestWithVNCCompatibility(t *testing.T) {
 	const base = "ssh:\n  user: desktop\n  listen: 127.0.0.1:15922\n  host_key_file: host\n  authorized_keys_file: authorized\n  allow_vnc: true\n"
 	for _, tc := range []struct{ section, listener string }{

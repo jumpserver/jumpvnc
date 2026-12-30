@@ -29,6 +29,7 @@ using Microsoft::WRL::ComPtr;
 #include "runtime.h"
 #include "h264_bridge.h"
 #include "../performance_status.h"
+#include "../watermark_stream.h"
 #include "cursor_bridge.h"
 #include "capture_status.h"
 #include "system_audio.h"
@@ -89,6 +90,7 @@ static bool prompting() {
     return true;
 }
 static DWORD consoleAgentPid = 0;
+static bool watermarkEnabled = false;
 static HANDLE sasRequest = nullptr;
 // Capture and keyboard callbacks run on the same RFB event-loop thread.
 static struct {
@@ -274,6 +276,7 @@ static void hostPointer(int mask, int x, int y, rfbClientPtr cl) {
         desktopLink.send({static_cast<ClientInput *>(cl->clientData)->id, InputKind::Pointer, unsigned(mask), x, y});
 }
 static void disconnected(rfbClientPtr cl) {
+    if (watermarkEnabled) svncWatermarkDetach(cl);
     if (sasCapture.client == cl) {
         logSasCapture("disconnect");
         sasCapture.client = nullptr;
@@ -324,12 +327,14 @@ extern "C" rfbBool svncScreenOnly(rfbClientPtr cl) {
     return confirmationEnabled && cl->viewOnly;
 }
 static enum rfbNewClientAction connected(rfbClientPtr cl) {
-    if (clientCount >= 16 || (consoleAgentPid && !fromConsoleAgent(cl)))
+    if (consoleAgentPid && !fromConsoleAgent(cl))
         return RFB_CLIENT_REFUSE;
     // This byte precedes the RFB client version on the local socket only.
     char access = 'C';
     if (confirmationEnabled && (!consoleCapture || rfbReadExact(cl, &access, 1) <= 0 ||
                                 (access != 'C' && access != 'V')))
+        return RFB_CLIENT_REFUSE;
+    if (!admitDesktopClient(cl, watermarkEnabled, clientCount))
         return RFB_CLIENT_REFUSE;
     auto input = new ClientInput();
     if (cl->screen->kbdAddEvent == hostKeyboard) {
@@ -822,16 +827,17 @@ int wmain(int argc, wchar_t **argv) {
     Options options;
     if (!parseOptions(argc, argv, options)) {
         fprintf(stderr, "Usage: svnc-desktop --listen 127.0.0.1:PORT --password-file PATH [--view-only] "
-                        "[--disable-clipboard-to-remote] [--disable-clipboard-to-local] "
+                        "[--disable-clipboard-to-remote] [--disable-clipboard-to-local] [--watermark] "
                         "[--parent-pid PID] [--console-session ID [--rdp-session] --log-file PATH --sas-event NAME]\n");
         return 1;
     }
     consoleCapture = options.consoleSession != 0;
+    watermarkEnabled = options.watermark;
     const bool physicalConsole = consoleCapture && !options.rdpSession;
     const bool host = options.rfbHost;
     const bool worker = !host && !options.handoff.empty();
+    if (consoleCapture || host || watermarkEnabled) consoleAgentPid = options.parentPid;
     if (consoleCapture || host) {
-        consoleAgentPid = options.parentPid;
         if (!_wfreopen(options.logFile.c_str(), L"a", stderr))
             return 1;
         setvbuf(stderr, nullptr, _IONBF, 0);
