@@ -3,6 +3,20 @@ import { scaleCursor, densityCursor } from './cursor-image.js';
 // Compatibility adapter for the pinned noVNC 1.7.0 and native LibVNCServer backends.
 export function nativeRFB(BaseRFB) {
   return class NativeRFB extends BaseRFB {
+    // Read the whole remote framebuffer, never local dialogs or the scaled viewport.
+    desktopPreview() {
+      const source = this._display?._backbuffer;
+      if (!source?.width || !source.height) return;
+      const scale = Math.min(1, 512 / Math.max(source.width, source.height));
+      const preview = document.createElement('canvas');
+      preview.width = Math.max(1, Math.round(source.width * scale));
+      preview.height = Math.max(1, Math.round(source.height * scale));
+      const ctx = preview.getContext('2d');
+      if (!ctx) return;
+      ctx.drawImage(source, 0, 0, preview.width, preview.height);
+      return preview.toDataURL('image/jpeg', 0.8).split(',')[1];
+    }
+
     constructor(...args) {
       super(...args);
       // Native/synthetic WebView input can carry modifier flags without a

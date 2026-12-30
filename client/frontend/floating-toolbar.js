@@ -1,3 +1,4 @@
+import KeyTable from './node_modules/@novnc/novnc/core/input/keysym.js';
 import { t } from './i18n.js';
 
 export function syncSecureAttention(button, desktopName, viewOnly = false) {
@@ -26,7 +27,7 @@ export function menuPosition({ width, height }, trigger, menu, options) {
   return { x, y, subX: stacked ? clamp(x, width - options.width) : side, stacked };
 }
 
-export function floatingToolbar($, unlock, focusDesktop, onExpanded) {
+export function floatingToolbar($, unlock, focusDesktop, onPinned) {
   const rail = $('floating-toolbar');
   const trigger = $('tools-trigger');
   const shortcuts = $('tool-shortcuts');
@@ -43,10 +44,8 @@ export function floatingToolbar($, unlock, focusDesktop, onExpanded) {
   let expandTimer, collapseTimer, hoverTimer, current;
   let lastHover = -Infinity;
 
-  function layout() {
-    if (rail.hidden) return;
+  function layoutRail() {
     const width = desktop.clientWidth;
-    const height = innerHeight;
     rail.classList.toggle('compact', width < 580);
     // Keep the toolbar over the desktop when the file panel is open.
     const crowded = width < rail.offsetWidth + 2 * gap;
@@ -56,12 +55,18 @@ export function floatingToolbar($, unlock, focusDesktop, onExpanded) {
       return;
     }
     place(rail, clamp((innerWidth - rail.offsetWidth) / 2, width - rail.offsetWidth), gap);
+  }
+  function layout() {
+    if (!rail.hidden) layoutRail();
     if (!dialog.open) return;
     // Measure even when the submenu is closed. When it replaces its parent,
     // returning to the same pointer position must not reopen it on hover.
     const optionWidth = options.offsetWidth || parseFloat(getComputedStyle(options).width);
+    const height = innerHeight;
+    const rect = menu.getBoundingClientRect();
+    const anchor = fullScreen ? rail.getBoundingClientRect() : { left: (innerWidth - rect.width) / 2, bottom: 0 };
     const { x, y, subX, stacked } = menuPosition({ width: innerWidth, height },
-      rail.getBoundingClientRect(), menu.getBoundingClientRect(), { width: optionWidth });
+      anchor, rect, { width: optionWidth });
     clickOnly = stacked;
     place(menu, x, y);
     menu.classList.toggle('stacked', !!current && stacked);
@@ -78,11 +83,10 @@ export function floatingToolbar($, unlock, focusDesktop, onExpanded) {
   }
   function peek(active) {
     cancelTimers();
-    const hidden = !connected || !(active || pinned || dialog.open);
+    const hidden = !fullScreen || !connected || !(active || pinned || dialog.open);
     if (rail.hidden !== hidden) {
       rail.hidden = hidden;
       fullGrip.setAttribute('aria-expanded', String(!hidden));
-      onExpanded(!hidden);
     }
     layout();
   }
@@ -94,9 +98,8 @@ export function floatingToolbar($, unlock, focusDesktop, onExpanded) {
       }, 320);
     }
   }
-  // The native tab strip and the full-screen WebView share one timer and pin state.
   function grip(action) {
-    if (!connected) return;
+    if (!connected || !fullScreen) return;
     if (action === 'leave') {
       lastHover = -Infinity;
       leave();
@@ -205,7 +208,7 @@ export function floatingToolbar($, unlock, focusDesktop, onExpanded) {
   dialog.addEventListener('close', () => {
     if (dialog.open) return;
     select();
-    dialog.before(rail);
+    if (rail.parentElement === dialog) dialog.before(rail);
     trigger.setAttribute('aria-expanded', 'false');
     peek(false);
     focusDesktop();
@@ -218,21 +221,24 @@ export function floatingToolbar($, unlock, focusDesktop, onExpanded) {
     event.preventDefault();
     backToMenu();
   });
-  trigger.addEventListener('click', () => {
+  function toggleMenu() {
     if (dialog.open) return close();
     // Use the native modal boundary to keep clicks and keys off the remote
     // canvas. The shortcuts remain usable while a menu is open.
-    dialog.prepend(rail);
+    if (fullScreen) dialog.prepend(rail);
     trigger.setAttribute('aria-expanded', 'true');
     dialog.showModal();
     peek(true);
     refresh();
-  });
+  }
+  trigger.addEventListener('click', toggleMenu);
   function setPinned(value) {
+    const changed = pinned !== value;
     pinned = value;
     pin.setAttribute('aria-pressed', String(pinned));
     pin.title = pinned ? t('viewer.toolbar.unpin') : t('viewer.toolbar.pin');
     pin.setAttribute('aria-label', pin.title);
+    if (changed) onPinned();
   }
   trigger.title = t('viewer.toolbar.controls');
   setPinned(false);
@@ -302,5 +308,32 @@ export function floatingToolbar($, unlock, focusDesktop, onExpanded) {
     fullGrip.hidden = !connected || !fullScreen;
     close();
   }
-  return { close, refresh, setConnected, setFullScreen, grip };
+  function nativeAction(action, client) {
+    if (!connected || fullScreen) return;
+    if (action === 'pin' || action === 'unpin') setPinned(action === 'pin');
+    if (action === 'dismiss' || action === 'pin' || action === 'unpin') return close();
+    // The security pane is a non-modal dialog inside the menu.
+    if (document.querySelector('dialog[open]:not(#control-center, #control-center dialog)')) return;
+    if (action === 'settings') return toggleMenu();
+    if (!client || client.viewOnly) return;
+    close();
+    const cad = $('send-secure-attention');
+    if (action === 'files' && !$('files-toggle').hidden) $('files-toggle').click();
+    if (action === 'clipboard') $('clipboard-toggle').click();
+    if (action === 'cad' && !cad.hidden) cad.click();
+    if (action === 'win-key' && !cad.hidden) {
+      client.sendKey(KeyTable.XK_Super_L, 'MetaLeft');
+      focusDesktop();
+    }
+    if (action === 'alt-tab') {
+      client.sendKey(KeyTable.XK_Alt_L, 'AltLeft', true);
+      try {
+        client.sendKey(KeyTable.XK_Tab, 'Tab');
+      } finally {
+        client.sendKey(KeyTable.XK_Alt_L, 'AltLeft', false);
+      }
+      focusDesktop();
+    }
+  }
+  return { close, refresh, setConnected, setFullScreen, grip, nativeAction, get pinned() { return pinned; } };
 }

@@ -362,3 +362,22 @@ test('desktop zoom scales cursor hotspots in CSS pixels even on a Retina screen'
   client.setDesktopScale(null);
   assert.deepEqual([client.rendered.w, client.rendered.hotx, client.rendered.hoty], [4, 2, 1]);
 });
+
+test('overview samples only the remote framebuffer and bounds both dimensions', t => {
+  const client = new (nativeRFB(class {}))();
+  assert.equal(client.desktopPreview(), undefined);
+  const drawImage = t.mock.fn();
+  const canvas = {
+    getContext: () => ({ drawImage }),
+    toDataURL(type) { return 'data:' + type + ';base64,abc'; },
+  };
+  globalThis.document = { createElement: () => canvas };
+  t.after(() => { delete globalThis.document; });
+  for (const [width, height, w, h] of [[1920, 1080, 512, 288], [800, 1600, 256, 512], [320, 180, 320, 180]]) {
+    const source = { width, height };
+    client._display = { _backbuffer: source };
+    assert.equal(client.desktopPreview(), 'abc');
+    assert.deepEqual([canvas.width, canvas.height], [w, h]);
+    assert.deepEqual(drawImage.mock.calls.at(-1).arguments, [source, 0, 0, w, h]);
+  }
+});

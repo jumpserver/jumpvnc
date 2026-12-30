@@ -18,6 +18,7 @@ type Manager struct {
 	window         *mygo.Window // The workspace and its tabs belong to the UI thread.
 	tabs           []*workspaceTab
 	selected       int
+	overview       bool
 	confirmExit    bool
 	confirmingExit bool
 	locale         string
