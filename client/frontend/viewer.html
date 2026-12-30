@@ -40,6 +40,10 @@
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2ZM12 18v3m-4 0h8"/></svg>
         <span data-i18n="viewer.toolbar.window">窗口</span><span class="tool-value"></span>
       </button>
+      <button type="button" data-pane="monitors" aria-controls="tool-options" aria-expanded="false" id="monitors-toggle" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="13" height="10" rx="1.5"/><path d="M9 14v3H5m13-9h2a2 2 0 0 1 2 2v7a1 1 0 0 1-1 1h-9m5 0v3m-3 0h6"/></svg>
+        <span data-i18n="viewer.monitors.title">显示器</span><span class="tool-value" id="monitor-value"></span>
+      </button>
       <button type="button" data-pane="audio" aria-controls="tool-options" aria-expanded="false" id="sound-toggle" hidden>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3zM16 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/></svg>
         <span data-i18n="viewer.toolbar.sound">声音</span><span class="tool-value"></span>
@@ -63,6 +67,19 @@
     </nav>
     <section id="tool-options" hidden>
       <button type="button" id="tool-back" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg><span></span></button>
+      <div data-section="monitors" hidden>
+        <div id="monitor-map" aria-hidden="true"></div>
+        <button type="button" id="monitor-all" class="choice" data-i18n="viewer.monitors.all">全部显示器</button>
+        <div id="monitor-list"></div>
+        <template id="monitor-row">
+          <div class="monitor-row">
+            <button type="button" class="choice"><span><span></span><small></small></span></button>
+            <button type="button" class="monitor-open">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 5H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8M12 12l9-9m-7 0h7v7"/></svg>
+            </button>
+          </div>
+        </template>
+      </div>
       <div data-section="quality" hidden>
         <select hidden id="quality-profile" aria-describedby="quality-settings">
           <option value="auto" data-i18n="viewer.settings.qualityAuto">自动</option>
@@ -195,6 +212,10 @@
   <main class="workspace">
     <section class="desktop" aria-label="远程桌面" data-i18n-aria-label="viewer.desktop.label">
       <div id="vnc-screen" hidden></div>
+      <div id="monitor-missing" role="status" hidden>
+        <span data-i18n="viewer.monitors.removed">显示器已断开，请重新选择</span>
+        <button type="button" id="monitor-recover" data-i18n="viewer.monitors.showAll">查看全部屏幕</button>
+      </div>
       <span id="view-only-indicator" data-i18n="svnc.ViewOnly" hidden>仅查看</span>
       <button id="end-pan" type="button" hidden><span data-i18n="viewer.display.done">结束平移</span><kbd>Esc</kbd></button>
       <div id="unlock-shortcut" hidden>

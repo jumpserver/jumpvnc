@@ -558,7 +558,22 @@ static void testRfbClient() {
            "deliver the pending resize after NewFBSize negotiation");
     expect(rfbSendFramebufferUpdate(cl, cl->modifiedRegion) && !cl->newFBSizePending,
            "send resize before pixels");
-    cl->useNewFBSize = FALSE;
+    svnc::setMonitorLayout(screen, {{2, 12, 0, 12, 20}, {1, 0, 0, 12, 20}});
+    expect(screen->numberOfExtDesktopScreensHook(cl) == 2 && !cl->newFBSizePending,
+           "layout change leaves NewFBSize-only clients alone");
+    const uint8_t scale[] = {rfbSetEncodings, 0, 0, 1, 0xff, 0xff, 0xfe, 0xcc, // ExtendedDesktopSize
+                             rfbSetScale, 2, 0, 0};
+    expect(write(fds[1], scale, sizeof(scale)) == sizeof(scale), "RFB scaling negotiation");
+    rfbProcessClientMessage(cl);
+    rfbProcessClientMessage(cl);
+    rfbExtDesktopScreen monitor{};
+    expect(cl->useExtDesktopSize && screen->numberOfExtDesktopScreensHook(cl) == 1 &&
+               screen->getExtDesktopScreenHook(0, &monitor, cl) && !monitor.id &&
+               monitor.width == 12 && monitor.height == 10 && !screen->getExtDesktopScreenHook(1, &monitor, cl),
+           "SetScale exposes one screen matching the scaled framebuffer");
+    expect(rfbSendFramebufferUpdate(cl, cl->modifiedRegion) && !cl->newFBSizePending,
+           "send scaled ExtendedDesktopSize before pixels");
+    cl->useExtDesktopSize = cl->useNewFBSize = FALSE;
     svncResizeFramebuffer(screen, pixels, 28, 24);
     expect(cl->sock == RFB_INVALID_SOCKET, "legacy viewer still reconnects on resize");
     rfbClientConnectionGone(cl);

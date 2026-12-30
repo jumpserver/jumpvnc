@@ -41,7 +41,9 @@ JumpVNC 仍在早期开发阶段，[SVNC 规范](../docs/protocol.md) 为 v0.1 �
 | **视频编码** | Windows 和 Linux 支持 H.264，优先使用硬件编码，失败时回退软件编码；文字办公可切换清晰模式。 |
 | **远端声音** | Windows 服务端可将默认播放设备的系统声音推送到 Viewer。 |
 
-Linux 支持 X11 与 Wayland（Hyprland/wlroots 原生协议以及 GNOME/KDE Plasma 6 的 xdg-desktop-portal + PipeWire）。Windows 默认共享物理控制台，也可优先共享活动 RDP 会话。多个连接访问同一个桌面。两个平台均不支持选择显示器，Windows 还不支持旋转屏；Linux 暂不支持音频。
+Windows 默认仅共享物理控制台的主显示器，也可共享全部显示器或优先共享活动 RDP 会话。DXGI 采集不支持旋转屏。
+
+Linux X11 共享整个根窗口，支持 RandR 1.5 及以上版本时，Viewer 可以单独查看其中一块屏幕。Wayland 仅共享已授权的单个输出，Hyprland/wlroots 使用原生协议，GNOME/KDE Plasma 6 使用 xdg-desktop-portal + PipeWire。Linux 暂不支持音频。
 
 ## 应用场景
 
@@ -92,6 +94,12 @@ Linux 支持 X11 与 Wayland（Hyprland/wlroots 原生协议以及 GNOME/KDE Pla
 
 `JumpVNC` 服务随系统启动。关闭管理窗口、退出托盘、注销或切换用户后，服务继续接受 SSH 和 SFTP 连接。卸载会移除服务和防火墙规则，保留用户配置及文件。
 
+#### Windows 多屏共享
+
+内置桌面服务默认选择「仅主显示器」。如需共享多屏，以管理员身份打开 **设置 → 连接设置 → 共享屏幕**，选择 **全部显示器**，点击「保存并应用」。更改此项会重启运行中的服务，当前连接会断开。
+
+**所有获准的桌面连接都能看到全部共享屏幕**，包括之后接入的显示器。在 Viewer 中选择单屏只改变本地显示范围。
+
 #### 共享 RDP 桌面
 
 Windows 安装版默认共享物理控制台。以管理员身份打开 **设置 → 连接设置 → 共享桌面**，选择 **优先使用活动 RDP 会话**，点击「保存并应用」。所有获准的连接都可访问该桌面，包括管理员的 RDP 桌面。需要由桌面用户逐次授权时，请将「确认方式」设为「始终确认」。
@@ -118,7 +126,7 @@ bash install.sh
 
 首次连接前，在被控机上[查看 SSH 主机指纹](../docs/linux-install.md#查看连接信息)。暂时没有图形会话时，可运行 `bash install.sh --no-start`，服务将在下次桌面登录时启动。
 
-当前下载包基于 Debian 13 构建，支持 amd64 / arm64。其他发行版需要提供兼容的 glibc、FFmpeg 及 X11 运行库。服务管理与配置见 [Linux 安装说明](../docs/linux-install.md)，无显示器部署见 [Xvfb 说明](../deployments/linux/README.md)。
+当前下载包基于 Debian 13 构建，支持 amd64 / arm64。其他发行版需要提供兼容的 glibc、FFmpeg 及 X11 运行库，包括 libXrandr（Debian 包名为 `libxrandr2`）。服务管理与配置见 [Linux 安装说明](../docs/linux-install.md)，无显示器部署见 [Xvfb 说明](../deployments/linux/README.md)。
 
 ### 3. 连接桌面与传输文件
 
@@ -138,6 +146,7 @@ macOS 打开对应芯片的 DMG，将 JumpVNC 拖入「应用程序」；Windows
 #### 进入桌面后
 
 - 连接到已锁定的 Windows 桌面时，请在远程登录界面手动输入 Windows 账号凭据。
+- 服务端上报多屏布局时，打开 Viewer 的「工具 → 显示器」，选择「全部显示器」或其中一块屏幕。点击显示器右侧的图标，可在同一连接中用独立窗口打开该屏。
 - 进入桌面后，点击标题栏的“文件传输”浏览远程目录，从本机文件管理器拖入文件上传，或选中文件下载到本机。文件管理需服务端已启用 SFTP。
 - 在 Viewer 的“设置”中切换清晰或视频模式，或开关“自动同步文本剪贴板”。“工具 → 剪贴板”显示服务端上报的权限。关闭自动同步后仍可按权限手动收发。
 - Windows 服务端的“设置 → 剪贴板”默认允许双向传输。若只允许向远端粘贴命令，取消勾选“允许复制”，保留“允许粘贴”。保存后会重启运行中的服务，当前连接会断开。

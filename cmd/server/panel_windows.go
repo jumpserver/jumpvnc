@@ -90,6 +90,8 @@ var (
 type managementWindow struct {
 	minTrack                                                        [2]int32
 	sessionMode, sessionHint                                        uintptr
+	monitorMode, monitorHint, monitorNotice                         uintptr
+	monitorSupported, savedAllMonitors                              bool
 	confirmMode, confirmSeconds, confirmSave, confirmHint           uintptr
 	confirmWaitHint                                                 uintptr
 	window, status, start, stop, restart, lastError, version        uintptr
@@ -335,8 +337,8 @@ func (t *windowsTray) panelProc(hwnd uintptr, message uint32, wParam, lParam uin
 			t.updateWatermarkSave()
 			return 0
 		}
-		if (command == idSessionMode || command == idConfirmMode) && notification == cbnSelChange && t.panel.confirmMode != 0 {
-			t.panel.updateConnectionSettings()
+		if (command == idSessionMode || command == idMonitorMode || command == idConfirmMode) && notification == cbnSelChange && t.panel.confirmMode != 0 {
+			t.updateConnectionSettings()
 			return 0
 		}
 		if t.panel.remote.visible && command == idRemoteList && notification == 1 {

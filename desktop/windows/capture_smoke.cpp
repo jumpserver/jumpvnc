@@ -4,12 +4,42 @@
 #undef NDEBUG
 #endif
 #include "capture_tiles.h"
+#include "capture_layout.h"
 #include "../video_region.h"
 #include <cassert>
 #include <type_traits>
 #include <vector>
 
 int main() {
+    static_assert(std::is_trivially_copyable_v<CaptureLayout>);
+    CaptureLayout layout{-1200, -240, 5040, 2400};
+    assert(layout.add({12, -1200, -240, 1200, 1920}, false));
+    assert(layout.add({35, 0, 0, 3840, 2160}, true));
+    assert(layout.count == 2);
+    assert((layout.screens[0] == svnc::Monitor{35, 1200, 240, 3840, 2160}));
+    assert((layout.screens[1] == svnc::Monitor{12, 0, 0, 1200, 1920}));
+    assert(!layout.add({12, 0, 0, 1, 1}, false));
+    assert(!layout.add({2, -1201, 0, 1, 1}, false));
+    assert(!layout.add({2, 0, 0, 3841, 2160}, false));
+    auto changed = layout;
+    changed.screens[1].id = 36;
+    assert(!(changed == layout));
+    changed = layout;
+    changed.screens[1].y = 240;
+    assert(!(changed == layout));
+    CaptureLayout fullLayout{0, 0, 33, 1};
+    for (int i = 0; i < 32; ++i)
+        assert(fullLayout.add({unsigned(i + 1), i, 0, 1, 1}, i == 0));
+    assert(!fullLayout.add({33, 32, 0, 1, 1}, false));
+    // Windows normalizes the entire virtual desktop, including a negative origin.
+    for (int x = 0; x < layout.width; ++x) {
+        const int unit = absolutePointer(x, layout.left, layout.left, layout.width);
+        assert(unit * layout.width / 65536 == x);
+    }
+    assert(absolutePointer(0, 0, -1200, 5040) == absolutePointer(1200, -1200, -1200, 5040));
+    assert(absolutePointer(0, -1200, 0, 3840) == -1);
+    assert(absolutePointer(0, 0, 0, 0) == -1);
+
     // A window moving back across the previous crop must not restart the stream on every turn.
     VideoRegion video;
     const VideoRect left{0, 0, 640, 640}, right{320, 0, 960, 640};

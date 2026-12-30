@@ -31,6 +31,49 @@ def update(sock, width, height, pixels, incremental=False):
             pixels[pos:pos + 4 * w] = data[row * w * 4:(row + 1) * w * 4]
 
 
+def check_monitors(port):
+    d = display.Display()
+    width, height = d.screen().width_in_pixels, d.screen().height_in_pixels
+    split, top = width * 2 // 5, height // 5
+    primary = (d.intern_atom("Right"), split, 0, width - split, height, 0)
+    left = (d.intern_atom("Left"), 0, top, split, height - top, 0)
+
+    def xrandr(*args):
+        subprocess.run(["xrandr", *args], check=True, stdout=subprocess.DEVNULL)
+
+    def layout(sock, incremental):
+        sock.sendall(struct.pack(">BBHHHH", 3, incremental, 0, 0, width, height))
+        assert struct.unpack(">BxH", receive(sock, 4)) == (0, 1)
+        assert struct.unpack(">HHHHi", receive(sock, 12)) == (0, 0, width, height, -308)
+        count = struct.unpack(">B3x", receive(sock, 4))[0]
+        return [struct.unpack(">IHHHHI", receive(sock, 16)) for _ in range(count)]
+
+    xrandr("--output", "screen", "--primary")
+    xrandr("--setmonitor", "Right", f"{width - split}/120x{height}/150+{split}+0", "screen")
+    left_size = f"{split}/80x{height - top}/120"
+    try:
+        xrandr("--setmonitor", "Left", f"{left_size}+0+{top}", "none")
+        with connect(port) as sock:
+            sock.settimeout(4)
+            sock.sendall(struct.pack(">BBHiii", 2, 0, 3, 0, -239, -308))
+            assert layout(sock, False) == [primary, left]
+            sock.sendall(struct.pack(">BBHH", 5, 0, 19, top + 31))
+            update(sock, width, height, bytearray(width * height * 4), True)
+            # Removing only the left monitor leaves the root and pixel data unchanged.
+            xrandr("--delmonitor", "Left")
+            assert layout(sock, True) == [primary]
+            pointer = d.screen().root.query_pointer()
+            assert (pointer.root_x, pointer.root_y) == (19, top + 31)
+            # Reattaching at a new position preserves the monitor identifier.
+            xrandr("--setmonitor", "Left", f"{left_size}+0+0", "none")
+            assert layout(sock, True) == [primary, (left[0], 0, 0, split, height - top, 0)]
+    finally:
+        xrandr("--delmonitor", "Left")
+        xrandr("--delmonitor", "Right")
+        d.close()
+    print("PASS X11 monitor layout and same-size hotplug")
+
+
 def check_watermarks(port):
     d = display.Display()
     screen = d.screen()
@@ -179,7 +222,7 @@ if __name__ == "__main__":
     with tempfile.NamedTemporaryFile() as password:
         password.write(PASSWORD)
         password.flush()
-        for verify, args in [(check, []), (check_watermarks, ["--watermark"])]:
+        for verify, args in [(check, []), (check_monitors, []), (check_watermarks, ["--watermark"])]:
             with socket.socket() as reserving:
                 reserving.bind(("127.0.0.1", 0))
                 port = reserving.getsockname()[1]

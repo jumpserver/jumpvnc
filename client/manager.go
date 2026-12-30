@@ -99,6 +99,7 @@ type viewerSession struct {
 }
 
 type Viewer struct {
+	monitors       map[*mygo.Page]*monitorWindow // Child page to owner, UI thread only.
 	mu             sync.RWMutex
 	closing        sync.WaitGroup
 	sessions       map[*mygo.Page]*viewerSession
@@ -355,6 +356,11 @@ func (v *Viewer) RetryTransfer(ctx context.Context, id, locale string) (Transfer
 }
 
 func (v *Viewer) detach(page *mygo.Page) {
+	for child, window := range v.monitors {
+		if window.owner == page {
+			child.Window().Destroy()
+		}
+	}
 	v.mu.Lock()
 	state := v.sessions[page]
 	delete(v.sessions, page)

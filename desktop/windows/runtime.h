@@ -11,6 +11,7 @@ struct Options {
     bool disableClipboardToRemote = false, disableClipboardToLocal = false;
     bool confirm = false;
     bool watermark = false;
+    bool shareAllMonitors = false;
     std::wstring passwordFile;
     DWORD parentPid = 0;
     DWORD consoleSession = 0;
@@ -49,6 +50,8 @@ static bool parseOptions(int argc, wchar_t **argv, Options &out) {
             out.disableClipboardToLocal = true;
         } else if (!wcscmp(argv[i], L"--watermark") && !out.watermark) {
             out.watermark = true;
+        } else if (!wcscmp(argv[i], L"--share-all-monitors") && !out.shareAllMonitors) {
+            out.shareAllMonitors = true;
         } else if (!wcscmp(argv[i], L"--confirm")) {
             out.confirm = true;
         } else if (!wcscmp(argv[i], L"--listen")) {

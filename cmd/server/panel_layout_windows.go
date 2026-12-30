@@ -41,6 +41,7 @@ const (
 	idWatermarkCurrentTime
 	idWatermarkUser
 	idWatermarkPermission
+	idMonitorMode
 )
 
 type panelLayout struct {
@@ -65,7 +66,7 @@ func (p *managementWindow) resize(width, height uintptr) {
 	dy := max(height, managementHeight) - managementHeight
 	for _, c := range p.layout.controls {
 		switch c.handle {
-		case p.status, p.about.check, p.accessPassword, p.passwordShow, p.rootBrowse, p.sessionMode, p.confirmMode, p.confirmSeconds, p.watermark.enabled, p.watermark.pick:
+		case p.status, p.about.check, p.accessPassword, p.passwordShow, p.rootBrowse, p.sessionMode, p.monitorMode, p.confirmMode, p.confirmSeconds, p.watermark.enabled, p.watermark.pick:
 			c.x += dx
 		case p.watermark.clientIP, p.watermark.serverIP:
 			c.x += dx / 3
@@ -78,7 +79,7 @@ func (p *managementWindow) resize(width, height uintptr) {
 		case p.remote.all, p.sshSave, p.passwordSave, p.confirmSave, p.rootSave, p.clipboard.save, p.watermark.save:
 			c.x += dx
 			c.y += dy
-		case p.clipboard.notice, p.watermark.hint:
+		case p.clipboard.notice, p.watermark.hint, p.monitorNotice:
 			c.w += dx
 			c.y += dy
 		case p.remote.list:
@@ -93,7 +94,7 @@ func (p *managementWindow) resize(width, height uintptr) {
 			c.w += dx - dx/2
 		case p.remote.title, p.remote.detail, p.remote.info, p.accessInfo, p.accessUser, p.accessGrant, p.accessHint,
 			p.version, p.layout.runUser, p.fingerprint, p.sshHint, p.passwordCurrent, p.passwordInput, p.passwordHint,
-			p.sessionHint, p.confirmHint, p.confirmWaitHint, p.rootInput, p.rootHint,
+			p.sessionHint, p.monitorHint, p.confirmHint, p.confirmWaitHint, p.rootInput, p.rootHint,
 			p.clipboard.copy, p.clipboard.paste, p.clipboard.hint,
 			p.watermark.text, p.watermark.position, p.watermark.color, p.watermark.fontSize, p.watermark.opacity:
 			c.w += dx
@@ -327,13 +328,16 @@ func (t *windowsTray) createPanelControls() error {
 		row := func(name string, id, y, hintHeight uintptr, options ...string) (uintptr, uintptr) {
 			l.headings[label(name, 0, 268, y+6, 180, 24)] = true
 			h := combo(id, 512, y, 208, options...)
-			hint := label("", 0, 268, y+40, 452, hintHeight)
+			hint := label("", 0, 268, y+35, 452, hintHeight)
 			sendMessage.Call(hint, wmSetFont, l.captionFont, 0)
 			return h, hint
 		}
-		p.sessionMode, p.sessionHint = row("共享桌面", idSessionMode, 120, 38, "物理控制台", "优先使用活动 RDP 会话")
-		p.confirmMode, p.confirmHint = row("确认方式", idConfirmMode, 218, 24, "无需确认", "始终确认", "仅有人使用时确认")
-		p.confirmSeconds, p.confirmWaitHint = row("等待时间", idConfirmSeconds, 302, 24, "15 秒", "30 秒", "60 秒")
+		p.sessionMode, p.sessionHint = row("共享桌面", idSessionMode, 114, 36, "物理控制台", "优先使用活动 RDP 会话")
+		p.monitorMode, p.monitorHint = row("共享屏幕", idMonitorMode, 194, 20, "仅主显示器", "全部显示器")
+		p.confirmMode, p.confirmHint = row("确认方式", idConfirmMode, 256, 20, "无需确认", "始终确认", "仅有人使用时确认")
+		p.confirmSeconds, p.confirmWaitHint = row("等待时间", idConfirmSeconds, 318, 20, "15 秒", "30 秒", "60 秒")
+		p.monitorNotice = label("", 0, 268, 394, 328, 24)
+		sendMessage.Call(p.monitorNotice, wmSetFont, l.captionFont, 0)
 		p.confirmSave = button("保存并应用", idConfirmSave, 604, 386, 116)
 	}
 	page = idSectionFiles
