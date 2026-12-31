@@ -2,13 +2,11 @@ import { t } from './i18n.js';
 import { localizeBackendMessage } from './backend-messages.js';
 
 export function missingCredentials(profile) {
-  // A direct VNC server declares whether it needs credentials during the RFB handshake.
+  // Both direct and tunneled VNC declare credentials during the RFB handshake.
   if (profile.transport === 'vnc') return [];
   const missing = [];
   if (!profile.user.trim()) missing.push('user');
-  if (profile.transport === 'subsystem') {
-    if (!profile.storedSSHPassword && !profile.sshPassword) missing.push('sshPassword');
-  } else if (!profile.storedPassword && !profile.vncPassword) missing.push('vncPassword');
+  if (profile.transport === 'subsystem' && !profile.storedSSHPassword && !profile.sshPassword) missing.push('sshPassword');
   return missing;
 }
 
@@ -44,12 +42,19 @@ let activeCancel;
 
 export function cancelCredentials() { activeCancel?.(); }
 
-export function credentialsTitle(fields) {
+export function credentialsTitle(fields, transport) {
   if (fields.length === 1) {
     if (fields[0] === 'vncPassword') return t('viewer.credentials.enterVncPassword');
-    if (fields[0] === 'sshPassword') return t('viewer.credentials.enterSshPassword');
+    if (fields[0] === 'sshPassword') return t(transport === 'forward' ? 'viewer.credentials.enterTunnelPassword' : 'viewer.credentials.enterSshPassword');
   }
   return t('viewer.credentials.title');
+}
+
+export function tunnelEndpoint(profile, ssh) {
+  const user = ssh && profile.user ? `${profile.user}@` : '';
+  let host = ssh ? profile.host : profile.vncHost || '127.0.0.1';
+  if (host.includes(':') && !host.startsWith('[')) host = `[${host}]`;
+  return `${user}${host}:${ssh ? profile.port : profile.vncPort}`;
 }
 
 export async function promptCredentials(profile, fields, message, onSave) {
@@ -58,13 +63,24 @@ export async function promptCredentials(profile, fields, message, onSave) {
   const remember = document.getElementById('credentials-remember');
   const label = remember.closest('label');
   const feedback = document.getElementById('credentials-message');
+  const tunnel = profile.transport === 'forward';
+  const ssh = fields.includes('sshPassword') || fields.includes('user');
+  const endpoint = document.getElementById('credentials-endpoint');
+  endpoint.hidden = !tunnel;
+  endpoint.querySelector('span').textContent = tunnel ? tunnelEndpoint(profile, ssh) : '';
+  if (tunnel) {
+    endpoint.querySelector('.ssh').toggleAttribute('hidden', !ssh);
+    endpoint.querySelector('.vnc').toggleAttribute('hidden', ssh);
+  }
   const savingPassword = fields.some(name => name.endsWith('Password'));
   label.hidden = !onSave || (savingPassword && !canSavePasswords());
-  label.querySelector('span').textContent = savingPassword
-    ? t('viewer.credentials.rememberPassword') : t('viewer.credentials.rememberUsername');
+  let rememberKey = 'viewer.credentials.rememberPassword';
+  if (!savingPassword) rememberKey = 'viewer.credentials.rememberUsername';
+  else if (tunnel) rememberKey = ssh ? 'viewer.credentials.rememberTunnelPassword' : 'viewer.credentials.rememberVncPassword';
+  label.querySelector('span').textContent = t(rememberKey);
   remember.checked = false;
   remember.disabled = label.hidden;
-  document.getElementById('credentials-title').textContent = credentialsTitle(fields);
+  document.getElementById('credentials-title').textContent = credentialsTitle(fields, profile.transport);
   feedback.dataset.error = 'false';
   feedback.textContent = message ? localizeBackendMessage(message) : '';
   for (const row of form.querySelectorAll('[data-credential]')) {
@@ -72,7 +88,9 @@ export async function promptCredentials(profile, fields, message, onSave) {
     const input = form.elements[name];
     const show = fields.includes(name);
     row.hidden = !show;
-    row.querySelector('span').classList.toggle('sr-only', savingPassword && fields.length === 1);
+    const caption = row.querySelector('span');
+    if (name === 'sshPassword') caption.textContent = t(tunnel ? 'manager.dialog.tunnelPassword' : 'viewer.credentials.sshPassword');
+    caption.classList.toggle('sr-only', savingPassword && fields.length === 1);
     input.disabled = !show;
     input.required = show;
     input.value = name === 'user' || name === 'vncUsername' ? profile[name] || '' : '';

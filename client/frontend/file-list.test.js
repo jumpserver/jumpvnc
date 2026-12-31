@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { fileWindow, filterFiles, sortFiles, fileSelection } from './file-list.js';
+import { fileWindow, filterFiles, sortFiles, fileSelection, selectAllFiles } from './file-list.js';
 
 test('scrolling through 10,008 items keeps every visible row and bounds the mounted rows', () => {
   const count = 10008;
@@ -59,9 +59,29 @@ test('selection follows names across sorting and filtering, excluding hidden and
   const selected = new Set(['logs', 'a.log', 'note', 'link']);
   sortFiles(entries, 'size', true);
   assert.deepEqual(fileSelection(filterFiles(entries, '.log'), selected),
-    { files: 2, checked: 1, names: ['a.log'] });
+    { total: 2, folders: 0, names: ['a.log'] });
   assert.deepEqual(fileSelection(filterFiles(entries, 'logs'), selected),
-    { files: 0, checked: 0, names: ['logs'] });
+    { total: 1, folders: 1, names: ['logs'] });
   assert.deepEqual(fileSelection(entries, selected),
-    { files: 3, checked: 2, names: ['logs', 'note', 'a.log'] });
+    { total: 4, folders: 1, names: ['logs', 'note', 'a.log'] });
+});
+
+test('select all includes folders and regular files, but never special entries', () => {
+  const entries = [folder('logs'), folder('reports'), file('readme'), { name: 'link', regular: false, dir: false }];
+  const selected = new Set(['readme']);
+  selectAllFiles(entries, selected, true);
+  assert.deepEqual([...selected], ['readme', 'logs', 'reports']);
+  assert.deepEqual(fileSelection(entries, selected), { total: 3, folders: 2, names: ['logs', 'reports', 'readme'] });
+  selectAllFiles(entries, selected, false);
+  assert.equal(selected.size, 0);
+});
+
+test('toggling filtered folders includes offscreen matches and preserves hidden selections', () => {
+  const entries = [file('keep.txt'), ...Array.from({ length: 500 }, (_, i) => folder('logs-' + i))];
+  const selected = new Set(['keep.txt']);
+  const visible = filterFiles(entries, 'logs');
+  selectAllFiles(visible, selected, true);
+  assert.deepEqual(fileSelection(visible, selected), { total: 500, folders: 500, names: names(visible) });
+  selectAllFiles(visible, selected, false);
+  assert.deepEqual(fileSelection(entries, selected), { total: 501, folders: 0, names: ['keep.txt'] });
 });

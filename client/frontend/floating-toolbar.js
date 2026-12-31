@@ -39,7 +39,9 @@ export function floatingToolbar($, unlock, focusDesktop, onPinned) {
   const back = $('tool-back');
   const desktop = $('vnc-screen');
   const rows = [...menu.querySelectorAll('[data-pane]')];
-  const sections = [...options.querySelectorAll('[data-section]')];
+  const diagnostics = $('session-diagnostics');
+  const qualityPane = $('quality-pane');
+  const qualityEntry = $('diag-quality');
   let connected = false, fullScreen = false, pinned = false, clickOnly = false;
   let expandTimer, collapseTimer, hoverTimer, current;
   let lastHover = -Infinity;
@@ -147,7 +149,7 @@ export function floatingToolbar($, unlock, focusDesktop, onPinned) {
     if (!pinned && !dialog.open) peek(false);
   }, true);
 
-  function choices(select, container, row) {
+  function choices(select, container, ...entries) {
     const buttons = Array.from(select.options, option => {
       const button = document.createElement('button');
       button.type = 'button';
@@ -162,14 +164,15 @@ export function floatingToolbar($, unlock, focusDesktop, onPinned) {
     });
     return () => {
       buttons.forEach((button, index) => button.setAttribute('aria-pressed', String(index === select.selectedIndex)));
-      row.querySelector('.tool-value').textContent = select.selectedOptions[0]?.text.split(' · ')[0] ?? '';
+      const label = select.selectedOptions[0]?.text.split(' · ')[0] ?? '';
+      for (const entry of entries) entry.querySelector('.tool-value').textContent = label;
     };
   }
-  const syncQuality = choices($('quality-profile'), $('quality-choices'), menu.querySelector('[data-pane="quality"]'));
+  const syncQuality = choices($('quality-profile'), $('quality-choices'), menu.querySelector('[data-pane="quality"]'), qualityEntry);
   const syncMouse = choices($('cursor-mode'), $('mouse-choices'), menu.querySelector('[data-pane="mouse"]'));
   function refresh() {
-    if (!dialog.open) return;
     syncQuality();
+    if (!dialog.open) return;
     syncMouse();
     const windowValue = menu.querySelector('[data-pane="window"] .tool-value');
     const selected = $('display-controls').querySelector('.choice[aria-pressed="true"]');
@@ -177,6 +180,24 @@ export function floatingToolbar($, unlock, focusDesktop, onPinned) {
     if (current?.hidden) select();
     else layout();
   }
+
+  // Both dialogs use the same controls, including the live frame-rate limits.
+  qualityEntry.addEventListener('click', () => {
+    diagnostics.append(qualityPane);
+    qualityPane.hidden = false;
+    qualityPane.scrollTop = 0;
+    qualityPane.querySelector('[aria-pressed="true"]').focus();
+  });
+  function returnQualityPane() {
+    if (qualityPane.parentElement !== diagnostics) return;
+    qualityPane.hidden = true;
+    options.append(qualityPane);
+  }
+  $('diag-quality-back').addEventListener('click', () => {
+    returnQualityPane();
+    qualityEntry.focus();
+  });
+  diagnostics.addEventListener('close', returnQualityPane);
 
   function focusable(group) {
     return [...group.querySelectorAll('button:enabled, input:enabled, select:enabled')].filter(el => el.offsetWidth);
@@ -193,7 +214,7 @@ export function floatingToolbar($, unlock, focusDesktop, onPinned) {
     }
     const key = current?.dataset.pane;
     options.hidden = !current;
-    for (const section of sections) section.hidden = section.dataset.section !== key;
+    for (const section of options.querySelectorAll('[data-section]')) section.hidden = section.dataset.section !== key;
     if (current) back.querySelector('span').textContent = current.querySelector('span').textContent;
     if (key === 'security') unlock.open();
     layout();

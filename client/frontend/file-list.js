@@ -1,4 +1,5 @@
 import { getLocale, t } from './i18n.js';
+import { setFileName } from './file-location.js';
 
 const rowHeight = 35;
 
@@ -28,18 +29,35 @@ export function filterFiles(entries, query) {
   return term ? entries.filter(entry => entry.name.toLowerCase().includes(term)) : entries;
 }
 
+const selectable = entry => entry.regular || entry.dir;
+
 // Selection belongs to filenames, not the checkboxes currently in the viewport.
+export function selectAllFiles(matches, selected, checked) {
+  for (const entry of matches) {
+    if (!selectable(entry)) continue;
+    if (checked) selected.add(entry.name);
+    else selected.delete(entry.name);
+  }
+}
+
 // A filtered download never includes hidden matches from an earlier search.
 export function fileSelection(matches, selected) {
-  let files = 0, checked = 0;
+  let total = 0, folders = 0;
   const names = [];
   for (const entry of matches) {
-    if (entry.regular) files++;
+    if (!selectable(entry)) continue;
+    total++;
     if (!selected.has(entry.name)) continue;
-    if (entry.regular) checked++;
-    if (entry.regular || entry.dir) names.push(entry.name);
+    if (entry.dir) folders++;
+    names.push(entry.name);
   }
-  return { files, checked, names };
+  return { total, folders, names };
+}
+
+function selectionLabel(folders, files) {
+  if (!folders) return t('viewer.files.selectedFiles', { files });
+  if (!files) return t('viewer.files.selectedFolders', { folders });
+  return t('viewer.files.selectedBoth', { folders, files });
 }
 
 function modifiedTime(seconds) {
@@ -110,25 +128,29 @@ export function fileList($, { open, download, formatSize, changed }) {
   function syncSelection() {
     const selection = fileSelection(matches, selected);
     names = selection.names;
-    all.disabled = !selection.files;
-    all.checked = selection.checked > 0 && selection.checked === selection.files;
-    all.indeterminate = selection.checked > 0 && selection.checked < selection.files;
+    all.disabled = !selection.total;
+    all.checked = names.length > 0 && names.length === selection.total;
+    all.indeterminate = names.length > 0 && !all.checked;
+    if (!ready) count.textContent = '';
+    else if (names.length) count.textContent = selectionLabel(selection.folders, names.length - selection.folders);
+    else count.textContent = search.value
+      ? t('viewer.files.matches', { shown: matches.length, count: entries.length })
+      : t('viewer.files.items', { count: entries.length });
   }
 
   function rowFor(entry) {
-    const selectable = (entry.regular || entry.dir) && !all.hidden;
-    const row = document.createElement(selectable && !entry.dir ? 'label' : 'div');
+    const showCheckbox = selectable(entry) && !all.hidden;
+    const row = document.createElement(showCheckbox && !entry.dir ? 'label' : 'div');
     row.className = 'file-row';
     row.title = entry.name;
     const main = document.createElement('span');
     main.className = 'file-main';
-    if (selectable) {
+    if (showCheckbox) {
       const box = document.createElement('input');
       box.type = 'checkbox';
       box.value = entry.name;
       box.checked = selected.has(entry.name);
       if (entry.dir) {
-        box.dataset.folder = '';
         box.setAttribute('aria-label', t('viewer.files.selectFolder', { name: entry.name }));
       } else {
         row.addEventListener('dblclick', () => download([entry.name]));
@@ -140,11 +162,12 @@ export function fileList($, { open, download, formatSize, changed }) {
     icon.setAttribute('aria-hidden', 'true');
     const name = document.createElement('span');
     name.className = 'file-name';
-    name.textContent = entry.name;
+    setFileName(name, entry.name);
     if (entry.dir) {
       const folder = document.createElement('button');
       folder.type = 'button';
       folder.className = 'file-main open-folder';
+      folder.setAttribute('aria-label', entry.name);
       folder.append(icon, name);
       folder.addEventListener('click', () => open(entry.name));
       main.append(folder);
@@ -187,9 +210,6 @@ export function fileList($, { open, download, formatSize, changed }) {
   function filter() {
     if (!ready) return;
     matches = filterFiles(entries, search.value);
-    count.textContent = search.value
-      ? t('viewer.files.matches', { shown: matches.length, count: entries.length })
-      : t('viewer.files.items', { count: entries.length });
     start = end = 0;
     rows.replaceChildren();
     list.scrollTop = 0;
@@ -235,13 +255,8 @@ export function fileList($, { open, download, formatSize, changed }) {
     changed();
   });
   all.addEventListener('change', () => {
-    // Selecting a whole subtree always requires an explicit folder selection.
-    for (const entry of matches) {
-      if (!entry.regular) continue;
-      if (all.checked) selected.add(entry.name);
-      else selected.delete(entry.name);
-    }
-    for (const box of rows.querySelectorAll('input:not([data-folder])')) box.checked = all.checked;
+    selectAllFiles(matches, selected, all.checked);
+    for (const box of rows.querySelectorAll('input')) box.checked = all.checked;
     syncSelection();
     changed();
   });
@@ -254,7 +269,6 @@ export function fileList($, { open, download, formatSize, changed }) {
       entries = matches = [];
       selected.clear();
       rows.replaceChildren();
-      count.textContent = '';
       if (clearSearch) search.value = '';
       message(text);
       syncSelection();

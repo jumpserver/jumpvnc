@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
-import { missingCredentials, applyCredentials, credentialsTitle } from './auth.js';
+import { missingCredentials, applyCredentials, credentialsTitle, tunnelEndpoint } from './auth.js';
 import { setLocale } from './i18n.js';
 
 assert.equal(credentialsTitle(['vncPassword']), '输入 VNC 密码');
+assert.equal(credentialsTitle(['sshPassword'], 'forward'), '输入 SSH 密码');
 assert.equal(credentialsTitle(['user', 'vncPassword']), '补全连接信息');
 setLocale('en', { persist: false });
 assert.equal(credentialsTitle(['sshPassword']), 'Enter connection password');
+assert.equal(credentialsTitle(['sshPassword'], 'forward'), 'Enter SSH password');
 assert.equal(credentialsTitle(['user']), 'Enter connection details');
 setLocale('zh-CN', { persist: false });
 
@@ -15,7 +17,12 @@ assert.deepEqual(missingCredentials({ ...base, user: 'desktop' }), ['sshPassword
 assert.deepEqual(missingCredentials({ ...base, storedSSHPassword: true }), ['user']);
 assert.deepEqual(missingCredentials({ ...base, transport: 'vnc' }), []);
 assert.deepEqual(missingCredentials({ ...base, transport: 'vnc', storedPassword: true }), []);
-assert.deepEqual(missingCredentials({ ...base, transport: 'forward' }), ['user', 'vncPassword']);
+assert.deepEqual(missingCredentials({ ...base, transport: 'forward' }), ['user']);
+const tunnel = { ...base, transport: 'forward', user: 'demo', host: 'jump', port: 22, vncPort: 5901 };
+assert.deepEqual(missingCredentials(tunnel), []);
+assert.equal(tunnelEndpoint(tunnel, true), 'demo@jump:22');
+assert.equal(tunnelEndpoint(tunnel, false), '127.0.0.1:5901');
+assert.equal(tunnelEndpoint({ ...tunnel, vncHost: '::1' }, false), '[::1]:5901');
 assert.deepEqual(missingCredentials({ ...base, user: 'desktop', storedSSHPassword: true }), []);
 const supplied = applyCredentials({ ...base, storedPassword: true, storedSSHPassword: true }, { user: 'entered', vncPassword: 'one-use', sshPassword: 'ssh-one-use' });
 assert.equal(supplied.storedPassword, false);

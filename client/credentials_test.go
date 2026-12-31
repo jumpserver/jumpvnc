@@ -8,8 +8,10 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
+	"github.com/egoist/mygo"
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/agent"
 )
@@ -243,6 +245,19 @@ func TestStoredPasswordFollowsPinnedServerIdentity(t *testing.T) {
 	}
 }
 
+func TestMissingStoredVNCPasswordWaitsForHandshake(t *testing.T) {
+	setTestHome(t, t.TempDir())
+	t.Setenv("SSH_AUTH_SOCK", "")
+	p := Profile{Transport: "forward", Host: "127.0.0.1", Port: 22, VNCPort: 5900, User: "desktop", StoredPassword: true, PasswordRef: "missing"}
+	state := &viewerSession{desktop: &Desktop{}, store: testLibrary(t), server: Server{ID: "local", Profile: p}}
+	state.store.initial.Servers = []Server{state.server}
+	viewer := &Viewer{sessions: map[*mygo.Page]*viewerSession{nil: state}}
+	c, err := viewer.Connect(t.Context(), p)
+	if err != nil || c.Auth == nil || !slices.Equal(c.Auth.Fields, []string{"sshPassword"}) {
+		t.Fatalf("missing VNC password should not precede SSH authentication: %+v, %v", c.Auth, err)
+	}
+}
+
 func TestSSHPasswordAuthentication(t *testing.T) {
 	setTestHome(t, t.TempDir())
 	t.Setenv("SSH_AUTH_SOCK", "")
@@ -255,11 +270,6 @@ func TestSSHPasswordAuthentication(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		raw, err := listener.Accept()
-		if err != nil {
-			return
-		}
-		defer raw.Close()
 		config := &ssh.ServerConfig{PasswordCallback: func(meta ssh.ConnMetadata, password []byte) (*ssh.Permissions, error) {
 			if meta.User() == "entered" && string(password) == "fixture-password" {
 				return nil, nil
@@ -267,10 +277,19 @@ func TestSSHPasswordAuthentication(t *testing.T) {
 			return nil, errors.New("denied")
 		}}
 		config.AddHostKey(host)
-		conn, _, _, err := ssh.NewServerConn(raw, config)
-		if err == nil {
+		for {
+			raw, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			conn, _, _, err := ssh.NewServerConn(raw, config)
+			if err != nil {
+				raw.Close()
+				continue
+			}
 			conn.Wait()
 			conn.Close()
+			return
 		}
 	}()
 	addr := listener.Addr().(*net.TCPAddr)
@@ -280,6 +299,18 @@ func TestSSHPasswordAuthentication(t *testing.T) {
 	var challenge *AuthChallenge
 	if !errors.As(err, &challenge) {
 		t.Fatal("missing SSH credentials did not request a password")
+	}
+	p.Identity = filepath.Join(t.TempDir(), "id_ed25519")
+	identityFixture(t, p.Identity)
+	desktop := &Desktop{}
+	c, err := desktop.Connect(p)
+	if err != nil || c.Auth == nil || !slices.Equal(c.Auth.Fields, []string{"sshPassword"}) || c.Auth.Message != "" {
+		t.Fatalf("key fallback should request just the SSH password without an error: %+v, %v", c.Auth, err)
+	}
+	p.SSHPassword = "wrong"
+	c, err = desktop.Connect(p)
+	if err != nil || c.Auth == nil || !slices.Contains(c.Auth.Fields, "sshPassword") || c.Auth.Message == "" {
+		t.Fatalf("a rejected SSH password should prompt with an error: %+v, %v", c.Auth, err)
 	}
 	p.SSHPassword = "fixture-password"
 	client, err := p.dial(t.Context())

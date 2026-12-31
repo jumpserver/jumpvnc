@@ -12,6 +12,15 @@ export function clickSelection(ids, selected, anchor, id, extend, toggle) {
   return next;
 }
 
+export function connectionMenuPosition(bounds, trigger, { width, height }) {
+  const gap = 4;
+  const below = trigger.bottom + gap;
+  return {
+    left: Math.max(bounds.left + gap, trigger.right - width),
+    top: below + height <= bounds.bottom ? below : trigger.top - gap - height,
+  };
+}
+
 export function bindSelection(content, { changed, open, remove, contextMenu }) {
   const box = document.getElementById('selection-box');
   let entries = [], ids = [], selected = new Set(), anchor;

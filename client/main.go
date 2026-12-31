@@ -85,6 +85,9 @@ func (d *Desktop) connect(ctx context.Context, p Profile, notify func(string)) (
 			return Connection{Auth: auth}, nil
 		}
 		if p.launchKey == nil && (p.Transport == "forward" || p.Transport == "subsystem") && strings.Contains(err.Error(), "unable to authenticate") {
+			if p.Transport == "forward" && p.SSHPassword == "" {
+				return Connection{Auth: &AuthChallenge{Fields: []string{"sshPassword"}}}, nil
+			}
 			message := "SSH 认证失败，请填写账号和密码"
 			if p.Transport == "subsystem" {
 				message = "SVNC-2001"

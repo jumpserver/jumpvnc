@@ -1,6 +1,24 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { backgroundFiles, bindFileDrop, fileActions, fileLocationPath, fileLocationInfo, formatUploadLimit } from './file-location.js';
+import { backgroundFiles, bindFileDrop, fileActions, fileLocationPath, fileLocationInfo, formatUploadLimit, setFileName } from './file-location.js';
+
+test('only the filename prefix can shrink, keeping the date and extension distinct', () => {
+  const label = {
+    ownerDocument: { createElement: () => ({}) },
+    replaceChildren(head, tail) { this.parts = [head.textContent, tail]; },
+  };
+  const prefix = '财务系统生产环境支付渠道清算作业明细-';
+  for (const suffix of ['20261230.log', '20261231.log', '20261231.xlsx', '1231.tar.gz',
+    '备份清单.zip', 'WWWW.zip', '👩‍💻123456.txt', 'e\u03011234567.csv', '目录归档']) {
+    setFileName(label, prefix + suffix);
+    assert.deepEqual(label.parts, [prefix, suffix]);
+    assert.equal(label.title, prefix + suffix);
+  }
+  setFileName(label, '.env');
+  assert.equal(label.textContent, '.env');
+  setFileName(label, '');
+  assert.equal(label.textContent, '');
+});
 
 test('paste displays the lower active limit without changing regular uploads', () => {
   const location = { maxPasteBytes: 1024, maxUploadBytes: 4096 };

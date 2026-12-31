@@ -123,20 +123,28 @@ const reconnect = autoReconnect({
   },
 });
 
-function clipboardStatus(message, failed = false) {
-  $('clipboard-status').textContent = message;
-  $('clipboard-status').dataset.error = String(failed);
+let copiedTimer;
+function clearCopyFeedback() {
+  clearTimeout(copiedTimer);
+  $('clipboard-copy').removeAttribute('data-copied');
+}
+
+function clipboardStatus(message, state = '') {
+  clearCopyFeedback();
+  const status = $('clipboard-status');
+  if (status.textContent !== message) status.textContent = message;
+  status.dataset.state = state;
   $('clipboard-toggle').title = t('viewer.clipboard.tooltip', { message });
 }
 
-function clipboardError(error) { clipboardStatus(errorMessage(error), true); }
+function clipboardError(error) { clipboardStatus(errorMessage(error), 'error'); }
 
 function stopClipboard() {
   clearTimeout(clipboardTimer);
   clipboard?.stop();
   clipboard = undefined;
   $('clipboard-text').value = '';
-  $('clipboard-status').textContent = '';
+  clipboardStatus('');
   $('clipboard-toggle').title = t('viewer.toolbar.clipboard');
 }
 
@@ -186,7 +194,9 @@ function startClipboard(rfb, id) {
 }
 
 function syncClipboardMode() {
-  if (clipboard) clipboardStatus(updateClipboardControls($, client, canSyncClipboard()));
+  if (!clipboard) return;
+  const mode = updateClipboardControls($, client, canSyncClipboard());
+  if ($('clipboard-status').dataset.state !== 'draft' || $('clipboard-send').disabled) clipboardStatus(mode);
 }
 
 function showPanel(name) {
@@ -290,7 +300,6 @@ function showMetrics(sample, snapshot, rates, transport) {
   $('diag-send').textContent = speed(rates?.sendBytesPerSecond);
   $('diag-traffic').textContent = snapshot ? formatSize(snapshot.receivedBytes + snapshot.sentBytes) : '—';
   $('diag-protocol').textContent = transport === 'subsystem' ? 'SVNC' : transport === 'vnc' ? 'VNC' : t('manager.card.protocolTunnel');
-  $('diag-quality').textContent = $('quality-profile').selectedOptions[0].textContent;
   $('diag-resolution').textContent = sample?.width && sample.height ? sample.width + ' × ' + sample.height : '—';
   const rate = sample?.updatesPerSecond;
   $('diag-updates').textContent = rate == null ? '—' : rate === 0 ? t('viewer.diagnostics.idle')
@@ -1082,11 +1091,15 @@ $('clipboard-toggle').addEventListener('click', () => {
   clipboard?.sync().catch(clipboardError);
   $('clipboard-dialog').showModal();
 });
+$('clipboard-text').addEventListener('input', event => clipboard?.edit(event.target.value));
 $('clipboard-send').addEventListener('click', () => {
   if (connected) clipboard?.send($('clipboard-text').value).catch(clipboardError);
 });
-$('clipboard-copy').addEventListener('click', () => {
-  if (connected) clipboard?.receive($('clipboard-text').value, true).catch(clipboardError);
+$('clipboard-copy').addEventListener('click', async () => {
+  if (!connected || !await clipboard?.receive($('clipboard-text').value, true).catch(clipboardError)) return;
+  clearCopyFeedback();
+  $('clipboard-copy').setAttribute('data-copied', '');
+  copiedTimer = setTimeout(clearCopyFeedback, 2000);
 });
 window.addEventListener('focus', () => clipboard?.sync().catch(clipboardError));
 $('clipboard-dialog').addEventListener('close', display.focus);
