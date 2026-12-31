@@ -90,8 +90,15 @@ func TestInstalledManagementWindow(t *testing.T) {
 	clientSize := func() image.Point { return bounds("GetClientRect", hwnd).Size() }
 	control := func(id uintptr) image.Rectangle { return bounds("GetWindowRect", installedControl(hwnd, id)) }
 	initial, list := clientSize(), control(idRemoteList).Size()
-	if initial != image.Pt(760, 454) {
-		t.Fatalf("default client area = %v, want 760x454", initial)
+	want := image.Pt(1080, 650)
+	var work panelRect
+	if ok, _, _ := user32.NewProc("SystemParametersInfoW").Call(0x30, 0, uintptr(unsafe.Pointer(&work)), 0); ok != 0 {
+		frame := bounds("GetWindowRect", hwnd).Size().Sub(initial)
+		want.X = max(managementWidth, min(want.X, int(work.Right-work.Left)-frame.X))
+		want.Y = max(managementHeight, min(want.Y, int(work.Bottom-work.Top)-frame.Y))
+	}
+	if initial != want {
+		t.Fatalf("default client area = %v, want %v", initial, want)
 	}
 	style, _, _ := getWindowLong.Call(hwnd, ^uintptr(15)) // GWL_STYLE
 	const resizable = wsThickFrame | wsMaximizeBox
@@ -100,15 +107,38 @@ func TestInstalledManagementWindow(t *testing.T) {
 	}
 	click(idRemoteBack)
 	expectVisible(idRemoteList, false)
-	expectVisible(idAccessPassword, true)
+	expectVisible(idSettingsViewport, true)
+	expectVisible(idSettingsSave, false)
+	// A scrollable child can be visible to Win32 but outside the viewport.
+	expectInView := func(id uintptr) {
+		t.Helper()
+		expectVisible(id, true)
+		if !control(id).In(control(idSettingsViewport)) {
+			t.Fatalf("control %d at %v is outside viewport %v", id, control(id), control(idSettingsViewport))
+		}
+	}
+	expectInView(idMonitorMode)
+	expectVisible(idSettingsEffect, false)
+	expectVisible(idAccessPassword, false)
 	expectVisible(idSectionPassword, false)
-	click(idSectionClipboard)
-	expectVisible(idClipboardCopy, true)
-	expectVisible(idClipboardPaste, true)
-	expectVisible(idClipboardSave, true)
-	click(idSectionWatermark)
+	click(idFoldBase + idSectionAccess)
+	expectVisible(idMonitorMode, false)
+	for _, id := range []uintptr{idAccessAddress, idAccessProtocol, idAccessPort, idAccessUser, idAccessPassword} {
+		expectVisible(id, true)
+	}
+	click(idFoldBase + idSectionAdvanced)
+	expectVisible(idSectionPassword, true)
+	expectVisible(idPasswordInput, false)
+	click(idFoldBase + idSectionClipboard)
+	expectInView(idClipboardCopy)
+	expectInView(idClipboardPaste)
+	click(idClipboardCopy)
+	expectVisible(idSettingsSave, true)
+	click(idClipboardCopy)
+	expectVisible(idSettingsSave, false)
+	click(idFoldBase + idSectionWatermark)
 	expectVisible(idClipboardCopy, false)
-	expectVisible(idWatermarkEnabled, true)
+	expectInView(idWatermarkEnabled)
 	expectVisible(idWatermarkText, true)
 	expectVisible(idWatermarkPosition, true)
 	expectVisible(idWatermarkColor, true)
@@ -119,18 +149,23 @@ func TestInstalledManagementWindow(t *testing.T) {
 		idWatermarkUser, idWatermarkServerIP, idWatermarkPermission, idWatermarkCurrentTime} {
 		expectVisible(id, true)
 	}
-	expectVisible(idWatermarkSave, true)
-	click(idSectionConfirm)
+	expectVisible(idWatermarkPreview, true)
+	if control(idWatermarkPreview).Min.X <= control(idWatermarkText).Max.X {
+		t.Fatal("the ordinary window should preview the watermark beside the form")
+	}
+	expectVisible(idSettingsSave, false)
+	click(idFoldBase + idSectionConfirm)
 	expectVisible(idWatermarkEnabled, false)
-	expectVisible(idSessionMode, true)
-	expectVisible(idMonitorMode, true)
+	expectVisible(idWatermarkPreview, false)
+	expectInView(idSessionMode)
+	expectInView(idMonitorMode)
 	if mode, _, _ := sendMessage.Call(installedControl(hwnd, idMonitorMode), cbGetCurSel, 0, 0); mode != 0 {
 		t.Fatal("installed server did not default to sharing only the primary monitor")
 	}
 	if mode, _, _ := sendMessage.Call(installedControl(hwnd, idSessionMode), cbGetCurSel, 0, 0); mode != 0 {
 		t.Fatal("installed server did not default to the physical console")
 	}
-	click(idSectionService)
+	click(idFoldBase + idSectionService)
 	expectVisible(menuStart, true)
 	expectVisible(idServerVersion, true)
 	build, err := buildinfo.ReadFile(command.Path)
@@ -140,7 +175,7 @@ func TestInstalledManagementWindow(t *testing.T) {
 	if got, want := installedControlText(installedControl(hwnd, idServerVersion)), formatServerVersion(build); got != want {
 		t.Fatalf("installed server version = %q, want %q", got, want)
 	}
-	click(idSectionAdvanced)
+	click(idFoldBase + idSectionAdvanced)
 	click(idSectionPassword)
 	click(idPasswordShow)
 	if installedControlText(installedControl(hwnd, idPasswordShow)) != "隐藏密码" {
@@ -170,24 +205,29 @@ func TestInstalledManagementWindow(t *testing.T) {
 	if name := os.Getenv("JUMPVNC_PANEL_SCREENSHOT"); name != "" {
 		writeInstalledPanelScreenshot(t, hwnd, name)
 	}
-	click(idSectionFiles)
-	expectVisible(idRootInput, true)
-	rootSize, outer := control(idRootInput).Size(), bounds("GetWindowRect", hwnd).Size()
+	click(idFoldBase + idSectionFiles)
+	expectInView(idRootInput)
+	rootInput, outer := control(idRootInput), bounds("GetWindowRect", hwnd).Size()
+	browseGap := control(idRootBrowse).Min.X - rootInput.Max.X
 	// Resize the real frame so Windows delivers WM_SIZE with the new client area.
 	if ok, _, err := setWindowPos.Call(hwnd, 0, 0, 0, uintptr(outer.X+64), uintptr(outer.Y+48), 0x16); ok == 0 {
 		t.Fatal(err)
 	}
 	enlarged := clientSize()
 	delta := enlarged.Sub(initial)
-	if got := control(idRootInput).Size(); delta.X <= 0 || delta.Y <= 0 || got.X-rootSize.X != delta.X {
-		t.Fatalf("resize: client %v -> %v, root input %v -> %v", initial, enlarged, rootSize, got)
+	if got := control(idRootInput); delta.X <= 0 || delta.Y <= 0 || got.Max.X <= rootInput.Max.X ||
+		browseGap <= 0 || got.Max.X+browseGap != control(idRootBrowse).Min.X {
+		t.Fatalf("resize: client %v -> %v, root input %v -> %v", initial, enlarged, rootInput, got)
 	}
-	click(idSectionConfirm)
-	if got, want := control(idSessionMode).Max.X, control(idConfirmSave).Max.X; got != want {
+	click(idFoldBase + idSectionConfirm)
+	if got, want := control(idSessionMode).Max.X, control(idConfirmMode).Max.X; got != want {
 		t.Fatalf("shared desktop selector right edge = %d, want %d", got, want)
 	}
-	if got, want := control(idMonitorMode).Max.X, control(idConfirmSave).Max.X; got != want {
+	if got, want := control(idMonitorMode).Max.X, control(idConfirmMode).Max.X; got != want {
 		t.Fatalf("shared monitor selector right edge = %d, want %d", got, want)
+	}
+	if control(idMonitorMode).Min.X != control(idSessionMode).Min.X {
+		t.Fatal("screen selector shifted after resize")
 	}
 	click(menuConnections)
 	expectVisible(idRemoteList, true)
@@ -212,7 +252,18 @@ func TestInstalledManagementWindow(t *testing.T) {
 }
 
 func installedControl(hwnd, id uintptr) uintptr {
-	control, _, _ := user32.NewProc("GetDlgItem").Call(hwnd, id)
+	get := user32.NewProc("GetDlgItem")
+	control, _, _ := get.Call(hwnd, id)
+	if control == 0 {
+		viewport, _, _ := get.Call(hwnd, idSettingsViewport)
+		if viewport != 0 {
+			sheet, _, _ := get.Call(viewport, idSettingsSheet)
+			if id == idSettingsSheet {
+				return sheet
+			}
+			control, _, _ = get.Call(sheet, id)
+		}
+	}
 	return control
 }
 

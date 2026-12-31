@@ -61,6 +61,8 @@ func (p *managementWindow) updatePasswordSave() {
 }
 
 func (t *windowsTray) closePanel() {
+	t.panel.clearAccessCopy()
+	t.panel.leaveWatermark()
 	if t.canConfigure() {
 		t.panel.hidePassword()
 		setControlText(t.panel.passwordInput, "")

@@ -58,10 +58,12 @@ func TestInstalledServiceTrayUI(t *testing.T) {
 	}
 	if !tray.canConfigure() {
 		for _, id := range []uintptr{
-			idRemoteBack, idSectionAccess, idSectionService, idSectionFiles, idSectionConfirm, idSessionMode, idMonitorMode, idConfirmMode, idConfirmSeconds, idConfirmSave, idSectionAdvanced,
-			idSectionClipboard, idClipboardCopy, idClipboardPaste, idClipboardSave,
+			idRemoteBack, idSectionAccess, idSectionService, idSectionFiles, idSectionConfirm, idSessionMode, idMonitorMode,
+			idConfirmMode, idConfirmSeconds, idSettingsSave, idSettingsViewport, idSettingsSheet, idSectionAdvanced,
+			idAccessAddress, idAccessProtocol, idAccessPort, idAccessUser, idAccessPassword, idAccessChoices,
+			idSectionClipboard, idClipboardCopy, idClipboardPaste,
 			idSectionWatermark, idWatermarkEnabled, idWatermarkText, idWatermarkPosition, idWatermarkColor, idWatermarkPick,
-			idWatermarkSize, idWatermarkOpacity, idWatermarkTime, idWatermarkSave,
+			idWatermarkSize, idWatermarkOpacity, idWatermarkTime, idWatermarkPreview,
 			idSectionSSH, idSectionPassword, idRootInput, idPasswordInput, menuConfig,
 		} {
 			if installedControl(tray.panel.window, id) != 0 {
@@ -74,7 +76,7 @@ func TestInstalledServiceTrayUI(t *testing.T) {
 		}
 	} else {
 		sendMessage.Call(tray.panel.window, wmCommand, idRemoteBack, 0)
-		if tray.panel.layout.current != idSectionAccess {
+		if tray.panel.layout.current != idSectionConfirm {
 			t.Fatal("administrator cannot open settings")
 		}
 		p := &tray.panel
@@ -84,8 +86,7 @@ func TestInstalledServiceTrayUI(t *testing.T) {
 		}
 		var sessionHints [2]string
 		for _, mode := range []uintptr{0, 1} {
-			sendMessage.Call(p.sessionMode, cbSetCurSel, mode, 0)
-			sendMessage.Call(p.window, wmCommand, idSessionMode|cbnSelChange<<16, p.sessionMode)
+			selectPanelOption(p.layout.directory.sheet, idSessionMode, mode)
 			sessionHints[mode] = controlText(p.sessionHint)
 		}
 		if sessionHints[0] == "" || sessionHints[1] == "" || sessionHints[0] == sessionHints[1] {
@@ -93,8 +94,7 @@ func TestInstalledServiceTrayUI(t *testing.T) {
 		}
 		var hints [3]string
 		for _, mode := range []uintptr{0, 1, 2, 0} {
-			sendMessage.Call(p.confirmMode, cbSetCurSel, mode, 0)
-			sendMessage.Call(p.window, wmCommand, idConfirmMode|cbnSelChange<<16, p.confirmMode)
+			selectPanelOption(p.layout.directory.sheet, idConfirmMode, mode)
 			hints[mode] = controlText(p.confirmHint)
 			if enabled(p.confirmSeconds) != (mode != 0) || hints[mode] == "" {
 				t.Fatalf("mode %d: timeout enabled=%t, hint=%q", mode, enabled(p.confirmSeconds), hints[mode])

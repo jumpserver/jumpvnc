@@ -35,7 +35,12 @@ func accessGrantInfo() string {
 }
 
 func accessAccountInfo(cfg config.Config) string {
-	listen, port, _ := net.SplitHostPort(cfg.SSH.Listen)
+	addresses, port := accessEndpoints(cfg.SSH.Listen)
+	return fmt.Sprintf("资产协议: SVNC    端口: %s\n服务器: %s", port, strings.Join(addresses, ", "))
+}
+
+func accessEndpoints(endpoint string) ([]string, string) {
+	listen, port, _ := net.SplitHostPort(endpoint)
 	var addresses []string
 	if listen != "" && listen != "0.0.0.0" && listen != "::" {
 		addresses = []string{listen}
@@ -51,5 +56,5 @@ func accessAccountInfo(cfg config.Config) string {
 		hostname, _ := os.Hostname()
 		addresses = []string{hostname}
 	}
-	return fmt.Sprintf("资产协议: SVNC    端口: %s\n服务器: %s", port, strings.Join(addresses, ", "))
+	return addresses, port
 }

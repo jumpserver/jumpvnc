@@ -52,6 +52,19 @@ func TestWatermarkText(t *testing.T) {
 	}
 }
 
+func TestWatermarkPreviewText(t *testing.T) {
+	start := time.Date(2026, 12, 29, 8, 5, 0, 0, time.UTC)
+	w := config.Watermark{Text: " 内部资料 ", ShowUser: true, ShowServerIP: true, ShowCurrentTime: true}
+	want := "内部资料\nDESKTOP-01 · 192.0.2.31\n192.0.2.12\noperator\n2026-12-29 08:05\n2026-12-29 08:06 · ABCDEF2345"
+	if got := WatermarkPreviewText(w, start, start.Add(time.Minute)); got != want {
+		t.Fatalf("preview: %q", got)
+	}
+	w = config.Watermark{HideHostname: true, HideClientIP: true, HideTime: true, HideCode: true, Text: strings.Repeat("甲", 29)}
+	if got := WatermarkPreviewText(w, start, start); got != strings.Repeat("甲", 18)+"…"+strings.Repeat("甲", 9) {
+		t.Fatalf("custom text only: %q", got)
+	}
+}
+
 func TestWatermarkRefresh(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		user := "alice"

@@ -89,7 +89,7 @@ The server only needs TCP `5922` reachable from the Viewer by default. The inter
 
 1. Run `jumpvnc-server-windows-amd64-setup.exe` and approve the elevation prompt. The installer prepares the Visual C++ runtime, initializes the configuration, registers the `JumpVNC` system service, and adds the firewall rule.
 2. Open **JumpVNC Server** from the Start menu. If **设置** (Settings) is missing, right-click the tray icon, choose **以管理员身份管理** (Manage as administrator) and approve the prompt.
-3. Open **设置 → JumpServer 接入** to find the server address, port and username. Click **复制连接密码** (Copy connection password). Use this password for the standalone Viewer as well.
+3. Open **设置 → JumpServer 接入**. Use the copy icon beside the server address, protocol, port, username or connection password. If several addresses are available, select one first. The standalone Viewer uses the same password.
 4. Find the host key fingerprint under **设置 → 高级设置 → SSH 连接** (Settings → Advanced settings → SSH connection). **复制连接信息** (Copy connection info) copies the connection details and fingerprint only. Copy the password separately.
 
 The default file directory is `JumpVNC Files` under Public Documents.
@@ -98,13 +98,13 @@ The `JumpVNC` service starts with Windows. With the default access policy, closi
 
 #### Sharing multiple displays on Windows
 
-The built-in server defaults to **仅主显示器** (primary display only). To share all displays, open **设置 → 连接设置 → 共享屏幕** as an administrator, select **全部显示器** (all displays) and click **保存并应用**. Changing this setting restarts the running service and disconnects current sessions.
+The built-in server defaults to **仅主屏** (primary display only). To share all displays, open **设置 → 连接设置 → 共享屏幕** as an administrator and select **全部屏幕** (all displays). Click **保存并重启服务** to restart the running service and disconnect current sessions. If the service is stopped, click **保存并启动服务**.
 
 **Every approved desktop connection receives all shared displays**, including any added later. Selecting one display in Viewer only changes the local view.
 
 #### Sharing an RDP session
 
-In the installed Server, open **设置 → 连接设置 → 共享桌面** and select **优先使用活动 RDP 会话** to share an active Remote Desktop session. Click **保存并应用**. The default is the physical console.
+In the installed Server, open **设置 → 连接设置 → 桌面来源** and select **优先使用远程桌面（RDP）** to share an active Remote Desktop session. Click **保存并重启服务** or, if the service is stopped, **保存并启动服务**. The default is the physical console.
 
 All approved connections share that desktop, even when the Windows user is an administrator. If several RDP sessions are active, the server selects the last one Windows lists. With no active RDP session, the server shares the console, which may be locked. The server does not sign in or disconnect the RDP user.
 
@@ -170,7 +170,7 @@ See the [Viewer guide](client/README.md) for more operations. For legacy deploym
 
 ### Desktop watermarks
 
-The built-in desktop backend can embed a watermark in each viewer's outgoing pixels. It leaves the physical screen unchanged and requires no Viewer update. Enable **设置 → 画面水印** on Windows or set `vnc.watermark.enabled: true`. Local changes refresh active direct connections without reconnecting. Upgrade the Agent and its built-in desktop backend together. Direct connections have watermarking off by default.
+The built-in desktop backend can embed a watermark in each viewer's outgoing pixels. It leaves the physical screen unchanged and requires no Viewer update. Enable **设置 → 画面水印** on Windows or set `vnc.watermark.enabled: true`. The live preview on the right shows unsaved changes against a solid gray background using simulated connection details. Saving refreshes active direct connections without reconnecting. Upgrade the Agent and its built-in desktop backend together. Direct connections have watermarking off by default.
 
 By default, the tiled watermark shows the hostname and client IP above the connection start time and random code at 12% opacity. Set `hide_hostname`, `hide_client_ip`, `hide_time` or `hide_code` under `vnc.watermark` to hide individual fields. Use `show_server_ip`, `show_current_time` (updated every minute), `show_user` (captured desktop account) and `show_permission` to add details. Supply optional `text` on its own line. Keep at least one field or nonblank text when enabled. IPs reflect the TCP endpoints and can include a proxy address. With auditing enabled, look up the code in `vnc.watermark` events.
 

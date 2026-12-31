@@ -11,7 +11,6 @@ import (
 	"golang.org/x/sys/windows"
 
 	"github.com/jumpserver/jumpvnc/internal/config"
-	"github.com/jumpserver/jumpvnc/internal/svncpassword"
 )
 
 func settingPath(name, path string) string {
@@ -35,18 +34,52 @@ func (t *windowsTray) refreshPanelHostKey(cfg config.Config) {
 	setControlText(p.fingerprint, "无法读取主机密钥指纹")
 }
 
+type sshSelection struct {
+	listen, user string
+}
+
+func (p *managementWindow) selectedSSH() sshSelection {
+	user := p.savedSSH.user
+	if !p.sshUserLocked {
+		user = strings.TrimSpace(controlText(p.sshUserInput))
+	}
+	return sshSelection{listen: strings.TrimSpace(controlText(p.sshListenInput)), user: user}
+}
+
+func (t *windowsTray) updateSSHSave() {
+	p := &t.panel
+	t.updateRestartSave(p.sshSave, p.sshNotice, p.rootEnabled && p.selectedSSH() != p.savedSSH)
+}
+
+func (t *windowsTray) updateRestartSave(save, notice uintptr, changed bool) {
+	setControlEnabled(save, changed && t.canApplyPanelSettings())
+	hint := ""
+	if changed && t.service.canStop() {
+		hint = "保存后将重启服务，当前连接会断开。"
+	}
+	setControlText(notice, hint)
+}
+
 func (t *windowsTray) savePanelSSH() {
-	if !t.canApplyPanelSettings() {
+	p := &t.panel
+	if !t.canApplyPanelSettings() || !p.rootEnabled {
+		return
+	}
+	next := p.selectedSSH()
+	if next == p.savedSSH {
 		return
 	}
 	err := updateProtectedFile(t.configPath, func(original []byte) ([]byte, error) {
-		return config.WithSSHSettings(original, strings.TrimSpace(controlText(t.panel.sshListenInput)), strings.TrimSpace(controlText(t.panel.sshUserInput)))
+		return config.WithSSHSettings(original, next.listen, next.user)
 	})
 	if err != nil {
 		showTrayError(t.panel.window, "无法保存连接设置", err)
 		return
 	}
-	t.refreshPanelSettings(false)
+	p.savedSSH = next
+	cfg, err := config.ReadSettings(t.configPath)
+	p.refreshAccess(cfg, err)
+	p.invalidateSettings()
 	t.applyPanelSettings()
 }
 
@@ -66,38 +99,20 @@ func (t *windowsTray) canApplyPanelSettings() bool {
 	return t.canConfigure() && (t.service.canStart() || t.service.canStop())
 }
 
-func (t *windowsTray) copyPanelSettings(command uintptr) {
+func (t *windowsTray) copyPanelSettings() {
 	if !t.canConfigure() {
 		return
 	}
 	cfg, err := config.ReadSettings(t.configPath)
-	var text string
 	if err == nil {
-		switch command {
-		case idAccessPassword:
-			var password []byte
-			password, err = svncpassword.Read(connectionPasswordFile(t.configPath, cfg))
-			if err == nil {
-				text = string(password)
-				clear(password)
-			}
-		case idConnectionCopy:
-			text = fmt.Sprintf("%s\r\n用户名: %s\r\n主机指纹: %s", strings.ReplaceAll(accessAccountInfo(cfg), "\n", "\r\n"), cfg.SSH.User, controlText(t.panel.fingerprint))
-
-		}
-	}
-	if err == nil {
+		text := fmt.Sprintf("%s\r\n用户名: %s\r\n主机指纹: %s", strings.ReplaceAll(accessAccountInfo(cfg), "\n", "\r\n"), cfg.SSH.User, controlText(t.panel.fingerprint))
 		err = setWindowsClipboard(t.panel.window, text)
 	}
 	if err != nil {
 		showTrayError(t.panel.window, "无法复制", err)
 		return
 	}
-	hint := t.panel.sshHint
-	if command == idAccessPassword {
-		hint = t.panel.accessHint
-	}
-	setControlText(hint, "已复制到剪贴板。")
+	setControlText(t.panel.sshHint, "已复制到剪贴板。")
 }
 
 func setWindowsClipboard(owner uintptr, text string) error {
