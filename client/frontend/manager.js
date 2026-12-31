@@ -1,6 +1,6 @@
 import { bindSelection, connectionMenuPosition } from './connection-selection.js';
 import { profileToSave } from './auth.js';
-import { selectServers } from './catalog.js';
+import { catalogEndpoint, selectServers } from './catalog.js';
 import { bindConnectionForm, syncTransport, setProfile, profileFromForm, desktopEndpoint } from './transport.js';
 import { getLocale, initializeI18n, setLocale, t } from './i18n.js';
 import { errorText, localizeImportError } from './backend-messages.js';
@@ -168,19 +168,22 @@ function serverEntry(server) {
   const profile = server.profile;
   const entry = listView ? element('tr') : element('article', 'server-card');
   entry.dataset.serverId = server.id;
-  entry.dataset.tone = String([...server.name].reduce((n, c) => n + c.codePointAt(0), 0) % 4);
   const open = element('button', 'server-open');
   open.type = 'button';
   const tile = element('span', 'server-icon');
   tile.append(icon('monitor'));
   const info = element('span', 'server-info');
-  const endpoint = desktopEndpoint(profile);
-  info.append(element('strong', '', server.name), element('span', '', endpoint));
+  const { host, port, protocol } = catalogEndpoint(profile);
+  const address = element('span', 'server-address');
+  if (listView) address.append(element('span', 'inline-protocol', protocol + ' · '));
+  address.append(element('span', 'address-host', host), ':' + port);
+  info.append(element('strong', '', server.name), address);
   open.append(tile, info);
   const folder = folderTag(server.folderId);
-  const protocol = element('span', 'server-protocol', profile.transport === 'subsystem' ? 'SVNC' : profile.transport === 'vnc' ? 'VNC' : t('manager.card.protocolTunnel'));
+  const endpoint = desktopEndpoint(profile) + (profile.jump ? '\n' + t('manager.card.jump', { jump: profile.jump }) : '');
   open.setAttribute('aria-label', t('manager.selection.select', { name: server.name }));
-  open.title = t('manager.card.open', { name: server.name }) + '\n' + endpoint + (profile.jump ? '\n' + t('manager.card.jump', { jump: profile.jump }) : '');
+  open.setAttribute('aria-description', endpoint);
+  open.title = t('manager.card.open', { name: server.name }) + '\n' + endpoint;
   if (listView) {
     const cell = (node, className) => {
       const td = element('td', className);
@@ -188,7 +191,7 @@ function serverEntry(server) {
       entry.append(td);
     };
     cell(open);
-    cell(protocol, 'protocol-cell');
+    cell(element('span', 'server-protocol', protocol), 'protocol-cell');
     cell(folder, 'folder-cell');
     const date = server.lastOpened ? new Date(server.lastOpened) : null;
     const recent = element('span', '', date ? date.toLocaleDateString(getLocale()) : '—');
@@ -197,7 +200,7 @@ function serverEntry(server) {
     cell(serverActions(server, entry), 'actions-cell');
   } else {
     const footer = element('div', 'server-footer');
-    footer.append(folder, protocol, serverActions(server, entry));
+    footer.append(folder, element('span', 'server-protocol', protocol), serverActions(server, entry));
     entry.append(open, footer);
   }
   return entry;
@@ -302,11 +305,9 @@ function serverActions(server, entry) {
 }
 
 function renderCounts(query, shown, total) {
+  $('result-count').classList.toggle('searching', !!query);
   $('result-count').textContent = query ? `${shown} / ${total}` : shown;
-  $('status-count').textContent = query
-    ? t('manager.status.countOf', { shown, total })
-    : t('common.connectionCount', { n: shown }) + (view !== 'all'
-      ? ' · ' + t('manager.status.total', { total: library.servers.length }) : '');
+  if (ready) $('status-count').textContent = '';
 }
 
 function render() {
@@ -415,7 +416,7 @@ function acceptImport(result) {
     const message = t('manager.import.imported', { added: result.added }) +
       (result.skipped ? t('manager.import.skipped', { skipped: result.skipped }) : '');
     toast(message);
-    $('status-count').textContent = `${t('common.connectionCount', { n: library.servers.length })} · ${message}`;
+    $('status-count').textContent = message;
   }
   errorAt('error', result.errors.map(localizeImportError).join('\n'));
 }

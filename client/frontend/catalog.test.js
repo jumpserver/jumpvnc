@@ -1,6 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { selectServers } from './catalog.js';
+import { catalogEndpoint, selectServers } from './catalog.js';
+
+test('catalog keeps the destination port separate from the account and host', () => {
+  const profile = { host: '2001:db8::1', user: 'demo', port: 5922 };
+  assert.deepEqual(catalogEndpoint({ ...profile, transport: 'subsystem' }),
+    { host: 'demo@[2001:db8::1]', port: 5922, protocol: 'SVNC' });
+  assert.deepEqual(catalogEndpoint({ ...profile, transport: 'vnc', host: '[::1]' }),
+    { host: '[::1]', port: 5922, protocol: 'VNC' });
+  assert.deepEqual(catalogEndpoint({ ...profile, transport: 'forward', vncHost: 'desktop', vncPort: 5901 }),
+    { host: 'desktop', port: 5901, protocol: 'SSH 隧道' });
+  assert.equal(catalogEndpoint({ ...profile, vncPort: 5900 }).host, '127.0.0.1');
+});
 
 const server = (id, name, folderId, favorite, createdAt, lastOpened, host) => ({
   id, name, folderId, favorite, createdAt, lastOpened,
