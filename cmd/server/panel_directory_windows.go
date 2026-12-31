@@ -11,6 +11,7 @@ import (
 // Moving the sheet scrolls them together, including partially visible children.
 type settingsDirectory struct {
 	active, footer, warn bool
+	showWait             bool
 	folded, collapsed    bool
 	fixedPreview         bool
 	foldHeight           int32
@@ -77,13 +78,13 @@ func (t *windowsTray) createDirectory() error {
 	return err
 }
 
-func (p *managementWindow) showSettingsFooter(show bool) {
+func (p *managementWindow) updateDirectoryLayout(footer, showWait bool) {
 	d := &p.layout.directory
-	if d.footer == show {
+	if d.footer == footer && d.showWait == showWait {
 		return
 	}
-	d.footer = show
-	// Keep the edited field stationary when the footer appears or disappears.
+	d.footer, d.showWait = footer, showWait
+	// Keep the edited field stationary when the footer or timeout row changes.
 	if visible, _, _ := isWindowVisible.Call(d.viewport); visible != 0 {
 		offset := d.offset
 		var bounds panelRect
@@ -91,12 +92,8 @@ func (p *managementWindow) showSettingsFooter(show bool) {
 		p.layoutDirectory(bounds.Right, bounds.Bottom)
 		p.scrollDirectory(offset)
 	}
-	cmd := uintptr(swHide)
-	if show {
-		cmd = windows.SW_SHOWNA
-	}
 	for _, h := range p.layout.pages[settingsFooter] {
-		showWindow.Call(h, cmd)
+		showPanelControl(h, footer)
 	}
 	user32.NewProc("InvalidateRect").Call(p.window, 0, 1)
 }
@@ -111,12 +108,12 @@ type directoryScrollInfo struct {
 func (p *managementWindow) layoutDirectory(width, height int32) {
 	l, d := &p.layout, &p.layout.directory
 	d.folded = !detailPage(l.current)
+	bar, _, _ := getSystemMetrics.Call(2) // SM_CXVSCROLL
 	sidebar := int32(panelSidebarWidth)
-	if d.folded && width < 900 {
+	if d.folded && width-sidebar-int32(bar) < 2*(foldMargin+foldPadding)+minForm+previewGap+minPreview {
 		sidebar = 0
 	}
 	d.width, d.height = width-sidebar, height-panelHeaderHeight
-	bar, _, _ := getSystemMetrics.Call(2) // SM_CXVSCROLL
 	d.left = min(68, max(24, width*7/100-30))
 	d.inset = min(38, max(16, width/45))
 	zoomed, _, _ := user32.NewProc("IsZoomed").Call(p.window)
@@ -124,11 +121,11 @@ func (p *managementWindow) layoutDirectory(width, height int32) {
 	if d.fixedPreview {
 		d.left = min(56, width*215/10000)
 		d.inset = min(38, max(16, height/36))
-		d.foldHeight = min(84, max(62, height/15))
+		d.foldHeight = 56
 		// Leave space for the form and the native scrollbar on small displays.
 		d.width = max(d.width*56/100, 372+2*foldPadding+2*d.left+int32(bar))
 	} else if d.folded {
-		d.left, d.inset, d.foldHeight = 16, 12, 46
+		d.left, d.inset, d.foldHeight = foldMargin, 12, 46
 		if height < 540 {
 			d.inset, d.foldHeight = 8, 40
 		}
@@ -155,11 +152,7 @@ func (p *managementWindow) layoutDirectory(width, height int32) {
 	d.sections = d.sections[:0]
 	setWindowPos.Call(d.viewport, 0, uintptr(sidebar), panelHeaderHeight, uintptr(d.width), uintptr(d.height), 0x14)
 	for _, h := range l.pages[settingsSidebar] {
-		if sidebar == 0 {
-			showWindow.Call(h, swHide)
-		} else {
-			showWindow.Call(h, windows.SW_SHOWNA)
-		}
+		showPanelControl(h, sidebar != 0)
 	}
 	if d.folded {
 		p.layoutFolds(width)

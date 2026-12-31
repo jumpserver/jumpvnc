@@ -109,6 +109,9 @@ func drawServerAction(d *panelDrawItem, primary, focus bool) {
 	if d.ID == idWatermarkPick {
 		r.Left += 24
 	}
+	if d.ID == idRemoteDisconnect && d.State&4 == 0 {
+		fg = serverDanger
+	}
 	panelText(d.DC, controlText(d.Window), r, fg, 0x25)
 	panelSelect.Call(d.DC, prev)
 }
@@ -278,6 +281,10 @@ func (p *managementWindow) drawItem(d *panelDrawItem) bool {
 		p.watermark.sample.paint(d, &p.layout)
 		return true
 	}
+	if d.Type == 4 && d.ID == idRemoteDisconnect {
+		drawServerAction(d, false, p.layout.keyboardFocus)
+		return true
+	}
 	if d.Type == 4 && d.ID == idWatermarkPick {
 		drawServerAction(d, false, p.layout.keyboardFocus)
 		panelRoundedSurface(d.DC, panelRect{10, 8, 26, 24}, uintptr(p.watermark.colorRef()), serverDivider, 3)
@@ -333,6 +340,13 @@ func (p *managementWindow) drawItem(d *panelDrawItem) bool {
 		top.Top = r.Top + 30
 		top.Bottom = r.Bottom - 4
 		panelText(d.DC, row.Address, top, panelMuted, 0x24)
+	} else if d.ID == idRemoteAll {
+		panelFill(d.DC, r, panelSide)
+		if d.State&1 != 0 {
+			panelRoundedSurface(d.DC, r, panelMint, panelMint, 6)
+		}
+		panelSelect.Call(d.DC, p.layout.remoteIcons)
+		panelText(d.DC, "\ue712", r, serverSecondary, 0x25) // More
 	} else if d.ID == idUpdateVersion || d.ID == idReleaseVersion {
 		fg = 0x637811 // #117863
 		if d.State&1 != 0 {

@@ -49,7 +49,7 @@ func (p *managementWindow) drawRemote(item *panelDrawItem) {
 	if d.scope == "" {
 		return
 	}
-	for _, y := range []int32{0, 85, 186} {
+	for _, y := range []int32{0, 85} {
 		panelFill(dc, panelRect{0, y, width, y + 1}, serverDivider)
 	}
 	x := p.drawScreens(dc, 15, d.screens, d.all)
@@ -80,15 +80,16 @@ func (p *managementWindow) drawRemote(item *panelDrawItem) {
 	if d.fileOps == "" {
 		return
 	}
-	text("\ue8b7", 0, 209, 20, l.remoteIcons, serverSecondary)
+	const folderY = 174 + 12 + 12 // 12px gap below permissions, then half the line height.
+	text("\ue8b7", 0, folderY, 20, l.remoteIcons, serverSecondary)
 	x = 23
 	if d.folder != "" {
 		end := min(x+int32(panelTextWidth(item.Window, l.captionFont, d.folder))+3, width-212)
-		text(d.folder, x, 209, end, l.captionFont, serverSecondary)
-		panelFill(dc, panelRect{end + 11, 202, end + 12, 216}, serverDivider)
+		text(d.folder, x, folderY, end, l.captionFont, serverSecondary)
+		panelFill(dc, panelRect{end + 11, folderY - 7, end + 12, folderY + 7}, serverDivider)
 		x = end + 24
 	}
-	text(d.fileOps, x, 209, width, l.captionFont, serverSecondary)
+	text(d.fileOps, x, folderY, width, l.captionFont, serverSecondary)
 }
 
 func (p *managementWindow) drawScreens(dc uintptr, top int32, count int, all bool) int32 {

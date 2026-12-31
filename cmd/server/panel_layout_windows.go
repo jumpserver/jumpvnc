@@ -55,6 +55,7 @@ type panelLayout struct {
 	headings                      map[uintptr]bool
 	section, current              uintptr
 	bodyFont, headingFont         uintptr
+	brandFont                     uintptr
 	confirmTitleFont, captionFont uintptr
 	keyboardFocus                 bool
 }
@@ -69,13 +70,8 @@ func (p *managementWindow) resize(width, height uintptr) {
 	dy := max(height, managementHeight) - managementHeight
 	for _, c := range p.layout.controls {
 		switch c.handle {
-		case p.status, p.about.check:
+		case p.status, p.about.check, p.remote.disconnect:
 			c.x += dx
-		case p.remote.disconnect:
-			c.y += dy
-		case p.remote.all:
-			c.x += dx
-			c.y += dy
 		case p.remote.list:
 			c.h += dy
 		case p.about.notes:
@@ -156,7 +152,8 @@ func (t *windowsTray) createPanelControls() error {
 		sendMessage.Call(control, 0x00d3, 3, 8|8<<16)                             // EM_SETMARGINS, left and right
 		return control
 	}
-	heading("JumpVNC", 0, 20, 13, 135)
+	l.brandFont = panelFont(18, 600)
+	sendMessage.Call(heading("JumpVNC", 0, 20, 16, 135), wmSetFont, l.brandFont, 0)
 	configurable := t.canConfigure()
 	button("当前连接", menuConnections, 174, 12, 84)
 	aboutX := uintptr(266)
@@ -184,15 +181,18 @@ func (t *windowsTray) createPanelControls() error {
 	p.about.notes = add("EDIT", "", idUpdateNotes, esReadOnly|esMultiline|wsVScroll|wsTabStop, 0, 54, 257, 652, 160)
 
 	page = menuConnections
-	p.remote.heading = label("桌面连接", idRemoteLabel, 20, 80, 185, 22)
+	tips := accessTooltips(p.window)
+	p.remote.heading = label("桌面连接", idRemoteLabel, 20, 80, 152, 22)
+	p.remote.all = button("更多连接操作", idRemoteAll, panelSidebarWidth-48, 72, 32)
+	addCopyTip(tips, p.window, p.remote.all, "更多连接操作")
 	p.remote.list = add("LISTBOX", "", idRemoteList, wsTabStop|wsVScroll|0x151, 0, 10, 112, panelSidebarWidth-20, 320) // NOTIFY | OWNERDRAWFIXED | HASSTRINGS | NOINTEGRALHEIGHT
 	sendMessage.Call(p.remote.list, 0x01a0, 0, 58)                                                                     // LB_SETITEMHEIGHT
-	p.remote.title = add("STATIC", "", idRemoteTitle, ssOwnerDraw, 0, 268, 72, 452, 32)
+	const disconnectWidth = 106
+	p.remote.title = add("STATIC", "", idRemoteTitle, ssOwnerDraw, 0, 268, 72, 452-disconnectWidth-12, 32)
+	p.remote.disconnect = button("断开此连接", idRemoteDisconnect, 720-disconnectWidth, 72, disconnectWidth)
 	p.remote.detail = label("", idRemoteDetail, 268, 107, 452, 32)
 	sendMessage.Call(p.remote.detail, wmSetFont, l.captionFont, 0)
 	p.remote.info = add("STATIC", "", idRemoteSelected, ssOwnerDraw, 0, 268, 140, 452, 232)
-	p.remote.disconnect = button("断开连接", idRemoteDisconnect, 268, 382, 106)
-	p.remote.all = button("断开全部", idRemoteAll, 614, 382, 106)
 	if !configurable {
 		return firstErr
 	}
@@ -223,7 +223,6 @@ func (t *windowsTray) createPanelControls() error {
 	page = idSectionAccess
 	sendMessage.Call(heading("JumpServer 接入", 0, 268, 78, 452), wmSetFont, l.confirmTitleFont, 0)
 	a := &p.access
-	tips := accessTooltips(p.window)
 	fieldRow := func(name string, id, y uintptr) accessField {
 		label(name, 0, 268, y+6, 112, 24)
 		value := add("STATIC", "", 0, ssNoPrefix|0x4000, 0, 396, y+6, 276, 24) // SS_ENDELLIPSIS
@@ -448,12 +447,10 @@ func (t *windowsTray) setPanelPage(next uintptr) {
 			continue
 		}
 		for _, h := range handles {
-			show := l.shows(page)
-			cmd := uintptr(swHide)
-			if show {
-				cmd = 5
+			if page == menuConnections && next == menuConnections && (h == p.remote.all || h == p.remote.disconnect) {
+				continue // refreshRemote shows actions only after the new rows arrive.
 			}
-			showWindow.Call(h, cmd)
+			showPanelControl(h, l.shows(page))
 		}
 	}
 	if settings {
@@ -461,6 +458,14 @@ func (t *windowsTray) setPanelPage(next uintptr) {
 	}
 	// Redraw tab selection and the divider after changing visible controls.
 	user32.NewProc("RedrawWindow").Call(p.window, 0, 0, 0x85) // INVALIDATE | ERASE | ALLCHILDREN
+}
+
+func showPanelControl(h uintptr, visible bool) {
+	cmd := uintptr(swHide)
+	if visible {
+		cmd = windows.SW_SHOWNA
+	}
+	showWindow.Call(h, cmd)
 }
 
 // Keep the clickable area and focus ring close to the actual version text.
@@ -481,7 +486,7 @@ func panelTextWidth(h, font uintptr, text string) uintptr {
 }
 
 func (l *panelLayout) dispose() {
-	for _, h := range []uintptr{l.bodyFont, l.headingFont, l.confirmTitleFont, l.captionFont, l.remoteBold, l.remoteIcons} {
+	for _, h := range []uintptr{l.bodyFont, l.headingFont, l.brandFont, l.confirmTitleFont, l.captionFont, l.remoteBold, l.remoteIcons} {
 		if h != 0 {
 			gdi32.NewProc("DeleteObject").Call(h)
 		}

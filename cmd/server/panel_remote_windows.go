@@ -75,7 +75,7 @@ func (t *windowsTray) selectedRemote() int {
 func (t *windowsTray) updateRemoteSelection() {
 	p := &t.panel.remote
 	i := t.selectedRemote()
-	setControlEnabled(p.disconnect, i >= 0)
+	showPanelControl(p.disconnect, i >= 0)
 	if i < 0 {
 		p.summary = remoteSummary{}
 		setControlText(p.info, "")
@@ -107,8 +107,11 @@ func (t *windowsTray) updateRemoteSelection() {
 }
 
 func (t *windowsTray) refreshRemote(ids []string) {
+	t.setRemoteRows(t.remoteConnections(ids))
+}
+
+func (t *windowsTray) setRemoteRows(rows []sshgateway.RemoteConnection, err error) {
 	p := &t.panel.remote
-	rows, err := t.remoteConnections(ids)
 	if err != nil {
 		rows = nil
 	}
@@ -143,21 +146,59 @@ func (t *windowsTray) refreshRemote(ids []string) {
 		setControlText(p.detail, detail)
 	}
 
-	setControlEnabled(p.all, len(rows) > 0)
+	showPanelControl(p.all, len(rows) > 1)
 	t.updateRemoteSelection()
+}
+
+func (p *managementWindow) confirmDisconnectAll(count int) bool {
+	var r panelRect
+	if ok, _, _ := user32.NewProc("GetWindowRect").Call(p.remote.all, uintptr(unsafe.Pointer(&r))); ok == 0 {
+		return false
+	}
+	menu, _, _ := createPopupMenu.Call()
+	if menu == 0 {
+		return false
+	}
+	defer destroyMenu.Call(menu)
+	label := windows.StringToUTF16Ptr(fmt.Sprintf("断开全部（%d）", count))
+	if ok, _, _ := appendMenu.Call(menu, 0, idRemoteAll, uintptr(unsafe.Pointer(label))); ok == 0 {
+		return false
+	}
+	const tpmRightAlign = 0x8
+	command, _, _ := trackPopupMenu.Call(menu, tpmReturnCommand|tpmRightAlign, uintptr(r.Right), uintptr(r.Bottom+4), 0, p.window, 0)
+	if command != idRemoteAll || !p.remote.visible {
+		return false
+	}
+	message := windows.StringToUTF16Ptr(fmt.Sprintf("确定要断开这 %d 个桌面连接吗？", count))
+	answer, _ := windows.MessageBox(windows.HWND(p.window), message, windows.StringToUTF16Ptr("断开全部连接"),
+		windows.MB_OKCANCEL|windows.MB_ICONWARNING|windows.MB_DEFBUTTON2)
+	return answer == 1 // IDOK
+}
+
+func (p *remotePage) confirmedIDs(confirm func(int) bool) []string {
+	if len(p.rows) < 2 {
+		return nil
+	}
+	// Both native popups pump timer messages. Never include a later arrival.
+	ids := make([]string, len(p.rows))
+	for i, row := range p.rows {
+		ids[i] = row.ID
+	}
+	if !confirm(len(ids)) {
+		return nil
+	}
+	return ids
 }
 
 func (t *windowsTray) disconnectRemote(all bool) {
 	p := &t.panel.remote
 	var ids []string
 	if all {
-		for _, row := range p.rows {
-			ids = append(ids, row.ID)
-		}
+		ids = p.confirmedIDs(t.panel.confirmDisconnectAll)
 	} else if i := t.selectedRemote(); i >= 0 {
 		ids = []string{p.rows[i].ID}
 	}
-	if len(ids) > 0 {
+	if len(ids) > 0 && p.visible && !t.closing {
 		t.refreshRemote(ids)
 	}
 }

@@ -9,12 +9,14 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 	"unsafe"
 
 	"github.com/jumpserver/jumpvnc/internal/config"
+	"github.com/jumpserver/jumpvnc/internal/sshgateway"
 	"github.com/jumpserver/jumpvnc/internal/svncpassword"
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/sys/windows"
@@ -23,6 +25,27 @@ import (
 func TestRemoteUnknownSession(t *testing.T) {
 	if count, desktop := remoteMonitors(0, false); count != 0 || desktop != "" {
 		t.Fatalf("unknown session inherited local displays: %d %q", count, desktop)
+	}
+}
+
+func TestRemoteDisconnectScope(t *testing.T) {
+	p := remotePage{rows: []sshgateway.RemoteConnection{{ID: "one"}}}
+	if ids := p.confirmedIDs(func(int) bool { return true }); len(ids) != 0 {
+		t.Fatal("single connection offered a bulk disconnect")
+	}
+	p.rows = append(p.rows, sshgateway.RemoteConnection{ID: "two"})
+	if ids := p.confirmedIDs(func(int) bool { return false }); len(ids) != 0 {
+		t.Fatal("cancel should not disconnect anyone")
+	}
+	ids := p.confirmedIDs(func(count int) bool {
+		if count != 2 {
+			t.Fatalf("confirmation count = %d", count)
+		}
+		p.rows[1].ID = "late"
+		return true
+	})
+	if !slices.Equal(ids, []string{"one", "two"}) {
+		t.Fatalf("confirmed connections changed during refresh: %v", ids)
 	}
 }
 
@@ -168,6 +191,9 @@ func TestInstalledRemoteConnections(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeInstalledPanelScreenshot(t, hwnd, filepath.Join(output, "remote-connected.png"))
+	if !panelControlVisible(installedControl(hwnd, idRemoteAll)) {
+		t.Fatal("multiple connections need a list menu")
+	}
 	selected := index(rows(), a)
 	if selected < 0 {
 		t.Fatal("test connection disappeared")
@@ -190,9 +216,12 @@ func TestInstalledRemoteConnections(t *testing.T) {
 	writeInstalledPanelScreenshot(t, hwnd, filepath.Join(output, "remote-one-left.png"))
 	left := rows()
 	if len(left) != 1 || index(left, b) != 0 {
-		t.Fatal("another connection is present; skipped disconnect-all")
+		t.Fatal("unexpected remaining connections, skipping disconnect")
 	}
-	command(idRemoteAll)
+	if panelControlVisible(installedControl(hwnd, idRemoteAll)) || !panelControlVisible(installedControl(hwnd, idRemoteDisconnect)) {
+		t.Fatal("one connection should only expose the single disconnect action")
+	}
+	command(idRemoteDisconnect)
 	closed(second)
 	wait(func(r []string) bool { return len(r) == 0 })
 	writeInstalledPanelScreenshot(t, hwnd, filepath.Join(output, "remote-disconnected.png"))

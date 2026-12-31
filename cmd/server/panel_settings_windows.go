@@ -116,7 +116,11 @@ func (t *windowsTray) updateSettingsSave() {
 	}
 	show := pending && d.active && !detailPage(p.layout.current)
 	setControlEnabled(p.settingsSave, show && problem == "" && t.canApplyPanelSettings())
-	p.showSettingsFooter(show)
+	mode := p.savedConnection.mode
+	if changes.connection != nil {
+		mode = changes.connection.mode
+	}
+	p.updateDirectoryLayout(show, p.rootEnabled && mode != 0)
 	p.refreshFoldPreview()
 }
 

@@ -1,40 +1,32 @@
 package main
 
-import (
-	"unsafe"
+import "unsafe"
 
-	"golang.org/x/sys/windows"
-)
-
-const foldPadding = 20
+// Match layout and visibility so hidden fields cannot take focus.
+func (p *managementWindow) foldField(c panelControl) bool {
+	d := &p.layout.directory
+	if c.handle == p.layout.pages[c.page][0] || d.fixedPreview && c.handle == p.watermark.preview {
+		return false
+	}
+	return c.page != idSectionConfirm || c.y < waitRowY || d.showWait
+}
 
 // Keep one set of native fields. Only their bounds and visibility change on
 // maximize, so unfinished edits and validation survive both layout transitions.
 func (p *managementWindow) showDirectoryControls() {
 	l, d := &p.layout, &p.layout.directory
-	show := func(h uintptr, visible bool) {
-		cmd := uintptr(swHide)
-		if visible {
-			cmd = windows.SW_SHOWNA
-		}
-		showWindow.Call(h, cmd)
-	}
 	for _, h := range l.pages[settingsFolds] {
-		show(h, d.folded && (h != d.effect || d.fixedPreview))
+		showPanelControl(h, d.folded && (h != d.effect || d.fixedPreview))
 	}
-	for page, handles := range l.pages {
-		if !isSettingsPage(page) {
+	for _, c := range l.controls {
+		if !isSettingsPage(c.page) {
 			continue
 		}
-		visible := l.shows(page) && (!d.folded || !d.collapsed && page == l.current)
-		for i, h := range handles {
-			// The first control in each section is its ordinary title.
-			on := visible && (!d.folded || i != 0 && (!d.fixedPreview || h != p.watermark.preview))
-			if h == p.access.choices || h == p.access.address.value {
-				on = on && (h == p.access.choices) == p.access.multiple
-			}
-			show(h, on)
+		on := c.page == l.current && (!d.folded || !d.collapsed && p.foldField(c))
+		if c.handle == p.access.choices || c.handle == p.access.address.value {
+			on = on && (c.handle == p.access.choices) == p.access.multiple
 		}
+		showPanelControl(c.handle, on)
 	}
 }
 
@@ -57,7 +49,7 @@ func (p *managementWindow) layoutFolds(width int32) {
 	if d.fixedPreview {
 		x := panelSidebarWidth + d.width
 		setWindowPos.Call(d.effect, 0, uintptr(x), panelHeaderHeight, uintptr(width-x), uintptr(d.height), 0x14)
-		gap = min(16, max(10, width/100))
+		gap = 12
 	}
 	top, target := d.inset, int32(0)
 	for _, item := range directoryOrder {
@@ -71,7 +63,7 @@ func (p *managementWindow) layoutFolds(width int32) {
 		if item.page == l.current && !d.collapsed {
 			b := d.foldBounds(item.page)
 			for _, c := range l.controls {
-				if c.page != item.page || c.handle == l.pages[c.page][0] || d.fixedPreview && c.handle == p.watermark.preview {
+				if c.page != item.page || !p.foldField(c) {
 					continue
 				}
 				c = p.foldControl(c, b)
@@ -129,9 +121,9 @@ func (p *managementWindow) drawFold(item *panelDrawItem, page uintptr) {
 	l, d := &p.layout, &p.layout.directory
 	dc, r := item.DC, item.Rect
 	active := page == l.current && !d.collapsed
-	bg, fg, arrow := uintptr(panelWhite), uintptr(serverText), "\ue70d"
+	bg, fg, icon, arrow := uintptr(panelWhite), uintptr(serverText), uintptr(serverSecondary), "\ue70d"
 	if active {
-		bg, fg, arrow = 0xf4f9ef, serverPrimary, "\ue70e"
+		bg, fg, icon, arrow = 0xf4f9ef, serverPrimary, serverPrimary, "\ue70e"
 	}
 	if item.State&1 != 0 {
 		bg = panelMint
@@ -146,7 +138,7 @@ func (p *managementWindow) drawFold(item *panelDrawItem, page uintptr) {
 	defer panelSelect.Call(dc, old)
 	r.Left += foldPadding
 	r.Right -= foldPadding
-	panelText(dc, foldIcon(page), r, serverPrimary, 0x24)
+	panelText(dc, foldIcon(page), r, icon, 0x24)
 	panelText(dc, arrow, r, fg, 0x26)
 	r.Left += 32
 	r.Right -= 32
@@ -158,9 +150,11 @@ func (p *managementWindow) drawFold(item *panelDrawItem, page uintptr) {
 		y := r.Bottom / 2
 		panelRoundedSurface(dc, panelRect{r.Left, y - 3, r.Left + 6, y + 3}, serverPrimary, serverPrimary, 3)
 	}
-	r.Left += 18
-	panelSelect.Call(dc, l.bodyFont)
-	panelText(dc, p.foldSummary(page), r, serverSecondary, 0x26)
+	if !active {
+		r.Left += 18
+		panelSelect.Call(dc, l.captionFont)
+		panelText(dc, p.foldSummary(page), r, serverSecondary, 0x26)
+	}
 	if l.keyboardFocus && item.State&0x10 != 0 {
 		r = panelRect{3, 3, item.Rect.Right - 3, item.Rect.Bottom - 3}
 		user32.NewProc("FrameRect").Call(dc, uintptr(unsafe.Pointer(&r)), panelBrush(dc, serverPrimary))
@@ -194,7 +188,7 @@ func (p *managementWindow) paintFolds(dc uintptr) {
 		case idSectionConfirm:
 			next, saved := p.selectedConnection(), p.savedConnection
 			changed := [4]bool{next.monitor != saved.monitor, next.session != saved.session, next.mode != saved.mode, next.wait != saved.wait}
-			for i, y := range foldConnectionRows(b.form) {
+			for i, y := range d.connectionRows(b.form) {
 				if i > 0 {
 					line(y - 14)
 				}

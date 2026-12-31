@@ -1,15 +1,32 @@
 package main
 
+const (
+	foldMargin  = 16
+	foldPadding = 20
+	minForm     = 336
+	previewGap  = 24
+	minPreview  = 300
+	waitRowY    = 330
+
+	watermarkNumber = 128
+	opacityLabel    = 98
+	opacityOffset   = watermarkNumber + 16 + opacityLabel + 8
+)
+
 func foldFieldX(width uintptr) uintptr {
 	return min(174, max(114, width*15/100))
 }
 
-func foldConnectionRows(width uintptr) [4]int32 {
+func (d *settingsDirectory) connectionRows(width uintptr) []int32 {
+	rows := []int32{16, 96, 194, 274}
 	// Allow a third line for the remote desktop explanation on small displays.
 	if width < 540 {
-		return [4]int32{16, 96, 212, 292}
+		rows[2], rows[3] = 212, 292
 	}
-	return [4]int32{16, 96, 194, 274}
+	if !d.showWait {
+		return rows[:3]
+	}
+	return rows
 }
 
 // The normal window keeps the preview in the scrolling group. Maximized
@@ -17,19 +34,20 @@ func foldConnectionRows(width uintptr) [4]int32 {
 type foldBounds struct {
 	form, height uintptr
 	preview      panelRect
+	pairNumbers  bool
 }
 
 func (d *settingsDirectory) foldBounds(page uintptr) foldBounds {
 	width := uintptr(d.column - 2*foldPadding)
 	b := foldBounds{form: width}
 	if !d.fixedPreview && (page == idSectionConfirm || page == idSectionWatermark) {
-		const gap = 24
-		b.form = max(336, (width-gap)*45/100)
-		b.preview = panelRect{int32(b.form + gap), 12, int32(width), 0}
+		b.form = max(minForm, (width-previewGap)*45/100)
+		b.preview = panelRect{int32(b.form + previewGap), 12, int32(width), 0}
 	}
 	switch page {
 	case idSectionConfirm:
-		b.height = uintptr(foldConnectionRows(b.form)[3]) + 70
+		rows := d.connectionRows(b.form)
+		b.height = uintptr(rows[len(rows)-1]) + 70
 		if !d.fixedPreview {
 			b.preview.Bottom = int32(b.height) - 12
 		}
@@ -37,6 +55,10 @@ func (d *settingsDirectory) foldBounds(page uintptr) foldBounds {
 		b.height = 144
 	case idSectionWatermark:
 		b.height = 458
+		b.pairNumbers = b.form-foldFieldX(b.form) >= opacityOffset+watermarkNumber
+		if b.pairNumbers {
+			b.height -= 48
+		}
 		if !d.fixedPreview {
 			h := previewHeader + (b.preview.Right-b.preview.Left)*9/16
 			b.height = max(362, uintptr(h)+24)
@@ -60,10 +82,10 @@ func (p *managementWindow) foldControl(c panelControl, b foldBounds) panelContro
 	field := foldFieldX(width)
 	switch c.page {
 	case idSectionConfirm:
-		rows := foldConnectionRows(width)
+		rows := p.layout.directory.connectionRows(width)
 		row := 0
 		switch {
-		case c.y >= 330:
+		case c.y >= waitRowY:
 			row = 3
 		case c.y >= 266:
 			row = 2
@@ -115,6 +137,8 @@ func (p *managementWindow) foldControl(c panelControl, b foldBounds) panelContro
 	case idSectionWatermark:
 		w := &p.watermark
 		inline := !p.layout.directory.fixedPreview
+		space := width - field
+		position := min(240, space)
 		// The original compact rows already include the native checkbox heights.
 		compactY := c.y - 68
 		switch c.handle {
@@ -125,13 +149,18 @@ func (p *managementWindow) foldControl(c panelControl, b foldBounds) panelContro
 		case w.enabled:
 			c.x, c.y, c.w = 0, 16, field+13 // BS_LEFTTEXT puts the checkbox at the right edge.
 		case w.hostname, w.clientIP, w.code, w.showTime, w.user, w.serverIP, w.permission, w.currentTime:
-			c.x = field + (c.x-268)/130*((width-field)/2)
+			c.x = field + (c.x-268)/130*min(200, space/2)
 			c.y = 110 + (c.y-146)/26*30
 		case w.hint:
 			c.x, c.y, c.w, c.h = 0, 424, width, 24
 			compactY = 332
+			if b.pairNumbers {
+				c.y -= 48
+				compactY -= 34
+			}
 		default:
 			// Each label was created 6 px below its input.
+			pairedOpacity := b.pairNumbers && (c.y == 366 || c.y == 372)
 			switch c.y {
 			case 112, 118:
 				c.y = 64
@@ -143,16 +172,28 @@ func (p *managementWindow) foldControl(c panelControl, b foldBounds) panelContro
 				c.y = 336
 			case 366, 372:
 				c.y = 384
+				if pairedOpacity {
+					c.y -= 48
+					compactY -= 34
+				}
 			}
 			switch {
+			case pairedOpacity && c.handle == w.opacity:
+				c.x, c.w = field+opacityOffset, watermarkNumber
+			case pairedOpacity:
+				c.x, c.y, c.w = field+watermarkNumber+16, c.y+6, opacityLabel
 			case c.x == 268:
 				c.x, c.y, c.w = 0, c.y+6, field-8
 			case c.handle == w.pick:
-				c.x = width - c.w
+				c.x = field + position - c.w
 			case c.handle == w.color:
-				c.x, c.w = field, width-field-76
+				c.x, c.w = field, position-76
+			case c.handle == w.position:
+				c.x, c.w = field, position
+			case c.handle == w.fontSize || c.handle == w.opacity:
+				c.x, c.w = field, watermarkNumber
 			default:
-				c.x, c.w = field, width-field
+				c.x, c.w = field, min(480, space)
 			}
 		}
 		if inline {

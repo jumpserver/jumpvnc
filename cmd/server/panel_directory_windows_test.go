@@ -48,6 +48,15 @@ func TestDirectoryNavigationPanel(t *testing.T) {
 	}
 	setControlText(p.watermark.text, "draft")
 	checkDirectory()
+	compact := rect(d.folds[idSectionClipboard]).Top
+	for _, mode := range []uintptr{0, 1, 2, 0} {
+		selectPanelOption(d.sheet, idConfirmMode, mode)
+		want := mode != 0
+		if panelControlVisible(p.confirmSeconds) != want || panelControlVisible(p.confirmWaitHint) != want ||
+			(rect(d.folds[idSectionClipboard]).Top > compact) != want {
+			t.Fatalf("timeout row did not follow confirmation mode %d with footer visible", mode)
+		}
+	}
 	original, originalSide := rect(p.monitorMode), rect(side(idSectionConfirm))
 	before := p.selectedConnection()
 	showWindow.Call(p.window, 3)

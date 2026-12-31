@@ -574,15 +574,20 @@ func TestWatermarkPanel(t *testing.T) {
 	want.ShowCurrentTime = true
 	want.Enabled = true
 	save(want)
-	for _, extra := range []int32{900 - managementWidth, 899 - managementWidth, 0, 48} {
+	bar, _, _ := getSystemMetrics.Call(2) // SM_CXVSCROLL
+	withSidebar := int32(panelSidebarWidth+2*(16+20)+336+24+300) + int32(bar)
+	for _, extra := range []int32{900 - managementWidth, withSidebar - managementWidth - 1, withSidebar - managementWidth, 0, 48} {
 		if ok, _, err := setWindowPos.Call(panel, 0, 0, 0, uintptr(tray.panel.minTrack[0]+extra), uintptr(tray.panel.minTrack[1]), 0x16); ok == 0 {
 			t.Fatal(err)
 		}
 		if got := bounds(panel).Dx(); got != managementWidth+int(extra) {
 			t.Fatalf("manual resize: width %d, want %d", got, managementWidth+extra)
 		}
-		if panelControlVisible(installedControl(panel, idSectionWatermark)) != (bounds(panel).Dx() >= 900) {
+		if panelControlVisible(installedControl(panel, idSectionWatermark)) != (bounds(panel).Dx() >= int(withSidebar)) {
 			t.Fatalf("unexpected directory visibility at width %d", bounds(panel).Dx())
+		}
+		if bounds(panel).Dx() >= 900 && bounds(p.preview).Dx() < 300 {
+			t.Fatalf("directory squeezed preview at width %d", bounds(panel).Dx())
 		}
 		checkPreview(true)
 	}
