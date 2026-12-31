@@ -256,7 +256,7 @@ func (v *Viewer) UploadClipboard(ctx context.Context, id, token, directory, loca
 		return TransferResult{}, errors.New("粘贴已失效，请重新复制文件")
 	}
 	batch := &transferBatch{paths: selection.paths, destination: directory, upload: true, paste: selection}
-	return transferFiles(ctx, s, batch, "", locale)
+	return transferFiles(ctx, s, batch, "")
 }
 
 func (v *Viewer) WriteClipboard(ctx context.Context, id, text string) (bool, error) {

@@ -413,6 +413,21 @@ func (v *Viewer) UploadDrop(ctx context.Context, paths []string, dir, locale str
 	return state.desktop.UploadDrop(ctx, paths, dir, locale)
 }
 
+func (v *Viewer) ResolveUploadConflict(ctx context.Context, id, action string, all bool) error {
+	state, err := v.caller(ctx)
+	if err != nil {
+		return err
+	}
+	s, err := state.desktop.active()
+	if err != nil {
+		return err
+	}
+	if active := s.transfer.Load(); active != nil {
+		active.answerUpload(id, action, all)
+	}
+	return nil
+}
+
 func (v *Viewer) CancelTransfer(ctx context.Context, id string) error {
 	state, err := v.caller(ctx)
 	if err != nil {
@@ -468,7 +483,7 @@ func (v *Viewer) RetryTransfer(ctx context.Context, id, locale string) (Transfer
 	if err != nil {
 		return TransferResult{}, err
 	}
-	return transferFiles(ctx, s, nil, id, locale)
+	return transferFiles(ctx, s, nil, id)
 }
 
 func (v *Viewer) detach(page *mygo.Page) {

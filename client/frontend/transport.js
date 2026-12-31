@@ -58,6 +58,7 @@ export function syncTransport(form) {
   for (const row of form.querySelectorAll('[data-vnc]')) row.hidden = !vnc;
   for (const row of form.querySelectorAll('[data-ssh-tunnel]')) row.hidden = !tunnel;
   for (const row of form.querySelectorAll('[data-ssh]')) row.hidden = !tunnel;
+  form.querySelector('[data-svnc-jump]').hidden = vnc || !fields.svncJump.defaultValue;
   for (const row of form.querySelectorAll('[data-user]')) row.hidden = vnc;
   const canRemember = canSavePasswords();
   form.dataset.keychain = String(canRemember);
@@ -93,18 +94,27 @@ export function syncTransport(form) {
 
 export function setProfile(form, profile) {
   const fields = form.elements;
+  const forward = !profile.transport || profile.transport === 'forward';
+  const protocol = forward || profile.transport === 'vnc' ? 'vnc' : 'svnc';
   // A saved profile omits empty credentials. Replace the previous form values
   // so an open Viewer cannot carry another account's credentials into a retry.
-  const values = { vncUsername: '', vncPassword: '', storedPassword: false, sshPassword: '', storedSSHPassword: false, ...profile };
-  form.dataset.identity = profile.identity || '';
+  const values = {
+    vncUsername: '', vncPassword: '', storedPassword: false, sshPassword: '', storedSSHPassword: false,
+    knownHosts: '', hostKeyAlias: '', ...profile,
+    jump: forward ? profile.jump || '' : '',
+    identity: forward ? profile.identity || '' : '',
+  };
+  form.dataset.identity = values.identity;
+  form.dataset.savedTransport = profile.transport || 'forward';
+  // Only an existing SVNC route can opt into a jump host. Keep its draft separate from the tunnel.
+  fields.svncJump.defaultValue = fields.svncJump.value = protocol === 'svnc' ? profile.jump || '' : '';
+  form.dataset.svncIdentity = protocol === 'svnc' ? profile.identity || '' : '';
   for (const [key, value] of Object.entries(values)) {
     const field = fields[key];
     if (!field) continue;
     if (field.type === 'checkbox') field.checked = value;
     else field.value = value;
   }
-  const forward = !profile.transport || profile.transport === 'forward';
-  const protocol = forward || profile.transport === 'vnc' ? 'vnc' : 'svnc';
   if (fields.protocol) {
     fields.protocol.value = protocol;
     fields.sshTunnel.checked = forward;
@@ -130,6 +140,7 @@ export function profileFromForm(form) {
   const protocol = transport === 'subsystem' ? 'svnc' : 'vnc';
   const tunnel = transport === 'forward';
   const plain = transport === 'vnc';
+  const savedRoute = !plain && transport === form.dataset.savedTransport;
   return {
     transport,
     host: (tunnel ? f.sshHost.value : f.host.value).trim(),
@@ -137,10 +148,10 @@ export function profileFromForm(form) {
     user: plain ? '' : (tunnel ? f.sshUser.value : f.user.value).trim(),
     vncHost: tunnel ? f.host.value.trim() : '',
     vncPort: tunnel ? Number(f.port.value) || defaultPorts.vnc : 0,
-    jump: plain ? '' : f.jump.value.trim(),
-    identity: plain ? '' : f.identity.value.trim(),
-    knownHosts: plain ? '' : f.knownHosts.value.trim(),
-    hostKeyAlias: plain ? '' : f.hostKeyAlias.value.trim(),
+    jump: tunnel ? f.jump.value.trim() : savedRoute ? f.svncJump.value.trim() : '',
+    identity: tunnel ? f.identity.value.trim() : savedRoute ? form.dataset.svncIdentity.trim() : '',
+    knownHosts: savedRoute ? f.knownHosts.value.trim() : '',
+    hostKeyAlias: savedRoute ? f.hostKeyAlias.value.trim() : '',
     storedPassword: protocol === 'vnc' && !f.storedPassword.disabled && f.storedPassword.checked,
     vncPassword: protocol === 'vnc' ? f.vncPassword?.value || '' : '',
     vncUsername: f.vncUsername?.value || '',

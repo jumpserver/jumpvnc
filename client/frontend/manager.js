@@ -22,6 +22,7 @@ let folderID = '';
 let editingServer;
 let editingFolder;
 let deletion;
+let displayedServers = [];
 let listView = true;
 let ready = false;
 let reading = false;
@@ -323,6 +324,7 @@ function render() {
   $('folder-actions').hidden = view !== 'folder' || !folderID;
   const query = $('search').value.trim();
   const { servers, total, matchesElsewhere } = selectServers(library, view, folderID, query, $('sort').value);
+  displayedServers = servers;
   $('servers').hidden = listView;
   $('server-table').hidden = !listView || !servers.length;
   $(listView ? 'servers' : 'server-rows').replaceChildren();
@@ -536,37 +538,38 @@ function confirmDelete(target) {
 
 function confirmSelected(ids) {
   if (!ids.length || mutating || reading) return;
-  if (ids.length === 1) {
-    const server = library.servers.find(item => item.id === ids[0]);
-    if (server) confirmDelete({ kind: 'server', id: server.id, server });
-  } else {
-    confirmDelete({ kind: 'servers', id: ids });
-  }
+  const selected = new Set(ids);
+  const servers = displayedServers.filter(server => selected.has(server.id));
+  if (servers.length !== ids.length) return;
+  if (ids.length === 1) confirmDelete({ kind: 'server', id: ids[0], servers });
+  else confirmDelete({ kind: 'servers', id: ids, servers });
 }
 
 function describeDeletion() {
-  const { kind, id, name, server } = deletion;
+  const { kind, name, servers } = deletion;
   const details = $('confirm-connections');
   details.replaceChildren();
-  details.hidden = kind !== 'server';
-  if (kind === 'server') {
-    $('confirm-title').textContent = t('manager.confirm.deleteConnectionTitle');
-    $('confirm-description').textContent = '';
+  details.hidden = kind === 'folder';
+  if (kind === 'folder') {
+    $('confirm-title').textContent = t('manager.confirm.deleteFolderTitle');
+    $('confirm-description').textContent = t('manager.confirm.deleteFolder', { name });
+    return;
+  }
+  $('confirm-title').textContent = kind === 'server' ? t('manager.confirm.deleteConnectionTitle')
+    : t('manager.confirm.deleteSelectedTitle', { n: servers.length });
+  $('confirm-description').textContent = '';
+  for (const server of servers) {
+    const row = element('li', 'deletion-row');
     const tile = element('span', 'server-icon');
     tile.append(icon('monitor'));
     const info = element('div', 'deletion-info');
     const endpoint = element('div', 'deletion-endpoint', desktopEndpoint(server.profile));
     if (server.profile.jump) endpoint.append(element('div', '', t('manager.card.jump', { jump: server.profile.jump })));
     info.append(element('strong', '', server.name), endpoint);
-    details.append(tile, info, folderTag(server.folderId));
-    details.scrollTop = 0;
-  } else if (kind === 'servers') {
-    $('confirm-title').textContent = t('manager.confirm.deleteSelectedTitle', { n: id.length });
-    $('confirm-description').textContent = t('manager.confirm.deleteSelected');
-  } else {
-    $('confirm-title').textContent = t('manager.confirm.deleteFolderTitle');
-    $('confirm-description').textContent = t('manager.confirm.deleteFolder', { name });
+    row.append(tile, info, folderTag(server.folderId));
+    details.append(row);
   }
+  details.scrollTop = 0;
 }
 
 serverForm.addEventListener('submit', async event => {

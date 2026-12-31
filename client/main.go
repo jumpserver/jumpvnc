@@ -4,7 +4,6 @@ import (
 	"context"
 	_ "embed"
 	"errors"
-	"fmt"
 	"log"
 	"os"
 	"path"
@@ -17,6 +16,7 @@ import (
 )
 
 var transferProgress = mygo.NewEvent[Progress]("transfer-progress")
+var uploadConflictRequested = mygo.NewEvent[*uploadConflict]("upload-conflict")
 
 //go:embed resources/icon.png
 var appIcon []byte
@@ -190,7 +190,7 @@ func (d *Desktop) uploadDialog(ctx context.Context, directory, locale string, fo
 	if err != nil || len(files) == 0 {
 		return TransferResult{}, err
 	}
-	return transferFiles(ctx, s, &transferBatch{paths: files, destination: directory, upload: true}, "", locale)
+	return transferFiles(ctx, s, &transferBatch{paths: files, destination: directory, upload: true}, "")
 }
 
 func (d *Desktop) UploadDrop(ctx context.Context, files []string, directory, locale string) (TransferResult, error) {
@@ -198,34 +198,17 @@ func (d *Desktop) UploadDrop(ctx context.Context, files []string, directory, loc
 	if err != nil {
 		return TransferResult{}, err
 	}
-	return transferFiles(ctx, s, &transferBatch{paths: files, destination: directory, upload: true}, "", locale)
+	return transferFiles(ctx, s, &transferBatch{paths: files, destination: directory, upload: true}, "")
 }
 
-func transferFiles(ctx context.Context, s *session, batch *transferBatch, retryID, locale string) (TransferResult, error) {
+func transferFiles(ctx context.Context, s *session, batch *transferBatch, retryID string) (TransferResult, error) {
 	page := mygo.CallerPage(ctx)
 	prompt := func(name string, moreFiles bool) (uploadChoice, bool, error) {
-		return uploadConflictDialog(mygo.CallerWindow(ctx), locale, name, moreFiles)
+		return s.transfer.Load().askUpload(name, moreFiles, func(q *uploadConflict) error {
+			return uploadConflictRequested.EmitPage(page, q)
+		})
 	}
 	return s.runTransfer(ctx, batch, retryID, prompt, func(p Progress) { transferProgress.EmitPage(page, p) })
-}
-
-func uploadConflictDialog(parent *mygo.Window, locale, name string, moreFiles bool) (uploadChoice, bool, error) {
-	message := fmt.Sprintf("远程文件夹中已存在“%s”", name)
-	buttons := []string{"跳过", "保留两者", "替换"}
-	checkbox := "对所有冲突应用此操作"
-	if locale == "en" {
-		message = fmt.Sprintf("“%s” already exists in the remote folder.", name)
-		buttons = []string{"Skip", "Keep Both", "Replace"}
-		checkbox = "Apply this action to all conflicts"
-	}
-	if !moreFiles {
-		checkbox = ""
-	}
-	answer, err := mygo.Dialog.Message(mygo.MessageOptions{
-		Parent: parent, Type: mygo.MessageQuestion, Message: message, Buttons: buttons, CheckboxLabel: checkbox,
-		DefaultButton: int(skipUpload), CancelButton: int(skipUpload), DestructiveButtons: []int{int(replaceFile)},
-	})
-	return uploadChoice(answer.Button), answer.CheckboxChecked, err
 }
 
 func (d *Desktop) Download(ctx context.Context, remotes []string, locale string) (TransferResult, error) {
@@ -285,7 +268,7 @@ func (d *Desktop) Download(ctx context.Context, remotes []string, locale string)
 	if err != nil || batch.destination == "" {
 		return TransferResult{}, err
 	}
-	return transferFiles(ctx, s, batch, "", locale)
+	return transferFiles(ctx, s, batch, "")
 }
 
 func (d *Desktop) fileSession() (*session, error) {

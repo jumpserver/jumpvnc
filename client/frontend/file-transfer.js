@@ -1,4 +1,4 @@
-import { getLocale, t } from './i18n.js';
+import { getLocale, setI18nText, t } from './i18n.js';
 import { errorText, isFileServiceDenied } from './backend-messages.js';
 import { formatUploadLimit, setFileName } from './file-location.js';
 
@@ -11,8 +11,43 @@ export function fileTransfers($, call, formatSize, onChange, refresh) {
   const retry = $('retry-transfer');
   const reveal = $('reveal-download');
   const reason = $('transfer-error');
+  const dialog = $('upload-conflict');
+  const form = $('conflict-form');
+  const proceed = $('conflict-continue');
   let active;
   let last;
+
+  function syncChoice() {
+    const replace = form.elements.choice.value === 'replace';
+    proceed.classList.toggle('replace', replace);
+    setI18nText(proceed, replace ? 'viewer.files.replaceUpload' : 'viewer.files.continueUpload');
+  }
+  form.addEventListener('change', syncChoice);
+
+  function conflict({ id, transferID, name, moreFiles }, serverName) {
+    const task = active;
+    if (!task?.upload || (task.id && task.id !== transferID) || dialog.open) return;
+    task.id = transferID;
+    form.reset();
+    syncChoice();
+    const path = (task.target === '/' ? '' : task.target) + '/' + name;
+    $('conflict-path').textContent = serverName ? serverName + ' · ' + path : path;
+    $('conflict-apply').hidden = !moreFiles;
+    // Esc leaves returnValue unchanged, including after an earlier confirmation.
+    dialog.returnValue = 'cancel';
+    dialog.addEventListener('close', async () => {
+      if (task !== active) return;
+      const action = dialog.returnValue === 'continue' ? form.elements.choice.value : 'cancel';
+      try {
+        await call('ResolveUploadConflict', id, action, moreFiles && form.elements.all.checked);
+      } catch (error) {
+        if (task !== active) return;
+        cancel.click();
+        window.alert(errorText(error));
+      }
+    }, { once: true });
+    dialog.showModal();
+  }
 
   function transferStatus(upload, running, { fileCount, error, canceled, downloadID, folder, name, count }) {
     if (running && !fileCount) return t('viewer.files.preparing');
@@ -89,6 +124,7 @@ export function fileTransfers($, call, formatSize, onChange, refresh) {
     } finally {
       if (active === task) {
         active = undefined;
+        if (dialog.open) dialog.close('cancel');
         render(last);
         onChange();
       }
@@ -123,6 +159,7 @@ export function fileTransfers($, call, formatSize, onChange, refresh) {
 
   return {
     start,
+    conflict,
     relocalize() { render(active || last); },
     get busy() { return !!active; },
     get reselectMethod() { return last?.result.folder ? 'UploadFolder' : 'UploadDialog'; },
@@ -134,6 +171,7 @@ export function fileTransfers($, call, formatSize, onChange, refresh) {
     },
     reset() {
       active = last = undefined;
+      if (dialog.open) dialog.close('cancel');
       render();
     },
   };

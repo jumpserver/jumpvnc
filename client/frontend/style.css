@@ -25,7 +25,7 @@ button.danger { color: #bc4d4d; border-color: #ebdada; background: #fff; width: 
 button.danger:hover:enabled { background: #fff4f4; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
 
-#session-diagnostics, #control-center, #floating-toolbar, #disconnect-confirm, #credentials-dialog, #connection-dialog, #clipboard-dialog, #connection-view {
+#session-diagnostics, #control-center, #floating-toolbar, #disconnect-confirm, #credentials-dialog, #connection-dialog, #clipboard-dialog, #connection-view, #upload-conflict {
   --accent: #117863;
   --muted: #59676a;
   --border: #dce3e2;
@@ -51,7 +51,7 @@ button.danger:hover:enabled { background: #fff4f4; }
 }
 :is(#control-center, #floating-toolbar, #quality-pane) button:hover:enabled { background: var(--surface); }
 :is(#control-center, #floating-toolbar, #quality-pane) button:enabled:active { background: var(--selected); }
-:is(#session-diagnostics, #control-center, #floating-toolbar, #disconnect-confirm, #credentials-dialog, #connection-dialog, #clipboard-dialog, #connection-view) :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+:is(#session-diagnostics, #control-center, #floating-toolbar, #disconnect-confirm, #credentials-dialog, #connection-dialog, #clipboard-dialog, #connection-view, #upload-conflict) :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 :is(#control-center, #floating-toolbar, #clipboard-dialog, #credentials-endpoint, #connection-view, #diag-quality, #diag-quality-back) svg {
   flex: none; width: 16px; height: 16px; fill: none; stroke: currentColor;
   stroke-linejoin: round; stroke-linecap: round; stroke-width: 1.75;
@@ -637,6 +637,18 @@ body:has(#unlock-prompt[open]) #unlock-dialog { visibility: hidden; }
 
 .dialog-buttons { margin-top: 18px; display: flex; justify-content: end; gap: 8px; }
 #drop-dialog { width: min(400px, 90vw); }
+#upload-conflict { width: min(440px, calc(100vw - 32px)); padding: 20px; border-color: var(--border); box-shadow: var(--shadow); }
+#conflict-title { margin-bottom: 6px; }
+#conflict-path { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; max-height: 6em; overflow: auto; }
+.conflict-options { margin-top: 16px; padding: 4px 12px; background: var(--surface); border-radius: 6px; }
+#upload-conflict label { display: flex; align-items: center; min-height: 32px; gap: 8px; cursor: pointer; color: inherit; }
+#upload-conflict input { width: 15px; height: 15px; margin: 0; padding: 0; accent-color: var(--accent); cursor: pointer; }
+#conflict-apply { margin-top: 8px; }
+#upload-conflict .dialog-buttons { margin-top: 16px; flex-wrap: wrap; }
+#upload-conflict button { min-height: 30px; padding: 4px 12px; font-weight: 500; border-color: var(--border); }
+#upload-conflict .primary { background: var(--accent); border-color: transparent; }
+#upload-conflict .replace { background: #b23d38; }
+#upload-conflict .primary:hover:enabled { filter: brightness(.92); }
 #drop-destination { color: #8993a0; overflow-wrap: anywhere; }
 #drop-files { padding-left: 19px; max-height: 165px; overflow: auto; overflow-wrap: anywhere; line-height: 1.8; }
 #clipboard-dialog { width: min(470px, calc(100vw - 24px)); padding: 12px 16px 16px; border: 0; box-shadow: var(--shadow); }

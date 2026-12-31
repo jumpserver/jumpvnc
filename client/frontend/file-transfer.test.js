@@ -21,6 +21,36 @@ function fixture() {
   return { $, click, calls, refreshed, transfer };
 }
 
+test('Esc on the next conflict cancels the batch without reusing earlier consent', async () => {
+  const { $, calls, transfer } = fixture();
+  const dialog = $('upload-conflict'), form = $('conflict-form');
+  $('conflict-continue').dataset = {};
+  dialog.showModal = () => { dialog.open = true; };
+  dialog.close = () => { dialog.open = false; dialog.dispatchEvent(new Event('close')); };
+  form.reset = () => { form.elements = { choice: { value: 'skip' }, all: { checked: false } }; };
+  const pending = transfer.start('UploadDialog', ['/报表'], '/报表');
+  transfer.conflict({ id: 'a', transferID: 'upload', name: 'a.txt', moreFiles: true }, '服务器');
+  assert.equal($('conflict-path').textContent, '服务器 · /报表/a.txt');
+  assert.equal($('conflict-apply').hidden, false);
+  form.elements.choice.value = 'replace';
+  form.dispatchEvent(new Event('change'));
+  assert.equal($('conflict-continue').textContent, '替换并上传');
+  dialog.returnValue = 'continue';
+  dialog.close();
+  assert.deepEqual(calls[1].args, ['ResolveUploadConflict', 'a', 'replace', false]);
+  calls[1].resolve();
+  transfer.conflict({ id: 'b', transferID: 'upload', name: 'b.txt', moreFiles: false }, '服务器');
+  assert.equal($('conflict-apply').hidden, true);
+  assert.equal(form.elements.choice.value, 'skip');
+  assert.equal($('conflict-continue').textContent, '继续上传');
+  dialog.close();
+  assert.deepEqual(calls[2].args, ['ResolveUploadConflict', 'b', 'cancel', false]);
+  calls[2].resolve();
+  calls[0].resolve({ count: 1, fileCount: 2, canceled: true });
+  await pending;
+  assert.equal($('transfer-message').textContent, '已取消上传');
+});
+
 test('completed downloads reveal only the saved name and a native transfer ID', async t => {
   const { $, calls, click, transfer } = fixture();
   const pending = transfer.start('Download', [['/remote.txt']], '/');

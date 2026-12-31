@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"golang.org/x/crypto/ssh"
@@ -197,8 +198,10 @@ type transferBatch struct {
 }
 
 type activeTransfer struct {
-	id     string
-	cancel context.CancelFunc
+	id       string
+	cancel   context.CancelFunc
+	done     <-chan struct{}
+	conflict atomic.Pointer[uploadConflict]
 	transferPacer
 }
 
@@ -217,6 +220,49 @@ const (
 )
 
 type uploadPrompt func(name string, moreFiles bool) (choice uploadChoice, applyAll bool, err error)
+
+type uploadConflict struct {
+	ID         string `json:"id"`
+	TransferID string `json:"transferID"`
+	Name       string `json:"name"`
+	MoreFiles  bool   `json:"moreFiles"`
+	answer     chan uploadAnswer
+}
+
+type uploadAnswer struct {
+	action string
+	all    bool
+}
+
+func (a *activeTransfer) askUpload(name string, more bool, show func(*uploadConflict) error) (uploadChoice, bool, error) {
+	q := &uploadConflict{ID: rand.Text(), TransferID: a.id, Name: name, MoreFiles: more, answer: make(chan uploadAnswer, 1)}
+	a.conflict.Store(q)
+	defer a.conflict.Store(nil)
+	if err := show(q); err != nil {
+		return 0, false, err
+	}
+	select {
+	case <-a.done:
+	case answer := <-q.answer:
+		switch answer.action {
+		case "skip":
+			return skipUpload, more && answer.all, nil
+		case "keep":
+			return keepBoth, more && answer.all, nil
+		case "replace":
+			return replaceFile, more && answer.all, nil
+		}
+	}
+	return 0, false, context.Canceled
+}
+
+// A delayed answer must never authorize replacement of the next file.
+func (a *activeTransfer) answerUpload(id, action string, all bool) {
+	q := a.conflict.Load()
+	if q != nil && q.ID == id && a.conflict.CompareAndSwap(q, nil) {
+		q.answer <- uploadAnswer{action, all}
+	}
+}
 
 // Match KoKo's "report (1).txt" convention without treating ".env" as an extension.
 func numberedName(name string, index int) string {
@@ -245,7 +291,7 @@ func (s *session) runTransfer(ctx context.Context, batch *transferBatch, retryID
 	var result TransferResult
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	active := &activeTransfer{id: rand.Text(), cancel: cancel}
+	active := &activeTransfer{id: rand.Text(), cancel: cancel, done: ctx.Done()}
 	if !s.transfer.CompareAndSwap(nil, active) {
 		return result, errors.New("另一个传输正在进行")
 	}

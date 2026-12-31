@@ -11,10 +11,10 @@ function field(value = '') {
 }
 function fixture() {
   const elements = Object.fromEntries(['protocol', 'transport', 'host', 'port', 'user', 'sshTunnel', 'sshHost', 'sshPort', 'sshUser',
-    'jump', 'identity', 'knownHosts', 'hostKeyAlias', 'storedPassword', 'vncUsername', 'vncPassword', 'sshPassword', 'storedSSHPassword'].map(name => [name, field()]));
+    'jump', 'svncJump', 'identity', 'knownHosts', 'hostKeyAlias', 'storedPassword', 'vncUsername', 'vncPassword', 'sshPassword', 'storedSSHPassword'].map(name => [name, field()]));
   elements.sshTunnel.type = elements.storedPassword.type = elements.storedSSHPassword.type = 'checkbox';
   const advanced = { open: false };
-  const rows = Object.fromEntries(['data-vnc', 'data-access-password', 'data-ssh-tunnel', 'data-user', 'data-ssh'].map(name => [name, { hidden: false }]));
+  const rows = Object.fromEntries(['data-vnc', 'data-access-password', 'data-ssh-tunnel', 'data-user', 'data-ssh', 'data-svnc-jump'].map(name => [name, { hidden: false }]));
   return { elements, rows, dataset: {}, querySelector: selector => selector === '.connection-advanced' ? advanced : rows[selector.slice(1, -1)],
     querySelectorAll: selector => [rows[selector.slice(1, -1)]] };
 }
@@ -133,6 +133,51 @@ assert.equal(controls.folderId.value, 'production');
 for (const saved of [plain, tunnel, { ...tunnel, transport: undefined }]) {
   setProfile(manager, saved);
   assert.deepEqual(profileFromForm(manager), { ...saved, transport: saved.transport || 'forward' });
+}
+
+// Both forms must keep the two SSH routes independent, including a detour through direct VNC.
+for (const edit of [manager, form]) {
+  const f = edit.elements;
+  function select(transport) {
+    if (f.protocol) {
+      f.protocol.value = transport === 'subsystem' ? 'svnc' : 'vnc';
+      f.sshTunnel.checked = transport === 'forward';
+    } else f.transport.value = transport;
+    syncTransport(edit);
+    return profileFromForm(edit);
+  }
+  const forward = { ...tunnel, jump: 'tunnel-hop', identity: '/tunnel-key', knownHosts: '/hosts', hostKeyAlias: 'gateway' };
+  setProfile(edit, forward);
+  f.sshPassword.value = 'temporary';
+  for (const transport of ['subsystem', 'vnc']) {
+    const target = select(transport);
+    assert.equal(edit.rows['data-svnc-jump'].hidden, true);
+    for (const key of ['jump', 'identity', 'knownHosts', 'hostKeyAlias', 'sshPassword']) assert.equal(target[key], '');
+  }
+  assert.deepEqual(select('forward'), forward);
+
+  setProfile(edit, { ...p, jump: 'managed-hop' });
+  assert.equal(edit.rows['data-svnc-jump'].hidden, false);
+  assert.equal(f.svncJump.value, 'managed-hop');
+  f.svncJump.value = 'new-hop';
+  const other = select('forward');
+  assert.equal(edit.rows['data-svnc-jump'].hidden, true);
+  assert.equal(other.jump, '');
+  assert.equal(other.identity, '');
+  f.jump.value = 'separate-hop';
+  f.identity.value = '/separate-key';
+  const managed = select('subsystem');
+  assert.equal(managed.jump, 'new-hop');
+  f.svncJump.value = '';
+  assert.equal(select('forward').identity, '/separate-key');
+  assert.equal(profileFromForm(edit).jump, 'separate-hop');
+  assert.deepEqual(select('subsystem'), { ...managed, jump: '' });
+  for (const key of ['identity', 'knownHosts', 'hostKeyAlias']) assert.equal(managed[key], p[key]);
+
+  setProfile(edit, { transport: 'subsystem', host: 'fresh', port: 5922, user: 'user' });
+  assert.equal(edit.rows['data-svnc-jump'].hidden, true);
+  assert.equal(select('forward').jump, '');
+  assert.equal(select('subsystem').identity, '');
 }
 
 // An open Viewer reloads the saved profile on reconnect. Optional credential
