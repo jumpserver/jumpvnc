@@ -1,3 +1,5 @@
+[← JumpVNC](../readmes/README.zh-hans.md) · [服务端指南](server.md) · [连接信息](#查看连接信息) · [升级](#升级与改密) · [服务](#服务与配置)
+
 # Linux 安装与管理
 
 下载对应架构的 JumpVNC Server tar.gz，解压后在已登录的图形桌面（X11 或 Wayland）终端运行 `bash install.sh`。以当前桌面用户运行，脚本会按需请求 sudo 权限，不需要 Go、Node.js 或编译工具。
@@ -21,7 +23,7 @@
 
 ## 画面水印
 
-在服务端配置中按[画面水印说明](../readmes/README.zh-hans.md#画面水印)开启，保存后当前直连会话自动刷新。新版 NEC 通过 SVNC 传入的 Core 水印配置优先。内置后端使用 Pango 和 Cairo 渲染系统字体，显示中文建议安装 `fonts-noto-cjk`。
+在服务端配置中按[画面水印说明](watermark.md)开启，保存后当前直连会话自动刷新。新版 NEC 通过 SVNC 传入的 Core 水印配置优先。内置后端使用 Pango 和 Cairo 渲染系统字体，显示中文建议安装 `fonts-noto-cjk`。
 
 ## 查看连接信息
 
@@ -79,3 +81,5 @@ systemctl --user daemon-reload
 ```
 
 程序由系统安装，可能由多个桌面用户共用；上述步骤保留程序、配置、凭据及用户文件。
+
+[返回首页](../readmes/README.zh-hans.md)

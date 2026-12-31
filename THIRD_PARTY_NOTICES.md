@@ -1,3 +1,5 @@
+[← JumpVNC](README.md) · [GPLv3](LICENSE)
+
 # Third-party notices
 
 JumpVNC is distributed under the GNU General Public License version 3; see
@@ -26,3 +28,5 @@ same release includes the corresponding source and vendored dependencies.
 Windows Server packages also include the pinned desktop dependency sources
 and their license texts under `sources/` and `licenses/`. The license text for
 noVNC is included in the Viewer application's resources on all platforms.
+
+[Back to README](README.md)

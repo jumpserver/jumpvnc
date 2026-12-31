@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="306" height="64" viewBox="0 0 306 64">
+<title>JumpVNC</title>
+<g fill="#22917b">
+  <rect x="2" y="4" width="57" height="43" rx="7"/>
+  <path d="M26 45h9v8h9a3 3 0 0 1 0 6H17a3 3 0 0 1 0-6h9Z"/>
+  <path d="M16 29v8h9m-9 0 11-11m9-11h9v9m0-9L34 26" fill="none" stroke="white" stroke-width="4.8" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<text x="72" y="48" font-family="Avenir Next, Segoe UI, Arial, sans-serif" letter-spacing="-1.5" font-weight="800" font-size="46" textLength="230" lengthAdjust="spacingAndGlyphs" fill="#22917b">JumpVNC</text>
+</svg>

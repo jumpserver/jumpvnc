@@ -1,6 +1,6 @@
 # JumpVNC Server Windows 桌面后端
 
-日常部署请使用 [项目首页的双击安装方式](../../readmes/README.zh-hans.md#windows双击安装)。本页保留后端构建、手动部署和协议验收细节。
+日常部署请使用 [Windows 安装说明](../../docs/server.md#windows)。本页保留后端构建、手动部署和协议验收细节。
 
 `svnc-desktop.exe` 使用 LibVNCServer 0.9.15 和 libjpeg-turbo，默认只共享当前登录用户的主屏，优先使用 DXGI Desktop Duplication。Go Agent 管理后端生命周期，并提供 SSH 转发、SFTP、授权和审计。文件传输只使用 SFTP，后端禁用 UltraVNC 文件传输，不编译 TightVNC 文件扩展。
 
