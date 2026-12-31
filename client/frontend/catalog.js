@@ -1,9 +1,21 @@
 import { getLocale, t } from './i18n.js';
 
+function displayHost(host) {
+  return host.includes(':') && !host.startsWith('[') ? `[${host}]` : host;
+}
+
+export function catalogEndpoint(profile) {
+  if (profile.transport === 'vnc') return { host: displayHost(profile.host), port: profile.port, protocol: 'VNC' };
+  if (profile.transport === 'subsystem') {
+    const user = profile.user ? profile.user + '@' : '';
+    return { host: user + displayHost(profile.host), port: profile.port, protocol: 'SVNC' };
+  }
+  return { host: displayHost(profile.vncHost || '127.0.0.1'), port: profile.vncPort, protocol: t('manager.card.tunnel') };
+}
+
 function matchesEndpoint(word, host, port) {
   if (!port) return false;
-  if (host.includes(':') && !host.startsWith('[')) host = `[${host}]`;
-  return word === String(port) || word === `${host}:${port}`.toLocaleLowerCase();
+  return word === String(port) || word === `${displayHost(host)}:${port}`.toLocaleLowerCase();
 }
 
 // Pure catalog selection shared by the UI and tests.
