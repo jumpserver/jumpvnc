@@ -1021,6 +1021,7 @@ const transfers = fileTransfers($, fileService.request, formatSize, syncControls
   if (connected && directory === target) readDirectory(target);
 });
 window.mygo.on('transfer-progress', transfers.progress);
+window.mygo.on('upload-conflict', event => transfers.conflict(event, serverName));
 
 // Translate the current view in place. Reopening a panel or reading the
 // directory again would lose edits, selections and in-flight transfers.

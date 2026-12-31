@@ -502,6 +502,7 @@
               <label data-user><span data-i18n="viewer.connection.sshUser">SSH 用户名</span><input name="user" placeholder="vncuser" autocomplete="off"></label>
               <label data-access-password><span data-i18n="manager.dialog.sshPassword">连接密码</span><input name="sshPassword" type="password" autocomplete="off" placeholder="连接时输入" data-i18n-placeholder="manager.dialog.sshPasswordPlaceholder"></label>
               <label class="checkbox-row wide remember" data-access-password><input name="storedSSHPassword" type="checkbox"><span data-i18n="manager.dialog.saveSshPassword">保存连接密码</span></label>
+              <label class="wide" data-svnc-jump hidden><span data-i18n="viewer.connection.jump">SSH 跳板机</span><input name="svncJump" autocomplete="off" placeholder="可选" data-i18n-placeholder="viewer.connection.jumpPlaceholder"></label>
               <details class="wide connection-advanced" data-ssh hidden>
                 <summary data-i18n="viewer.connection.advanced">高级设置</summary>
                 <div class="fields">
@@ -535,6 +536,22 @@
           <button type="button" id="clipboard-send" data-i18n="viewer.clipboard.send">发送到远端</button>
         </div>
       </footer>
+    </form>
+  </dialog>
+  <dialog id="upload-conflict" aria-labelledby="conflict-title" aria-describedby="conflict-path">
+    <form method="dialog" id="conflict-form">
+      <h2 id="conflict-title" data-i18n="viewer.files.conflict">如何处理同名文件？</h2>
+      <p id="conflict-path" dir="auto"></p>
+      <div class="conflict-options" role="radiogroup" aria-labelledby="conflict-title">
+        <label><input type="radio" name="choice" value="skip" checked><span data-i18n="viewer.files.skip">跳过此文件</span></label>
+        <label><input type="radio" name="choice" value="keep"><span data-i18n="viewer.files.keepBoth">保留两者</span></label>
+        <label><input type="radio" name="choice" value="replace"><span data-i18n="viewer.files.replace">替换远程文件</span></label>
+      </div>
+      <label id="conflict-apply"><input type="checkbox" name="all"><span data-i18n="viewer.files.applyAll">对所有冲突应用此操作</span></label>
+      <div class="dialog-buttons">
+        <button value="cancel" autofocus data-i18n="viewer.files.cancelUpload">取消上传</button>
+        <button value="continue" id="conflict-continue" class="primary" data-i18n="viewer.files.continueUpload">继续上传</button>
+      </div>
     </form>
   </dialog>
   <dialog id="drop-dialog">

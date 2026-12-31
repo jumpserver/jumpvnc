@@ -255,6 +255,52 @@ func TestRetryFailedBatchDownload(t *testing.T) {
 	}
 }
 
+func TestCancelUploadConflictStopsBatchAndRetryAsksAgain(t *testing.T) {
+	s := uploadTestSession(t, sftp.InMemHandler())
+	seedTransferFile(t, s, "/duplicate")
+	dir := t.TempDir()
+	paths := []string{filepath.Join(dir, "first"), filepath.Join(dir, "duplicate"), filepath.Join(dir, "last")}
+	for _, name := range paths {
+		if err := os.WriteFile(name, []byte("local"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	batch := &transferBatch{paths: paths, upload: true, destination: "/"}
+	var previous string
+	prompt := func(name string, more bool) (uploadChoice, bool, error) {
+		active := s.transfer.Load()
+		return active.askUpload(name, more, func(q *uploadConflict) error {
+			if !q.MoreFiles || q.Name != "duplicate" || q.TransferID != active.id {
+				t.Fatalf("unexpected conflict: %+v", q)
+			}
+			if previous == "" {
+				previous = q.ID
+				active.answerUpload(q.ID, "cancel", true)
+			} else {
+				active.answerUpload(previous, "replace", true)
+				active.answerUpload(q.ID, "keep", false)
+			}
+			return nil
+		})
+	}
+	result, err := s.runTransfer(t.Context(), batch, "", prompt, func(Progress) {})
+	if err != nil || !result.Canceled || result.Error != "" || result.Count != 1 || result.Skipped != 0 || result.RetryID == "" {
+		t.Fatalf("cancel: %+v, %v", result, err)
+	}
+	if _, err := s.files.Stat("/last"); !os.IsNotExist(err) {
+		t.Fatalf("unexpected last file: %v", err)
+	}
+	retry, err := s.runTransfer(t.Context(), nil, result.RetryID, prompt, func(Progress) {})
+	if err != nil || retry.Count != 3 || retry.RetryID != "" {
+		t.Fatalf("retry: %+v, %v", retry, err)
+	}
+	for name, size := range map[string]int64{"/first": 5, "/duplicate": 10, "/duplicate (1)": 5, "/last": 5} {
+		if info, err := s.files.Stat(name); err != nil || info.Size() != size {
+			t.Fatalf("%s: %v, %v", name, info, err)
+		}
+	}
+}
+
 func TestApplyUploadChoiceToAllConflicts(t *testing.T) {
 	dir := t.TempDir()
 	folder, empty := filepath.Join(dir, "docs"), filepath.Join(dir, "empty")

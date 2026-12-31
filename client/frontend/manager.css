@@ -313,8 +313,13 @@ input[type="checkbox"] { accent-color: var(--accent); }
 #confirm-description { color: var(--muted); font-size: 12px; line-height: 1.8; margin-top: 15px; overflow-wrap: anywhere; }
 #confirm-dialog:has(#confirm-connections:not([hidden])) { width: min(406px, calc(100vw - 48px)); padding: 20px; color: #233132; border: 1px solid #dce3e2; border-radius: 12px; box-shadow: 0 12px 32px #07152330, 0 2px 6px #07152320; }
 #confirm-form:has(#confirm-connections:not([hidden])) h2 { font-size: 15px; line-height: 1.45; overflow-wrap: anywhere; }
-#confirm-connections { margin-top: 16px; border-radius: 6px; max-height: 45dvh; overflow: auto; line-height: 1.45; overflow-wrap: anywhere; background: #f1f4f4; }
+#confirm-connections { margin: 16px 0 0; padding: 0; border-radius: 6px; max-height: 45dvh; overflow: auto; line-height: 1.45; overflow-wrap: anywhere; background: #f1f4f4; }
+#confirm-dialog:has(#confirm-connections > :nth-child(2)) { width: min(450px, calc(100vw - 48px)); }
+#confirm-connections:has(> :nth-child(2)) { max-height: min(246px, 45dvh); }
 .deletion-row { display: grid; grid-template-columns: auto minmax(0, 1fr) fit-content(36%); align-items: center; gap: 10px; padding: 12px; }
+.deletion-row + .deletion-row { border-top: 1px solid var(--line); }
+.deletion-row:not(:only-child) { padding-block: 10px; }
+.deletion-row:not(:only-child) .deletion-endpoint { color: var(--muted); font-size: 12px; }
 .deletion-row .server-icon { width: 32px; height: 32px; border-radius: 6px; background: #e5f0ee; color: #117863; }
 .deletion-row .server-icon .icon { width: 18px; height: 18px; stroke-width: 1.75; }
 .deletion-row .folder-tag { color: inherit; font-size: 13px; }

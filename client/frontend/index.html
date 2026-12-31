@@ -200,6 +200,7 @@
           <label class="server-row"><span data-i18n="manager.dialog.sshPassword">连接密码</span><input name="sshPassword" type="password" autocomplete="new-password" placeholder="连接时输入" data-i18n-placeholder="manager.dialog.sshPasswordPlaceholder"></label>
           <label class="checkbox-row remember"><input name="storedSSHPassword" type="checkbox"><span data-i18n="viewer.credentials.rememberPassword">记住密码</span></label>
         </div>
+        <label class="server-row" data-svnc-jump hidden><span data-i18n="manager.dialog.jump">SSH 跳板机</span><input name="svncJump" placeholder="可选" data-i18n-placeholder="manager.dialog.jumpPlaceholder" autocomplete="off"></label>
         <details id="ssh-options" data-ssh hidden>
           <summary><svg class="icon" aria-hidden="true"><use href="#i-back"/></svg><span data-i18n="manager.dialog.advanced">跳板机与私钥</span></summary>
           <label class="server-row"><span data-i18n="manager.dialog.jump">SSH 跳板机</span><input name="jump" placeholder="可选" data-i18n-placeholder="manager.dialog.jumpPlaceholder" autocomplete="off"></label>
@@ -224,7 +225,7 @@
   <dialog id="confirm-dialog" aria-labelledby="confirm-title" aria-describedby="confirm-connections confirm-description">
     <form id="confirm-form">
       <h2 id="confirm-title">删除连接？</h2>
-      <div id="confirm-connections" class="deletion-row" hidden></div>
+      <ul id="confirm-connections" hidden></ul>
       <p id="confirm-description"></p>
       <p id="confirm-error" class="form-error" role="alert" hidden></p>
       <div class="dialog-buttons">
