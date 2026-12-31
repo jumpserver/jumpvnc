@@ -3,13 +3,16 @@ package main
 import "github.com/jumpserver/jumpvnc/internal/config"
 
 type clipboardPage struct {
-	copy, paste, hint, notice, save uintptr
-	saved                           *config.ClipboardPolicy
+	copy, paste, hint    uintptr
+	saved                *config.ClipboardPolicy
+	viewOnly, maskedCopy bool
 }
 
 func (t *windowsTray) refreshClipboardSettings(cfg config.Config, err error) {
 	p := &t.panel.clipboard
 	p.saved = nil
+	p.viewOnly = cfg.VNC.ViewOnly
+	p.maskedCopy = p.viewOnly && cfg.VNC.ConfirmationEnabled() && !cfg.VNC.DisableClipboardToLocal
 	hint := ""
 	switch {
 	case err != nil:
@@ -30,39 +33,8 @@ func (t *windowsTray) refreshClipboardSettings(cfg config.Config, err error) {
 	setControlText(p.hint, hint)
 	setPanelCheck(p.copy, p.saved != nil && p.saved.ToLocal, p.saved != nil && !(cfg.VNC.ViewOnly && cfg.VNC.ConfirmationEnabled()))
 	setPanelCheck(p.paste, p.saved != nil && p.saved.ToRemote, p.saved != nil && !cfg.VNC.ViewOnly)
-	t.updateClipboardSave()
 }
 
 func (p *clipboardPage) selected() config.ClipboardPolicy {
 	return config.ClipboardPolicy{ToLocal: panelChecked(p.copy), ToRemote: panelChecked(p.paste)}
-}
-
-func (t *windowsTray) updateClipboardSave() {
-	p := &t.panel.clipboard
-	changed := p.saved != nil && p.selected() != *p.saved
-	setControlEnabled(p.save, changed && t.canApplyPanelSettings())
-	notice := ""
-	if changed && t.service.canStop() {
-		notice = "保存后将重启服务，当前连接会断开。"
-	}
-	setControlText(p.notice, notice)
-}
-
-func (t *windowsTray) saveClipboardSettings() {
-	p := &t.panel.clipboard
-	if p.saved == nil || !t.canApplyPanelSettings() {
-		return
-	}
-	policy := p.selected()
-	if policy == *p.saved {
-		return
-	}
-	if err := updateProtectedFile(t.configPath, func(original []byte) ([]byte, error) {
-		return config.WithClipboardSettings(original, *p.saved, policy)
-	}); err != nil {
-		showTrayError(t.panel.window, "无法保存剪贴板权限", err)
-		return
-	}
-	t.refreshPanelSettings(false)
-	t.applyPanelSettings()
 }

@@ -20,6 +20,12 @@ import (
 	"golang.org/x/sys/windows"
 )
 
+func TestRemoteUnknownSession(t *testing.T) {
+	if count, desktop := remoteMonitors(0, false); count != 0 || desktop != "" {
+		t.Fatalf("unknown session inherited local displays: %d %q", count, desktop)
+	}
+}
+
 // This opt-in acceptance runs in the interactive manager's Windows session.
 // Only desktop channels created here may be selected for disconnection.
 func TestInstalledRemoteConnections(t *testing.T) {

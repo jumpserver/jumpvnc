@@ -88,7 +88,7 @@ func (s *Server) relayVNC(ctx context.Context, channel desktopStream, backend de
 	download := io.TeeReader(backend.TCPConn, &unlock.proof)
 	if s.Connections != nil {
 		peer, _ := ctx.Value(peerKey{}).(desktopPeer)
-		untrack := s.Connections.track(peer, backend.CurrentSessionID, viewOnly, &unlock.proof, cancel)
+		untrack := s.Connections.track(peer, backend.CurrentSessionID, viewOnly, s.remoteAccess(ctx, peer), &unlock.proof, cancel)
 		defer untrack()
 	}
 	if requests != nil {

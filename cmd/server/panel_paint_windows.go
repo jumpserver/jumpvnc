@@ -70,7 +70,7 @@ func panelRoundedSurface(dc uintptr, r panelRect, fill, border, radius uintptr) 
 	panelSelect.Call(dc, oldPen)
 }
 
-func drawServerAction(d *panelDrawItem, primary, focus bool) {
+func drawServerButtonSurface(d *panelDrawItem, primary, focus bool) uintptr {
 	bg, border, fg := uintptr(panelWhite), uintptr(serverDivider), uintptr(serverText)
 	switch {
 	case d.State&4 != 0: // ODS_DISABLED
@@ -97,6 +97,12 @@ func drawServerAction(d *panelDrawItem, primary, focus bool) {
 		inner := panelRect{r.Left + 1, r.Top + 1, r.Right - 1, r.Bottom - 1}
 		panelRoundedSurface(d.DC, inner, bg, border, 5)
 	}
+	return fg
+}
+
+func drawServerAction(d *panelDrawItem, primary, focus bool) {
+	fg := drawServerButtonSurface(d, primary, focus)
+	r := d.Rect
 	font, _, _ := sendMessage.Call(d.Window, 0x0031, 0, 0) // WM_GETFONT
 	prev, _, _ := panelSelect.Call(d.DC, font)
 	panelTextMode.Call(d.DC, 1)
@@ -116,17 +122,17 @@ func (p *managementWindow) paintBackground(dc uintptr) {
 		panelFill(dc, panelRect{54, 205, bounds.Right - 54, 206}, panelLine)
 		return
 	}
-	panelFill(dc, panelRect{0, panelHeaderHeight, panelSidebarWidth, bounds.Bottom}, panelSide)
-	panelFill(dc, panelRect{panelSidebarWidth - 1, panelHeaderHeight, panelSidebarWidth, bounds.Bottom}, panelLine)
-	if p.layout.current == idSectionConfirm {
-		for _, y := range []int32{187, 249, 311, 374} {
-			panelFill(dc, panelRect{268, y, bounds.Right - 40, y + 1}, serverDivider)
-		}
-	} else if p.layout.current == idSectionClipboard {
-		panelFill(dc, panelRect{268, 200, bounds.Right - 40, 201}, serverDivider)
-	} else if p.layout.current == idSectionWatermark {
-		panelFill(dc, panelRect{268, 211, bounds.Right - 40, 212}, serverDivider)
-		panelFill(dc, panelRect{268, 374, bounds.Right - 40, 375}, serverDivider)
+	d := &p.layout.directory
+	sidebar := int32(panelSidebarWidth)
+	if d.active && d.width == bounds.Right {
+		sidebar = 0
+	} else {
+		panelFill(dc, panelRect{0, panelHeaderHeight, sidebar, bounds.Bottom}, panelSide)
+		panelFill(dc, panelRect{sidebar - 1, panelHeaderHeight, sidebar, bounds.Bottom}, panelLine)
+	}
+	if d.footer {
+		y := panelHeaderHeight + d.height
+		panelFill(dc, panelRect{sidebar, y, bounds.Right, y + 1}, serverDivider)
 	}
 }
 
@@ -135,22 +141,37 @@ func (p *managementWindow) controlBrush(dc, h uintptr) uintptr {
 	if p.layout.side[h] {
 		bg = panelSide
 	}
-	if p.layout.headings[h] || h == p.remote.info {
+	if p.layout.headings[h] {
 		fg = panelInk
 	}
-	if p.layout.current == idSectionConfirm && !p.layout.side[h] {
+	page := p.layout.current
+	if p.layout.directory.active {
+		for _, c := range p.layout.controls {
+			if c.handle == h {
+				page = c.page
+				break
+			}
+		}
+	}
+	if page == idSectionAccess && !p.layout.side[h] && h != p.status {
+		fg = serverSecondary
+		if p.layout.headings[h] {
+			fg = serverText
+		}
+	}
+	if page == idSectionConfirm && !p.layout.side[h] {
 		fg = serverText
-		if h == p.sessionHint || h == p.monitorHint || h == p.monitorNotice || h == p.confirmHint || h == p.confirmWaitHint {
+		if h == p.sessionHint || h == p.monitorHint || h == p.confirmHint || h == p.confirmWaitHint {
 			fg = serverSecondary
 		}
 	}
-	if p.layout.current == idSectionClipboard && !p.layout.side[h] && h != p.status {
+	if page == idSectionClipboard && !p.layout.side[h] && h != p.status {
 		fg = serverSecondary
 		if p.layout.headings[h] || h == p.clipboard.copy || h == p.clipboard.paste {
 			fg = serverText
 		}
 	}
-	if p.layout.current == idSectionWatermark && !p.layout.side[h] && h != p.status {
+	if page == idSectionWatermark && !p.layout.side[h] && h != p.status {
 		fg = serverText
 		if h == p.watermark.hint {
 			fg = serverSecondary
@@ -159,8 +180,8 @@ func (p *managementWindow) controlBrush(dc, h uintptr) uintptr {
 			fg = serverDanger
 		}
 	}
-	if h == p.status && controlText(h) == "服务 · 运行中" {
-		fg = panelGreen
+	if h == p.settingsNotice && p.layout.directory.warn {
+		fg = serverDanger
 	}
 	if h == p.about.status {
 		fg = panelInk
@@ -213,12 +234,56 @@ func (p *managementWindow) updateFocusCue(msg windowMessage) {
 }
 
 func (p *managementWindow) drawItem(d *panelDrawItem) bool {
+	if d.Type == 5 && d.ID == idPanelStatus {
+		dc, r := d.DC, d.Rect
+		panelFill(dc, r, panelWhite)
+		panelTextMode.Call(dc, 1)
+		prev, _, _ := panelSelect.Call(dc, p.layout.bodyFont)
+		label := controlText(d.Window)
+		panelText(dc, label, r, serverText, 0x26)
+		x := r.Right - int32(panelTextWidth(d.Window, p.layout.bodyFont, label)) - 8
+		y := (r.Top + r.Bottom) / 2
+		panelRoundedSurface(dc, panelRect{x - 8, y - 4, x, y + 4}, p.statusDot, p.statusDot, 4)
+		panelSelect.Call(dc, prev)
+		return true
+	}
+	if d.Type == 5 && d.ID == idSettingsEffect {
+		p.drawSettingsEffect(d.DC, d.Rect)
+		return true
+	}
+	if d.Type == 4 && d.ID >= idFoldBase {
+		page := uintptr(d.ID) - idFoldBase
+		if p.layout.directory.folds[page] == d.Window {
+			p.drawFold(d, page)
+			return true
+		}
+	}
+	if d.Type == 4 && (d.ID == idAccessPassword || d.ID >= idAccessAddress && d.ID <= idAccessUser) {
+		fg := drawServerButtonSurface(d, false, p.layout.keyboardFocus)
+		icon := "\ue8c8" // Copy
+		if p.access.copied == d.Window {
+			icon, fg = "\ue73e", serverPrimary
+		}
+		prev, _, _ := panelSelect.Call(d.DC, p.layout.remoteIcons)
+		panelTextMode.Call(d.DC, 1)
+		panelText(d.DC, icon, d.Rect, fg, 0x25)
+		panelSelect.Call(d.DC, prev)
+		return true
+	}
+	if d.Type == 5 && (d.ID == idRemoteTitle || d.ID == idRemoteSelected) { // ODT_STATIC
+		p.drawRemote(d)
+		return true
+	}
+	if d.Type == 5 && d.ID == idWatermarkPreview {
+		p.watermark.sample.paint(d, &p.layout)
+		return true
+	}
 	if d.Type == 4 && d.ID == idWatermarkPick {
 		drawServerAction(d, false, p.layout.keyboardFocus)
 		panelRoundedSurface(d.DC, panelRect{10, 8, 26, 24}, uintptr(p.watermark.colorRef()), serverDivider, 3)
 		return true
 	}
-	if d.Type == 4 && (d.ID == idConfirmSave || d.ID == idClipboardSave || d.ID == idWatermarkSave) {
+	if d.Type == 4 && (d.ID == idSettingsSave || d.ID == idSSHSave) {
 		drawServerAction(d, true, p.layout.keyboardFocus)
 		return true
 	}
@@ -257,7 +322,14 @@ func (p *managementWindow) drawItem(d *panelDrawItem) bool {
 		if name == "" {
 			name = "桌面连接"
 		}
+		if icon := remoteModeIcon(remoteMode(row)); icon != "" {
+			panelSelect.Call(d.DC, p.layout.remoteIcons)
+			panelText(d.DC, icon, top, fg, 0x26)
+			panelSelect.Call(d.DC, p.layout.bodyFont)
+			top.Right -= 22
+		}
 		panelText(d.DC, name, top, fg, 0x24)
+		top.Right = r.Right - 8
 		top.Top = r.Top + 30
 		top.Bottom = r.Bottom - 4
 		panelText(d.DC, row.Address, top, panelMuted, 0x24)
@@ -271,7 +343,7 @@ func (p *managementWindow) drawItem(d *panelDrawItem) bool {
 		panelFill(d.DC, panelRect{r.Left + 4, r.Bottom - 7, r.Right - 4, r.Bottom - 6}, fg)
 	} else {
 		id := uintptr(d.ID)
-		section := id == idSectionService || id == idSectionConfirm || id == idSectionFiles || id == idSectionClipboard || id == idSectionAccess || id == idSectionAdvanced || id == idSectionWatermark
+		section := isSettingsPage(id) && !detailPage(id)
 		tab := id == menuConnections || id == idRemoteBack || id == menuAbout
 		selected := id == p.layout.current || (id == idRemoteBack && p.layout.current != menuConnections && p.layout.current != menuAbout)
 		if id == idSectionAdvanced && p.layout.current >= idSectionSSH && p.layout.current <= idSectionPassword {
@@ -279,6 +351,9 @@ func (p *managementWindow) drawItem(d *panelDrawItem) bool {
 		}
 		if section {
 			bg = panelSide
+			if p.layout.directory.folded && p.layout.directory.collapsed {
+				selected = false
+			}
 		}
 		if selected {
 			bg = panelMint
@@ -293,7 +368,7 @@ func (p *managementWindow) drawItem(d *panelDrawItem) bool {
 		border := bg
 		if !tab && !section {
 			border = panelLine
-			if (id == idSSHSave || id == idPasswordSave || id == idRootSave) && d.State&4 == 0 {
+			if id == idPasswordSave && d.State&4 == 0 {
 				bg, border, fg = panelGreen, panelGreen, panelWhite
 			}
 			if id == idCheckUpdate && p.about.download && d.State&4 == 0 {
@@ -320,6 +395,16 @@ func (p *managementWindow) drawItem(d *panelDrawItem) bool {
 		if section {
 			r.Left += 14
 			flags = 0x24
+			if p.layout.directory.folded && p.layout.directory.active {
+				panelSelect.Call(d.DC, p.layout.remoteIcons)
+				panelText(d.DC, foldIcon(id), r, fg, flags)
+				panelSelect.Call(d.DC, p.layout.bodyFont)
+				r.Left += 28
+			}
+			if p.layout.directory.modified[id] {
+				y := (r.Bottom + r.Top) / 2
+				panelRoundedSurface(d.DC, panelRect{r.Right - 21, y - 3, r.Right - 15, y + 3}, serverPrimary, serverPrimary, 3)
+			}
 		}
 		panelText(d.DC, controlText(d.Window), r, fg, flags)
 	}

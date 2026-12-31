@@ -32,11 +32,19 @@ func (t *windowsTray) refreshPanelSettings(keepDraft bool) {
 		return
 	}
 	p := &t.panel
-	current := controlText(p.rootInput)
-	keepDraft = keepDraft && p.rootEnabled && current != p.savedRoot
+	if keepDraft && (len(p.layout.directory.modified) != 0 || p.rootEnabled && p.selectedSSH() != p.savedSSH) {
+		return
+	}
+	p.loadingSettings = true
+	defer func() {
+		p.loadingSettings = false
+		t.updateSettingsSave()
+	}()
 	cfg, err := config.ReadSettings(t.configPath)
 	t.refreshClipboardSettings(cfg, err)
 	t.refreshWatermarkSettings(cfg, err)
+	p.savedSSH = sshSelection{listen: cfg.SSH.Listen, user: cfg.SSH.User}
+	p.sshUserLocked = cfg.SSH.PasswordFile != ""
 	if err != nil {
 		t.setPanelPasswordFile("")
 		p.rootEnabled = false
@@ -47,37 +55,29 @@ func (t *windowsTray) refreshPanelSettings(keepDraft bool) {
 		hint := "请打开 YAML 配置检查文件内容。"
 		setControlText(p.rootHint, hint)
 		if p.confirmMode != 0 {
-			setControlText(p.sessionHint, "无法读取配置文件。请检查 YAML 配置。")
-			setControlText(p.monitorHint, "")
-			setControlText(p.monitorNotice, "")
+			p.monitorSupported = false
+			sendMessage.Call(p.monitorMode, cbSetCurSel, ^uintptr(0), 0)
+			setControlText(p.monitorHint, "无法读取配置文件，请检查 YAML 配置。")
+			setControlText(p.sessionHint, "")
 			setControlText(p.confirmHint, "")
 			setControlText(p.confirmWaitHint, "")
 			setControlEnabled(p.confirmSeconds, false)
+			user32.NewProc("InvalidateRect").Call(p.window, 0, 1)
 		}
 		setControlText(p.passwordHint, hint)
-		setControlText(p.accessInfo, hint)
-		setControlText(p.accessUser, "")
-		setControlText(p.accessGrant, "")
-		setControlText(p.accessHint, "")
 	} else {
 		t.setPanelPasswordFile(connectionPasswordFile(t.configPath, cfg))
 		setControlText(p.sshListenInput, cfg.SSH.Listen)
 		setControlText(p.sshUserInput, cfg.SSH.User)
-		setControlText(p.accessInfo, strings.ReplaceAll(accessAccountInfo(cfg), "\n", "\r\n"))
-		setControlText(p.accessUser, "用户名: "+cfg.SSH.User)
-		setControlText(p.accessGrant, accessGrantInfo())
-		if cfg.SSH.AllowVNC && connectionPasswordFile(t.configPath, cfg) == "" {
-			setControlText(p.accessHint, "请从外部 VNC 服务获取桌面密码。")
-		}
 		t.refreshPanelHostKey(cfg)
 		p.rootEnabled = true
 		if p.confirmMode != 0 {
 			sendMessage.Call(p.sessionMode, cbSetCurSel, map[bool]uintptr{true: 1}[cfg.VNC.ConnectToRDPSession], 0)
 			p.monitorSupported = cfg.SSH.AllowVNC && cfg.VNC.Engine == "libvncserver"
-			p.savedAllMonitors = cfg.VNC.ShareAllMonitors
-			sendMessage.Call(p.monitorMode, cbSetCurSel, map[bool]uintptr{true: 1}[p.savedAllMonitors], 0)
+			sendMessage.Call(p.monitorMode, cbSetCurSel, map[bool]uintptr{true: 1}[cfg.VNC.ShareAllMonitors], 0)
 			sendMessage.Call(p.confirmMode, cbSetCurSel, map[string]uintptr{"always": 1, "interactive": 2}[cfg.VNC.Confirmation], 0)
-			sendMessage.Call(p.confirmSeconds, cbSetCurSel, map[int]uintptr{0: 1, 15: 0, 30: 1, 60: 2}[cfg.VNC.ConfirmSeconds], 0)
+			sendMessage.Call(p.confirmSeconds, cbSetCurSel, map[int]uintptr{15: 0, 30: 1, 60: 2}[cfg.VNC.ConfirmationSeconds()], 0)
+			p.savedConnection = p.selectedConnection()
 			t.updateConnectionSettings()
 		}
 		p.savedMode = cfg.SFTP.Mode
@@ -86,25 +86,22 @@ func (t *windowsTray) refreshPanelSettings(keepDraft bool) {
 		if p.savedRoot == "" && t.registration == nil {
 			p.savedRoot = "~"
 		}
-		if !keepDraft {
-			setControlText(p.rootInput, p.savedRoot)
-		}
+		setControlText(p.rootInput, p.savedRoot)
 		setControlText(p.rootHint, "")
 	}
 	if p.confirmMode != 0 {
 		setControlEnabled(p.sessionMode, err == nil)
-		setControlEnabled(p.monitorMode, err == nil && p.monitorSupported)
+		setControlEnabled(p.monitorMode, p.monitorSupported)
 		setControlEnabled(p.confirmMode, err == nil)
-		setControlEnabled(p.confirmSave, err == nil && t.canApplyPanelSettings())
 	}
-	setControlEnabled(p.accessPassword, err == nil && connectionPasswordFile(t.configPath, cfg) != "")
+	p.refreshAccess(cfg, err)
 	setControlEnabled(p.rootInput, p.rootEnabled)
 	setControlEnabled(p.rootBrowse, p.rootEnabled)
-	for _, control := range []uintptr{p.sshListenInput, p.sshSave, p.connectionCopy, p.sftpMode} {
+	for _, control := range []uintptr{p.sshListenInput, p.connectionCopy, p.sftpMode} {
 		setControlEnabled(control, err == nil)
 	}
-	setControlEnabled(p.sshUserInput, err == nil && cfg.SSH.PasswordFile == "")
-	p.updateRootSave()
+	setControlEnabled(p.sshUserInput, err == nil && !p.sshUserLocked)
+	t.updateSSHSave()
 }
 
 func sftpModeLabel(mode string) string {
@@ -130,34 +127,6 @@ func controlText(control uintptr) string {
 	buffer := make([]uint16, length+1)
 	getWindowText.Call(control, uintptr(unsafe.Pointer(&buffer[0])), uintptr(len(buffer)))
 	return windows.UTF16ToString(buffer)
-}
-
-func (p *managementWindow) updateRootSave() {
-	root := controlText(p.rootInput)
-	mode := p.selectedSFTPMode()
-	setControlEnabled(p.rootSave, p.rootEnabled && (mode == "disabled" || strings.TrimSpace(root) != "") && (root != p.savedRoot || mode != p.savedMode))
-}
-
-func (t *windowsTray) savePanelRoot() {
-	p := &t.panel
-	root := controlText(p.rootInput)
-	mode := p.selectedSFTPMode()
-	if !t.canApplyPanelSettings() || !p.rootEnabled || (root == p.savedRoot && mode == p.savedMode) {
-		return
-	}
-	if mode != "disabled" && t.registration != nil && !filepath.IsAbs(root) {
-		showTrayError(p.window, "无法保存 SFTP 根目录", errors.New("请输入完整的文件夹路径"))
-		return
-	}
-	if err := updateProtectedFile(t.configPath, func(original []byte) ([]byte, error) {
-		return config.WithSFTPSettings(t.configPath, original, mode, root)
-	}); err != nil {
-		showTrayError(p.window, "无法保存 SFTP 根目录", err)
-		return
-	}
-	t.refreshPanelSettings(false)
-	t.applyPanelSettings()
-	setControlText(p.rootHint, "已保存，正在应用文件传输设置。")
 }
 
 var sftpModes = []string{"disabled", "read_write", "read_only", "write_only"}
@@ -334,64 +303,46 @@ func (t *windowsTray) browsePanelRoot() {
 	setControlText(t.panel.rootInput, windows.UTF16ToString(path[:]))
 }
 
+func (p *managementWindow) selectedConnection() connectionSelection {
+	monitor, _, _ := sendMessage.Call(p.monitorMode, cbGetCurSel, 0, 0)
+	session, _, _ := sendMessage.Call(p.sessionMode, cbGetCurSel, 0, 0)
+	mode, _, _ := sendMessage.Call(p.confirmMode, cbGetCurSel, 0, 0)
+	wait, _, _ := sendMessage.Call(p.confirmSeconds, cbGetCurSel, 0, 0)
+	return connectionSelection{monitor: monitor, session: session, mode: mode, wait: wait}
+}
+
 func (t *windowsTray) updateConnectionSettings() {
 	p := &t.panel
-	session, _, _ := sendMessage.Call(p.sessionMode, cbGetCurSel, 0, 0)
-	if session == 1 {
-		setControlText(p.sessionHint, "所有获准连接都可访问选中的桌面，包括管理员桌面。\r\n共享 Windows 列出的最后一个活动 RDP 会话，否则共享控制台。")
+	next := p.selectedConnection()
+	hint := ""
+	if !p.monitorSupported {
+		hint = "仅内置桌面服务支持此设置。"
+	} else if next.monitor == 1 {
+		hint = "之后接入的屏幕也会共享。"
+	}
+	setControlText(p.monitorHint, hint)
+	if next.session == 1 {
+		setControlText(p.sessionHint, "优先共享 Windows 列出的最后一个活动远程桌面，否则共享本机桌面。\r\n所有获准连接都可访问所选桌面，包括管理员桌面。")
 	} else {
-		setControlText(p.sessionHint, "始终共享这台电脑的物理控制台。")
+		setControlText(p.sessionHint, "始终共享本机桌面，不切换到远程桌面。")
 	}
-	monitors, _, _ := sendMessage.Call(p.monitorMode, cbGetCurSel, 0, 0)
-	switch {
-	case !p.monitorSupported:
-		setControlText(p.monitorHint, "仅内置桌面服务支持选择共享屏幕。")
-	case monitors == 1:
-		setControlText(p.monitorHint, "所有获准连接都能看到全部显示器，包括之后接入的显示器。")
-	default:
-		setControlText(p.monitorHint, "仅共享主显示器的画面。")
-	}
-	notice := ""
-	if p.monitorSupported && (monitors == 1) != p.savedAllMonitors && t.service.canStop() {
-		notice = "保存后将重启服务，当前连接会断开。"
-	}
-	setControlText(p.monitorNotice, notice)
-	i, _, _ := sendMessage.Call(p.confirmMode, cbGetCurSel, 0, 0)
 	hints := []string{
 		"通过身份验证后可直接连接，无需桌面用户确认。",
 		"每次连接都需桌面用户确认。锁屏或未登录时拒绝连接。",
 		"桌面解锁时需用户确认。锁屏或未登录时可直接连接。",
 	}
-	if i < uintptr(len(hints)) {
+	if i := next.mode; i < uintptr(len(hints)) {
 		setControlText(p.confirmHint, hints[i])
 		waitHint := "超过等待时间未响应，自动拒绝本次连接。"
 		if i == 0 {
 			waitHint = "仅在需要用户确认时生效。"
+			sendMessage.Call(p.confirmSeconds, cbSetCurSel, p.savedConnection.wait, 0)
 		}
 		setControlText(p.confirmWaitHint, waitHint)
 		setControlEnabled(p.confirmSeconds, i != 0)
 	}
-}
-
-func (t *windowsTray) saveConnectionSettings() {
-	p := &t.panel
-	if !t.canApplyPanelSettings() || !p.rootEnabled || p.confirmMode == 0 {
-		return
+	t.updateSettingsSave()
+	if p.layout.shows(idSectionConfirm) {
+		p.invalidateSettings()
 	}
-	i, _, _ := sendMessage.Call(p.confirmMode, cbGetCurSel, 0, 0)
-	j, _, _ := sendMessage.Call(p.confirmSeconds, cbGetCurSel, 0, 0)
-	session, _, _ := sendMessage.Call(p.sessionMode, cbGetCurSel, 0, 0)
-	monitors, _, _ := sendMessage.Call(p.monitorMode, cbGetCurSel, 0, 0)
-	if i > 2 || j > 2 || session > 1 || monitors > 1 {
-		return
-	}
-	err := updateProtectedFile(t.configPath, func(original []byte) ([]byte, error) {
-		return config.WithConnectionSettings(original, []string{"never", "always", "interactive"}[i], []int{15, 30, 60}[j], session == 1, p.savedAllMonitors, monitors == 1)
-	})
-	if err != nil {
-		showTrayError(p.window, "无法保存连接设置", err)
-		return
-	}
-	t.refreshPanelSettings(false)
-	t.applyPanelSettings()
 }

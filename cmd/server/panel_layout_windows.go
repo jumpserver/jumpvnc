@@ -18,19 +18,19 @@ const (
 	idSectionConfirm
 	idConfirmMode
 	idConfirmSeconds
-	idConfirmSave
+	_
 	idSessionMode
 	idSectionClipboard
 	idClipboardCopy
 	idClipboardPaste
-	idClipboardSave
+	_
 	idSectionWatermark
 	idWatermarkEnabled
 	idWatermarkText
 	idWatermarkPosition
 	idWatermarkOpacity
 	idWatermarkTime
-	idWatermarkSave
+	_
 	idWatermarkColor
 	idWatermarkPick
 	idWatermarkSize
@@ -42,9 +42,12 @@ const (
 	idWatermarkUser
 	idWatermarkPermission
 	idMonitorMode
+	idWatermarkPreview
 )
 
 type panelLayout struct {
+	directory                     settingsDirectory
+	remoteBold, remoteIcons       uintptr
 	controls                      []panelControl
 	sshUserLabel, runUser         uintptr
 	pages                         map[uintptr][]uintptr
@@ -58,7 +61,7 @@ type panelLayout struct {
 
 // Keep the original bounds so repeated maximize/restore cycles do not drift.
 type panelControl struct {
-	handle, x, y, w, h uintptr
+	handle, page, x, y, w, h uintptr
 }
 
 func (p *managementWindow) resize(width, height uintptr) {
@@ -66,37 +69,19 @@ func (p *managementWindow) resize(width, height uintptr) {
 	dy := max(height, managementHeight) - managementHeight
 	for _, c := range p.layout.controls {
 		switch c.handle {
-		case p.status, p.about.check, p.accessPassword, p.passwordShow, p.rootBrowse, p.sessionMode, p.monitorMode, p.confirmMode, p.confirmSeconds, p.watermark.enabled, p.watermark.pick:
+		case p.status, p.about.check:
 			c.x += dx
-		case p.watermark.clientIP, p.watermark.serverIP:
-			c.x += dx / 3
-		case p.watermark.code, p.watermark.permission:
-			c.x += dx * 2 / 3
-		case p.watermark.showTime, p.watermark.currentTime:
-			c.x += dx
-		case p.remote.disconnect, p.connectionCopy:
+		case p.remote.disconnect:
 			c.y += dy
-		case p.remote.all, p.sshSave, p.passwordSave, p.confirmSave, p.rootSave, p.clipboard.save, p.watermark.save:
+		case p.remote.all:
 			c.x += dx
-			c.y += dy
-		case p.clipboard.notice, p.watermark.hint, p.monitorNotice:
-			c.w += dx
 			c.y += dy
 		case p.remote.list:
 			c.h += dy
 		case p.about.notes:
 			c.w += dx
 			c.h += dy
-		case p.sshListenInput:
-			c.w += dx / 2
-		case p.layout.sshUserLabel, p.sshUserInput:
-			c.x += dx / 2
-			c.w += dx - dx/2
-		case p.remote.title, p.remote.detail, p.remote.info, p.accessInfo, p.accessUser, p.accessGrant, p.accessHint,
-			p.version, p.layout.runUser, p.fingerprint, p.sshHint, p.passwordCurrent, p.passwordInput, p.passwordHint,
-			p.sessionHint, p.monitorHint, p.confirmHint, p.confirmWaitHint, p.rootInput, p.rootHint,
-			p.clipboard.copy, p.clipboard.paste, p.clipboard.hint,
-			p.watermark.text, p.watermark.position, p.watermark.color, p.watermark.fontSize, p.watermark.opacity:
+		case p.remote.title, p.remote.detail, p.remote.info:
 			c.w += dx
 		default:
 			continue
@@ -107,6 +92,10 @@ func (p *managementWindow) resize(width, height uintptr) {
 
 // Page zero is the common header. Settings share the same sidebar.
 const settingsSidebar = 1
+const settingsFooter = 3
+const settingsFolds = 4
+const idSettingsEffect = 1041
+const idFoldBase = 2000 // Add the section ID to distinguish headers from sidebar buttons.
 
 func panelFont(height int32, weight uintptr) uintptr {
 	family := windows.StringToUTF16Ptr("Microsoft YaHei UI")
@@ -117,8 +106,12 @@ func panelFont(height int32, weight uintptr) uintptr {
 func (t *windowsTray) createPanelControls() error {
 	p := &t.panel
 	l := &p.layout
-	*l = panelLayout{pages: make(map[uintptr][]uintptr), side: make(map[uintptr]bool), headings: make(map[uintptr]bool), section: idSectionAccess}
+	*l = panelLayout{pages: make(map[uintptr][]uintptr), side: make(map[uintptr]bool), headings: make(map[uintptr]bool)}
 	l.bodyFont, l.headingFont = panelFont(14, 400), panelFont(22, 600)
+	l.confirmTitleFont, l.captionFont = panelFont(20, 600), panelFont(12, 400)
+	l.remoteBold = panelFont(14, 600)
+	icons := windows.StringToUTF16Ptr("Segoe MDL2 Assets")
+	l.remoteIcons, _, _ = gdi32.NewProc("CreateFontW").Call(^uintptr(14), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, uintptr(unsafe.Pointer(icons)))
 	page := uintptr(0)
 	var firstErr error
 	add := func(class, text string, id, style, ex, x, y, w, h uintptr) uintptr {
@@ -128,14 +121,18 @@ func (t *windowsTray) createPanelControls() error {
 		if page == 0 {
 			style |= wsVisible
 		}
+		parent := p.window
+		if isSettingsPage(page) || page == settingsFolds && id != idSettingsEffect {
+			parent = l.directory.sheet
+		}
 		handle, _, err := createWindow.Call(ex, uintptr(unsafe.Pointer(windows.StringToUTF16Ptr(class))), uintptr(unsafe.Pointer(windows.StringToUTF16Ptr(text))),
-			wsChild|style, x, y, w, h, p.window, id, t.instance, 0)
+			wsChild|style, x, y, w, h, parent, id, t.instance, 0)
 		if handle == 0 {
 			firstErr = fmt.Errorf("create %s control %d: %w", class, id, err)
 			return 0
 		}
 		sendMessage.Call(handle, wmSetFont, l.bodyFont, 0)
-		l.controls = append(l.controls, panelControl{handle, x, y, w, h})
+		l.controls = append(l.controls, panelControl{handle, page, x, y, w, h})
 		if page != 0 {
 			l.pages[page] = append(l.pages[page], handle)
 		}
@@ -168,7 +165,8 @@ func (t *windowsTray) createPanelControls() error {
 		aboutX = 338
 	}
 	p.about.tab = button("关于", menuAbout, aboutX, 12, 64)
-	p.status = add("STATIC", "", idPanelStatus, ssNoPrefix|2, 0, 510, 20, 230, 23) // SS_RIGHT
+	const ssOwnerDraw = 0x0d
+	p.status = add("STATIC", "", idPanelStatus, ssOwnerDraw, 0, 510, 12, 230, 32)
 
 	page = menuAbout
 	heading(productName, 0, 54, 89, 475)
@@ -189,10 +187,10 @@ func (t *windowsTray) createPanelControls() error {
 	p.remote.heading = label("桌面连接", idRemoteLabel, 20, 80, 185, 22)
 	p.remote.list = add("LISTBOX", "", idRemoteList, wsTabStop|wsVScroll|0x151, 0, 10, 112, panelSidebarWidth-20, 320) // NOTIFY | OWNERDRAWFIXED | HASSTRINGS | NOINTEGRALHEIGHT
 	sendMessage.Call(p.remote.list, 0x01a0, 0, 58)                                                                     // LB_SETITEMHEIGHT
-	p.remote.title = heading("", idRemoteTitle, 268, 77, 460)
-	p.remote.detail = label("", idRemoteDetail, 268, 120, 462, 60)
-	p.remote.labels = label("", 0, 268, 190, 101, 146)
-	p.remote.info = label("", idRemoteSelected, 390, 190, 330, 146)
+	p.remote.title = add("STATIC", "", idRemoteTitle, ssOwnerDraw, 0, 268, 72, 452, 32)
+	p.remote.detail = label("", idRemoteDetail, 268, 107, 452, 32)
+	sendMessage.Call(p.remote.detail, wmSetFont, l.captionFont, 0)
+	p.remote.info = add("STATIC", "", idRemoteSelected, ssOwnerDraw, 0, 268, 140, 452, 232)
 	p.remote.disconnect = button("断开连接", idRemoteDisconnect, 268, 382, 106)
 	p.remote.all = button("断开全部", idRemoteAll, 614, 382, 106)
 	if !configurable {
@@ -201,26 +199,48 @@ func (t *windowsTray) createPanelControls() error {
 
 	page = settingsSidebar
 	label("设置", 0, 20, 80, 176, 24)
-	button("JumpServer 接入", idSectionAccess, 12, 116, panelSidebarWidth-24)
-	button("服务", idSectionService, 12, 158, panelSidebarWidth-24)
-	button("文件传输", idSectionFiles, 12, 200, panelSidebarWidth-24)
-	button("剪贴板", idSectionClipboard, 12, 242, panelSidebarWidth-24)
-	button("画面水印", idSectionWatermark, 12, 284, panelSidebarWidth-24)
-	if t.registration != nil {
-		button("连接设置", idSectionConfirm, 12, 326, panelSidebarWidth-24)
-		button("高级设置", idSectionAdvanced, 12, 368, panelSidebarWidth-24)
-	} else {
-		button("高级设置", idSectionAdvanced, 12, 326, panelSidebarWidth-24)
+	sideY := uintptr(116)
+	for _, item := range directoryOrder {
+		if item.page == idSectionConfirm && t.registration == nil {
+			continue
+		}
+		button(item.name, item.page, 12, sideY, panelSidebarWidth-24)
+		sideY += 42
+	}
+	if err := t.createDirectory(); err != nil {
+		return err
+	}
+	page = settingsFolds
+	d := &l.directory
+	d.effect = add("STATIC", "连接效果预览", idSettingsEffect, ssOwnerDraw, 0, 0, 0, 1, 1)
+	d.folds = make(map[uintptr]uintptr)
+	for _, item := range directoryOrder {
+		if item.page != idSectionConfirm || t.registration != nil {
+			d.folds[item.page] = button(item.name, idFoldBase+item.page, 0, 0, 1)
+		}
 	}
 
 	page = idSectionAccess
-	heading("JumpServer 接入", 0, 268, 77, 460)
-	p.accessInfo = label("", 0, 268, 120, 452, 60)
-	label("在 JumpServer 资产中添加密码账号。", 0, 268, 188, 452, 24)
-	p.accessUser = label("", 0, 268, 221, 298, 44)
-	p.accessPassword = button("复制连接密码", idAccessPassword, 578, 214, 142)
-	p.accessGrant = label("", 0, 268, 284, 452, 52)
-	p.accessHint = label("", 0, 268, 344, 452, 25)
+	sendMessage.Call(heading("JumpServer 接入", 0, 268, 78, 452), wmSetFont, l.confirmTitleFont, 0)
+	a := &p.access
+	tips := accessTooltips(p.window)
+	fieldRow := func(name string, id, y uintptr) accessField {
+		label(name, 0, 268, y+6, 112, 24)
+		value := add("STATIC", "", 0, ssNoPrefix|0x4000, 0, 396, y+6, 276, 24) // SS_ENDELLIPSIS
+		l.headings[value] = true
+		copyButton := button("复制"+name, id, 688, y, 32)
+		addCopyTip(tips, p.window, copyButton, "复制"+name)
+		return accessField{value: value, copy: copyButton}
+	}
+	a.choices = add("COMBOBOX", "", idAccessChoices, wsTabStop|cbsDropDownList|wsVScroll, 0, 396, 126, 276, 176)
+	sendMessage.Call(a.choices, 0x0153, ^uintptr(0), 26) // CB_SETITEMHEIGHT
+	a.address = fieldRow("服务器地址", idAccessAddress, 126)
+	a.protocol = fieldRow("资产协议", idAccessProtocol, 178)
+	a.port = fieldRow("端口", idAccessPort, 230)
+	a.user = fieldRow("用户名", idAccessUser, 282)
+	a.password = fieldRow("连接密码", idAccessPassword, 334)
+	a.hint = label("", 0, 268, 392, 452, 48)
+	sendMessage.Call(a.hint, wmSetFont, l.captionFont, 0)
 
 	page = idSectionAdvanced
 	heading("高级设置", 0, 268, 77, 460)
@@ -248,6 +268,8 @@ func (t *windowsTray) createPanelControls() error {
 	label("主机密钥指纹", 0, 268, 224, 200, 22)
 	p.fingerprint = label("", 0, 268, 254, 452, 48)
 	p.sshHint = label("", 0, 268, 308, 452, 34)
+	p.sshNotice = label("", 0, 268, 344, 452, 24)
+	sendMessage.Call(p.sshNotice, wmSetFont, l.captionFont, 0)
 	p.connectionCopy = button("复制连接信息", idConnectionCopy, 268, 372, 136)
 	p.sshSave = button("保存并应用", idSSHSave, 604, 372, 116)
 
@@ -262,22 +284,17 @@ func (t *windowsTray) createPanelControls() error {
 	p.passwordSave = button("保存并应用", idPasswordSave, 604, 372, 116)
 
 	page = idSectionClipboard
-	l.confirmTitleFont, l.captionFont = panelFont(20, 600), panelFont(12, 400)
 	sendMessage.Call(heading("文本剪贴板", 0, 268, 78, 452), wmSetFont, l.confirmTitleFont, 0)
 	const checkStyle = wsTabStop | 3 | 0x20 | 0x100 // BS_AUTOCHECKBOX | BS_LEFTTEXT | BS_LEFT
 	clipboardRow := func(name, description string, id, y uintptr) uintptr {
-		h := add("BUTTON", name, id, checkStyle, 0, 268, y, 452, 32)
+		h := add("BUTTON", name, id, wsTabStop|3, 0, 268, y, 452, 32)
 		sendMessage.Call(label(description, 0, 268, y+36, 452, 24), wmSetFont, l.captionFont, 0)
 		return h
 	}
 	p.clipboard.copy = clipboardRow("允许复制", "从这台电脑复制文本到 Viewer。", idClipboardCopy, 126)
 	p.clipboard.paste = clipboardRow("允许粘贴", "从 Viewer 粘贴文本到这台电脑。", idClipboardPaste, 216)
 	p.clipboard.hint = label("", 0, 268, 304, 452, 52)
-	p.clipboard.notice = label("", 0, 268, 394, 328, 24)
-	for _, h := range []uintptr{p.clipboard.hint, p.clipboard.notice} {
-		sendMessage.Call(h, wmSetFont, l.captionFont, 0)
-	}
-	p.clipboard.save = button("保存并应用", idClipboardSave, 604, 386, 116)
+	sendMessage.Call(p.clipboard.hint, wmSetFont, l.captionFont, 0)
 
 	combo := func(id, x, y, width uintptr, options ...string) uintptr {
 		style := uintptr(cbsDropDownList)
@@ -293,33 +310,34 @@ func (t *windowsTray) createPanelControls() error {
 	}
 	page = idSectionWatermark
 	w := &p.watermark
-	sendMessage.Call(heading("画面水印", 0, 268, 78, 300), wmSetFont, l.confirmTitleFont, 0)
+	sendMessage.Call(heading("画面水印", 0, 268, 78, 260), wmSetFont, l.confirmTitleFont, 0)
 	w.enabled = add("BUTTON", "启用水印", idWatermarkEnabled, checkStyle, 0, 634, 76, 86, 32)
-	label("自定义文字（可选）", 0, 268, 118, 138, 24)
-	w.text = edit(idWatermarkText, esAutoHScroll, 414, 112, 306, 30)
+	label("自定义文字", 0, 268, 118, 98, 24)
+	w.text = edit(idWatermarkText, esAutoHScroll, 368, 112, 160, 30)
+	sendMessage.Call(w.text, 0x1501, 0, uintptr(unsafe.Pointer(windows.StringToUTF16Ptr("可选")))) // EM_SETCUEBANNER
 	field := func(text string, id, x, y uintptr) uintptr {
 		return add("BUTTON", text, id, wsTabStop|3, 0, x, y, 92, 26) // BS_AUTOCHECKBOX
 	}
-	w.hostname = field("主机名称", idWatermarkHostname, 268, 150)
-	w.clientIP = field("客户端 IP", idWatermarkClientIP, 388, 150)
-	w.code = field("连接编号", idWatermarkCode, 508, 150)
-	w.showTime = field("连接时间", idWatermarkTime, 628, 150)
-	w.user = field("登录用户", idWatermarkUser, 268, 180)
-	w.serverIP = field("服务端 IP", idWatermarkServerIP, 388, 180)
-	w.permission = field("操作权限", idWatermarkPermission, 508, 180)
-	w.currentTime = field("当前时间", idWatermarkCurrentTime, 628, 180)
-	label("显示位置", 0, 268, 226, 138, 24)
-	w.position = combo(idWatermarkPosition, 414, 220, 306, "倾斜平铺", "左上角", "右上角", "左下角", "右下角")
-	label("字体颜色", 0, 268, 264, 138, 24)
-	w.color = edit(idWatermarkColor, esAutoHScroll, 414, 258, 182, 32)
-	w.pick = button("选择颜色", idWatermarkPick, 604, 258, 116)
-	label("字体大小（px）", 0, 268, 304, 138, 24)
-	w.fontSize = combo(idWatermarkSize, 414, 298, 306, "自动", "12", "14", "16", "18", "20", "24", "28", "32", "36", "48", "64", "72", "96")
-	label("不透明度（%）", 0, 268, 342, 138, 24)
-	w.opacity = edit(idWatermarkOpacity, esAutoHScroll|0x2000, 414, 336, 306, 30) // ES_NUMBER
-	w.hint = label("", 0, 268, 394, 328, 24)
+	w.hostname = field("主机名称", idWatermarkHostname, 268, 146)
+	w.clientIP = field("客户端 IP", idWatermarkClientIP, 398, 146)
+	w.code = field("连接编号", idWatermarkCode, 268, 172)
+	w.showTime = field("连接时间", idWatermarkTime, 398, 172)
+	w.user = field("登录用户", idWatermarkUser, 268, 198)
+	w.serverIP = field("服务端 IP", idWatermarkServerIP, 398, 198)
+	w.permission = field("操作权限", idWatermarkPermission, 268, 224)
+	w.currentTime = field("当前时间", idWatermarkCurrentTime, 398, 224)
+	label("显示位置", 0, 268, 268, 98, 24)
+	w.position = combo(idWatermarkPosition, 368, 262, 160, "倾斜平铺", "左上角", "右上角", "左下角", "右下角")
+	label("字体颜色", 0, 268, 302, 98, 24)
+	w.color = edit(idWatermarkColor, esAutoHScroll, 368, 296, 84, 32)
+	w.pick = button("选色", idWatermarkPick, 460, 296, 68)
+	label("字体大小 (px)", 0, 268, 338, 98, 24)
+	w.fontSize = combo(idWatermarkSize, 368, 332, 160, "自动", "12", "14", "16", "18", "20", "24", "28", "32", "36", "48", "64", "72", "96")
+	label("不透明度 (%)", 0, 268, 372, 98, 24)
+	w.opacity = edit(idWatermarkOpacity, esAutoHScroll|0x2000, 368, 366, 160, 30) // ES_NUMBER
+	w.preview = add("STATIC", "直连预览", idWatermarkPreview, ssOwnerDraw, 0, 552, 112, 168, previewHeader+168*9/16)
+	w.hint = label("", 0, 268, 418, 328, 34)
 	sendMessage.Call(w.hint, wmSetFont, l.captionFont, 0)
-	w.save = button("保存并应用", idWatermarkSave, 604, 386, 116)
 
 	if t.registration != nil {
 		page = idSectionConfirm
@@ -328,17 +346,14 @@ func (t *windowsTray) createPanelControls() error {
 		row := func(name string, id, y, hintHeight uintptr, options ...string) (uintptr, uintptr) {
 			l.headings[label(name, 0, 268, y+6, 180, 24)] = true
 			h := combo(id, 512, y, 208, options...)
-			hint := label("", 0, 268, y+35, 452, hintHeight)
+			hint := label("", 0, 268, y+32, 452, hintHeight)
 			sendMessage.Call(hint, wmSetFont, l.captionFont, 0)
 			return h, hint
 		}
-		p.sessionMode, p.sessionHint = row("共享桌面", idSessionMode, 114, 36, "物理控制台", "优先使用活动 RDP 会话")
-		p.monitorMode, p.monitorHint = row("共享屏幕", idMonitorMode, 194, 20, "仅主显示器", "全部显示器")
-		p.confirmMode, p.confirmHint = row("确认方式", idConfirmMode, 256, 20, "无需确认", "始终确认", "仅有人使用时确认")
-		p.confirmSeconds, p.confirmWaitHint = row("等待时间", idConfirmSeconds, 318, 20, "15 秒", "30 秒", "60 秒")
-		p.monitorNotice = label("", 0, 268, 394, 328, 24)
-		sendMessage.Call(p.monitorNotice, wmSetFont, l.captionFont, 0)
-		p.confirmSave = button("保存并应用", idConfirmSave, 604, 386, 116)
+		p.monitorMode, p.monitorHint = row("共享屏幕", idMonitorMode, 120, 18, "仅主屏", "全部屏幕")
+		p.sessionMode, p.sessionHint = row("桌面来源", idSessionMode, 184, 36, "本机桌面", "优先使用远程桌面（RDP）")
+		p.confirmMode, p.confirmHint = row("确认方式", idConfirmMode, 266, 18, "无需确认", "始终确认", "仅有人使用时确认")
+		p.confirmSeconds, p.confirmWaitHint = row("等待时间", idConfirmSeconds, 330, 18, "15 秒", "30 秒", "60 秒")
 	}
 	page = idSectionFiles
 	heading("文件传输", 0, 268, 77, 460)
@@ -352,40 +367,97 @@ func (t *windowsTray) createPanelControls() error {
 	p.rootInput = edit(idRootInput, esAutoHScroll, 268, 248, 345, 30)
 	p.rootBrowse = button("浏览…", idRootBrowse, 625, 247, 95)
 	p.rootHint = label("", idRootHint, 268, 294, 452, 63)
-	p.rootSave = button("保存并应用", idRootSave, 604, 372, 116)
-	return firstErr
+	page = settingsFooter
+	p.settingsSummary = label("", 0, 268, 0, 310, 22)
+	l.headings[p.settingsSummary] = true
+	p.settingsNotice = label("", 0, 268, 0, 310, 20)
+	sendMessage.Call(p.settingsNotice, wmSetFont, l.captionFont, 0)
+	p.settingsSave = button("保存并应用", idSettingsSave, 604, 0, 144)
+	setControlEnabled(p.settingsSave, false)
+	if firstErr != nil {
+		return firstErr
+	}
+	// Tab through the native controls in the same order as the directory.
+	for _, item := range directoryOrder {
+		if h := d.folds[item.page]; h != 0 {
+			setWindowPos.Call(h, 1, 0, 0, 0, 0, 0x13)
+		}
+		for _, h := range l.pages[item.page] {
+			setWindowPos.Call(h, 1, 0, 0, 0, 0, 0x13) // HWND_BOTTOM, NOSIZE | NOMOVE | NOACTIVATE
+		}
+	}
+	return nil
 }
 
 func (t *windowsTray) setPanelPage(next uintptr) {
 	p := &t.panel
 	l := &p.layout
+	d := &l.directory
+	if next == 0 {
+		next = idSectionClipboard
+		if p.confirmMode != 0 {
+			next = idSectionConfirm
+		}
+	}
+	settings := isSettingsPage(next)
+	if d.active && settings && !detailPage(l.current) && !detailPage(next) {
+		p.selectFold(next, false)
+		return
+	}
 	if l.current == next {
 		return
 	}
-	if l.current == idSectionSSH {
+	if l.shows(idSectionAccess) {
+		p.clearAccessCopy()
+	}
+	if l.current == idSectionSSH && next != idSectionSSH {
 		setControlText(p.sshHint, "")
 	}
 	if l.current == idSectionPassword {
 		p.hidePassword()
-		setControlText(p.passwordInput, "")
+		if next != idSectionPassword {
+			setControlText(p.passwordInput, "")
+		}
 	}
-	if next == idSectionService {
-		setControlText(p.version, t.serverVersion())
+	if d.active {
+		showWindow.Call(d.viewport, swHide)
+		showWindow.Call(d.effect, swHide)
 	}
+	d.active = settings
+	d.collapsed = false
 	l.current = next
-	settings := next != menuConnections && next != menuAbout
 	if settings {
 		l.section = next
 	}
+	if l.shows(idSectionWatermark) {
+		t.enterWatermark()
+	} else {
+		p.leaveWatermark()
+		t.updateSettingsSave()
+	}
+	if l.shows(idSectionService) {
+		setControlText(p.version, t.serverVersion())
+	}
+	if settings {
+		var bounds panelRect
+		user32.NewProc("GetClientRect").Call(p.window, uintptr(unsafe.Pointer(&bounds)))
+		p.layoutDirectory(bounds.Right, bounds.Bottom)
+	}
 	for page, handles := range l.pages {
+		if page == settingsFooter || page == settingsFolds || isSettingsPage(page) || settings && page == settingsSidebar {
+			continue
+		}
 		for _, h := range handles {
-			show := page == next || (page == settingsSidebar && settings)
+			show := l.shows(page)
 			cmd := uintptr(swHide)
 			if show {
 				cmd = 5
 			}
 			showWindow.Call(h, cmd)
 		}
+	}
+	if settings {
+		showWindow.Call(d.viewport, windows.SW_SHOWNA)
 	}
 	// Redraw tab selection and the divider after changing visible controls.
 	user32.NewProc("RedrawWindow").Call(p.window, 0, 0, 0x85) // INVALIDATE | ERASE | ALLCHILDREN
@@ -409,7 +481,7 @@ func panelTextWidth(h, font uintptr, text string) uintptr {
 }
 
 func (l *panelLayout) dispose() {
-	for _, h := range []uintptr{l.bodyFont, l.headingFont, l.confirmTitleFont, l.captionFont} {
+	for _, h := range []uintptr{l.bodyFont, l.headingFont, l.confirmTitleFont, l.captionFont, l.remoteBold, l.remoteIcons} {
 		if h != 0 {
 			gdi32.NewProc("DeleteObject").Call(h)
 		}

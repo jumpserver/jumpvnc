@@ -79,6 +79,15 @@ func watermarkLabel(label, fallback string) string {
 	return label
 }
 
+// WatermarkPreviewText formats a direct connection's watermark using sample identities.
+func WatermarkPreviewText(w config.Watermark, started, now time.Time) string {
+	m := desktopWatermark{
+		hostname: "DESKTOP-01", clientIP: "192.0.2.12", serverIP: "192.0.2.31",
+		code: "ABCDEF2345", started: started, loginUser: func() string { return "operator" },
+	}
+	return m.text(w, now)
+}
+
 func (m *desktopWatermark) text(w config.Watermark, now time.Time) string {
 	var lines []string
 	// A Linux desktop may only have Latin fonts, even for a permission-only watermark.
@@ -99,7 +108,10 @@ func (m *desktopWatermark) text(w config.Watermark, now time.Time) string {
 	add(watermarkLabel(w.Text, ""), "")
 	var host, client string
 	if !w.HideHostname {
-		name, _ := os.Hostname()
+		name := m.hostname
+		if name == "" {
+			name, _ = os.Hostname()
+		}
 		host = watermarkLabel(name, "JumpVNC")
 	}
 	if !w.HideClientIP {
@@ -158,6 +170,7 @@ type desktopConnection struct {
 
 type desktopWatermark struct {
 	key, code          string
+	hostname           string
 	clientIP, serverIP string
 	viewOnly           bool
 	loginUser          func() string

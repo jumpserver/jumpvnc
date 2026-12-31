@@ -263,9 +263,15 @@ func runWindowsTray(ctx context.Context, name string, registration *serviceRegis
 			return nil
 		}
 		if tray.panel.window != 0 {
+			if tray.panel.directoryInput(msg) {
+				continue
+			}
 			tray.panel.updateFocusCue(msg)
 			processed, _, _ := isDialogMessage.Call(tray.panel.window, uintptr(unsafe.Pointer(&msg)))
 			if processed != 0 {
+				if tray.panel.layout.directory.active && msg.message == 0x0100 && msg.wParam == 9 {
+					tray.panel.revealDirectoryFocus()
+				}
 				continue
 			}
 		}

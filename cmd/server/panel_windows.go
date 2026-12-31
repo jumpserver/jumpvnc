@@ -8,68 +8,75 @@ import (
 )
 
 const (
-	wmSetFont         = 0x0030
-	wmActivate        = 0x0006
-	wmCommand         = 0x0111
-	wsCaption         = 0x00c00000
-	wsSysMenu         = 0x00080000
-	wsThickFrame      = 0x00040000
-	wsMinimizeBox     = 0x00020000
-	wsMaximizeBox     = 0x00010000
-	wsClipChildren    = 0x02000000
-	wsChild           = 0x40000000
-	wsVisible         = 0x10000000
-	wsTabStop         = 0x00010000
-	wsExClientEdge    = 0x00000200
-	esAutoHScroll     = 0x0080
-	esReadOnly        = 0x0800
-	esPassword        = 0x0020
-	ssNoPrefix        = 0x0080
-	idcArrow          = 32512
-	idCancel          = 2
-	idPanelStatus     = 1000
-	idPanelConfig     = 1001
-	idPanelSSH        = 1002
-	idPanelVNC        = 1003
-	idRootInput       = 1005
-	idRootBrowse      = 1006
-	idRootSave        = 1007
-	idRootHint        = 1008
-	idPanelSSHUser    = 1009
-	idPanelRunUser    = 1010
-	idPasswordCurrent = 1011
-	idPasswordShow    = 1012
-	idPasswordInput   = 1013
-	idPasswordSave    = 1014
-	idPasswordHint    = 1015
-	idSSHListenInput  = 1016
-	idSSHUserInput    = 1017
-	idSSHSave         = 1018
-	idConnectionCopy  = 1023
-	idSFTPMode        = 1024
-	idServerVersion   = 1025
-	idAccessPassword  = 1027
-	idUpdateVersion   = 1028
-	idCheckUpdate     = 1029
-	idAutomaticUpdate = 1030
-	idUpdateStatus    = 1031
-	idUpdateNotes     = 1032
-	idReleaseVersion  = 1033
-	esMultiline       = 0x0004
-	esWantReturn      = 0x1000
-	wsVScroll         = 0x00200000
-	cbsDropDownList   = 0x0003
-	cbAddString       = 0x0143
-	cbGetCurSel       = 0x0147
-	cbSetCurSel       = 0x014e
-	cbnSelChange      = 1
-	cbnEditChange     = 5
-	enChange          = 0x0300
-	swHide            = 0
-	swRestore         = 9
-	cwUseDefault      = 0x80000000
-	managementWidth   = 760
-	managementHeight  = 454
+	wmSetFont          = 0x0030
+	wmActivate         = 0x0006
+	wmCommand          = 0x0111
+	wsCaption          = 0x00c00000
+	wsSysMenu          = 0x00080000
+	wsThickFrame       = 0x00040000
+	wsMinimizeBox      = 0x00020000
+	wsMaximizeBox      = 0x00010000
+	wsClipChildren     = 0x02000000
+	wsChild            = 0x40000000
+	wsVisible          = 0x10000000
+	wsTabStop          = 0x00010000
+	wsExClientEdge     = 0x00000200
+	esAutoHScroll      = 0x0080
+	esReadOnly         = 0x0800
+	esPassword         = 0x0020
+	ssNoPrefix         = 0x0080
+	idcArrow           = 32512
+	idCancel           = 2
+	idPanelStatus      = 1000
+	idPanelConfig      = 1001
+	idPanelSSH         = 1002
+	idPanelVNC         = 1003
+	idRootInput        = 1005
+	idRootBrowse       = 1006
+	idSettingsSave     = 1007
+	idRootHint         = 1008
+	idPanelSSHUser     = 1009
+	idPanelRunUser     = 1010
+	idPasswordCurrent  = 1011
+	idPasswordShow     = 1012
+	idPasswordInput    = 1013
+	idPasswordSave     = 1014
+	idPasswordHint     = 1015
+	idSSHListenInput   = 1016
+	idSSHUserInput     = 1017
+	idSSHSave          = 1018
+	idConnectionCopy   = 1023
+	idSFTPMode         = 1024
+	idServerVersion    = 1025
+	idAccessPassword   = 1027
+	idUpdateVersion    = 1028
+	idCheckUpdate      = 1029
+	idAutomaticUpdate  = 1030
+	idUpdateStatus     = 1031
+	idUpdateNotes      = 1032
+	idReleaseVersion   = 1033
+	idAccessAddress    = 1034
+	idAccessProtocol   = 1035
+	idAccessPort       = 1036
+	idAccessUser       = 1037
+	idAccessChoices    = 1038
+	idSettingsViewport = 1039
+	idSettingsSheet    = 1040
+	esMultiline        = 0x0004
+	esWantReturn       = 0x1000
+	wsVScroll          = 0x00200000
+	cbsDropDownList    = 0x0003
+	cbAddString        = 0x0143
+	cbGetCurSel        = 0x0147
+	cbSetCurSel        = 0x014e
+	cbnSelChange       = 1
+	cbnEditChange      = 5
+	enChange           = 0x0300
+	swHide             = 0
+	swRestore          = 9
+	cwUseDefault       = 0x80000000
+	managementWidth    = 760
+	managementHeight   = 454
 )
 
 var (
@@ -88,30 +95,36 @@ var (
 )
 
 type managementWindow struct {
-	minTrack                                                        [2]int32
-	sessionMode, sessionHint                                        uintptr
-	monitorMode, monitorHint, monitorNotice                         uintptr
-	monitorSupported, savedAllMonitors                              bool
-	confirmMode, confirmSeconds, confirmSave, confirmHint           uintptr
-	confirmWaitHint                                                 uintptr
-	window, status, start, stop, restart, lastError, version        uintptr
-	sshListenInput, sshUserInput, sshSave, fingerprint              uintptr
-	accessInfo, accessUser, accessPassword, accessGrant, accessHint uintptr
-	connectionCopy, sshHint, sftpMode                               uintptr
-	savedMode                                                       string
-	rootLabel, rootInput, rootBrowse, rootSave, rootHint            uintptr
-	passwordCurrent, passwordShow, passwordInput                    uintptr
-	passwordSave, passwordHint                                      uintptr
-	savedRoot                                                       string
-	passwordFile                                                    string
-	rootEnabled                                                     bool
-	passwordRevealed                                                bool
-	classRegistered                                                 bool
-	layout                                                          panelLayout
-	clipboard                                                       clipboardPage
-	watermark                                                       watermarkPage
-	remote                                                          remotePage
-	about                                                           aboutPage
+	minTrack                                                 [2]int32
+	settingsSave, settingsSummary, settingsNotice            uintptr
+	loadingSettings                                          bool
+	sessionMode, sessionHint                                 uintptr
+	monitorMode, monitorHint                                 uintptr
+	monitorSupported                                         bool
+	savedConnection                                          connectionSelection
+	confirmMode, confirmSeconds, confirmHint                 uintptr
+	confirmWaitHint                                          uintptr
+	window, status, start, stop, restart, lastError, version uintptr
+	statusDot                                                uintptr
+	sshListenInput, sshUserInput, sshSave, fingerprint       uintptr
+	savedSSH                                                 sshSelection
+	sshUserLocked                                            bool
+	access                                                   accessPage
+	connectionCopy, sshHint, sshNotice, sftpMode             uintptr
+	savedMode                                                string
+	rootLabel, rootInput, rootBrowse, rootHint               uintptr
+	passwordCurrent, passwordShow, passwordInput             uintptr
+	passwordSave, passwordHint                               uintptr
+	savedRoot                                                string
+	passwordFile                                             string
+	rootEnabled                                              bool
+	passwordRevealed                                         bool
+	classRegistered                                          bool
+	layout                                                   panelLayout
+	clipboard                                                clipboardPage
+	watermark                                                watermarkPage
+	remote                                                   remotePage
+	about                                                    aboutPage
 }
 
 func (t *windowsTray) openPanel() {
@@ -181,6 +194,13 @@ func (t *windowsTray) createPanel() error {
 	// CreateWindowEx already asks for the minimum outer size during creation.
 	width, height := rect.Right-rect.Left, rect.Bottom-rect.Top
 	t.panel.minTrack = [2]int32{width, height}
+	width += 1080 - managementWidth
+	height += 650 - managementHeight
+	var work panelRect
+	if ok, _, _ := user32.NewProc("SystemParametersInfoW").Call(0x30, 0, uintptr(unsafe.Pointer(&work)), 0); ok != 0 { // SPI_GETWORKAREA
+		width = max(t.panel.minTrack[0], min(width, work.Right-work.Left))
+		height = max(t.panel.minTrack[1], min(height, work.Bottom-work.Top))
+	}
 	title := windows.StringToUTF16Ptr(productName)
 	hwnd, _, err := createWindow.Call(0, uintptr(unsafe.Pointer(className)), uintptr(unsafe.Pointer(title)), style,
 		cwUseDefault, cwUseDefault, uintptr(width), uintptr(height), 0, 0, t.instance, 0)
@@ -194,6 +214,9 @@ func (t *windowsTray) createPanel() error {
 		t.panel.window = 0
 		return err
 	}
+	var bounds panelRect
+	user32.NewProc("GetClientRect").Call(hwnd, uintptr(unsafe.Pointer(&bounds)))
+	t.panel.resize(uintptr(bounds.Right), uintptr(bounds.Bottom))
 	return nil
 }
 
@@ -201,7 +224,19 @@ func (t *windowsTray) updatePanel() {
 	if t.panel.window == 0 {
 		return
 	}
-	setControlText(t.panel.status, "服务 · "+t.status())
+	state, label := t.service.currentState(), t.status()
+	if state != serviceUnavailable {
+		label = "服务" + label
+	}
+	switch {
+	case state == serviceRunning:
+		t.panel.statusDot = serverPrimary
+	case state == serviceUnavailable || state == serviceStopped && t.service.currentError() != nil:
+		t.panel.statusDot = serverDanger
+	default:
+		t.panel.statusDot = serverSecondary
+	}
+	setControlText(t.panel.status, label)
 	if !t.canConfigure() {
 		return
 	}
@@ -209,18 +244,11 @@ func (t *windowsTray) updatePanel() {
 	setControlEnabled(t.panel.stop, t.service.canStop())
 	setControlEnabled(t.panel.restart, t.service.canStop())
 	setControlEnabled(t.panel.lastError, t.service.currentError() != nil || t.registration != nil)
-	canApply := t.canApplyPanelSettings()
-	t.updateClipboardSave()
-	t.updateWatermarkSave()
-	if t.panel.confirmSave != 0 {
-		setControlEnabled(t.panel.confirmSave, canApply && t.panel.rootEnabled)
-	}
-	setControlEnabled(t.panel.sshSave, canApply && t.panel.rootEnabled)
-	if canApply {
-		t.panel.updateRootSave()
+	t.updateSettingsSave()
+	t.updateSSHSave()
+	if t.canApplyPanelSettings() {
 		t.panel.updatePasswordSave()
 	} else {
-		setControlEnabled(t.panel.rootSave, false)
 		setControlEnabled(t.panel.passwordSave, false)
 	}
 	if t.registration != nil && t.service.currentError() == nil {
@@ -253,6 +281,11 @@ func panelChecked(control uintptr) bool {
 }
 
 func (t *windowsTray) panelProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
+	p := &t.panel
+	if p.window != 0 && p.window != hwnd {
+		return p.directoryProc(hwnd, message, wParam, lParam)
+	}
+	d := &p.layout.directory
 	switch message {
 	case 0x0024: // WM_GETMINMAXINFO
 		type minMaxInfo struct{ reserved, maxSize, maxPosition, minTrack, maxTrack [2]int32 }
@@ -261,10 +294,27 @@ func (t *windowsTray) panelProc(hwnd uintptr, message uint32, wParam, lParam uin
 		return 0
 	case 0x0005: // WM_SIZE
 		if wParam != 1 { // SIZE_MINIMIZED
-			t.panel.resize(lParam&0xffff, lParam>>16&0xffff)
+			w, h := lParam&0xffff, lParam>>16&0xffff
+			p.resize(w, h)
+			if d.active {
+				p.layoutDirectory(int32(w), int32(h))
+			}
 		}
 		return 0
+	case 0x020a: // WM_MOUSEWHEEL
+		if d.active {
+			p.wheelDirectory(wParam)
+			return 0
+		}
 	case wmTimer:
+		if wParam == watermarkTimer && p.layout.shows(idSectionWatermark) {
+			t.updateSettingsSave()
+			return 0
+		}
+		if wParam == accessCopyTimer {
+			t.panel.clearAccessCopy()
+			return 0
+		}
 		if wParam == remoteTimer && t.panel.remote.visible {
 			t.refreshRemote(nil)
 			return 0
@@ -282,7 +332,7 @@ func (t *windowsTray) panelProc(hwnd uintptr, message uint32, wParam, lParam uin
 		return t.panel.controlBrush(wParam, lParam)
 	case 0x0135: // WM_CTLCOLORBTN
 		if lParam == t.panel.about.automatic || lParam == t.panel.clipboard.copy || lParam == t.panel.clipboard.paste ||
-			t.panel.layout.current == idSectionWatermark {
+			t.panel.layout.shows(idSectionWatermark) {
 			return t.panel.controlBrush(wParam, lParam)
 		}
 	case 0x002b: // WM_DRAWITEM
@@ -312,7 +362,14 @@ func (t *windowsTray) panelProc(hwnd uintptr, message uint32, wParam, lParam uin
 			}
 		}
 		if command == idRootInput && notification == enChange {
-			t.panel.updateRootSave()
+			t.updateSettingsSave()
+			return 0
+		}
+		if (command == idSSHListenInput || command == idSSHUserInput) && notification == enChange {
+			t.updateSSHSave()
+			if t.panel.layout.current == idSectionSSH {
+				p.invalidateSettings()
+			}
 			return 0
 		}
 		if command == idPasswordInput && notification == enChange {
@@ -320,7 +377,12 @@ func (t *windowsTray) panelProc(hwnd uintptr, message uint32, wParam, lParam uin
 			return 0
 		}
 		if command == idSFTPMode && notification == cbnSelChange {
-			t.panel.updateRootSave()
+			t.updateSettingsSave()
+			return 0
+		}
+		if command == idAccessChoices && notification == cbnSelChange {
+			t.panel.clearAccessCopy()
+			p.refreshFoldPreview()
 			return 0
 		}
 		if command == idWatermarkSize && notification == cbnSelChange {
@@ -334,18 +396,25 @@ func (t *windowsTray) panelProc(hwnd uintptr, message uint32, wParam, lParam uin
 		if (command == idWatermarkPosition && notification == cbnSelChange) ||
 			(command == idWatermarkSize && notification == cbnEditChange) ||
 			((command == idWatermarkText || command == idWatermarkColor || command == idWatermarkOpacity) && notification == enChange) {
-			t.updateWatermarkSave()
+			t.updateSettingsSave()
 			return 0
 		}
-		if (command == idSessionMode || command == idMonitorMode || command == idConfirmMode) && notification == cbnSelChange && t.panel.confirmMode != 0 {
-			t.updateConnectionSettings()
-			return 0
+		if notification == cbnSelChange && t.panel.rootEnabled && t.panel.confirmMode != 0 {
+			switch command {
+			case idMonitorMode, idSessionMode, idConfirmMode, idConfirmSeconds:
+				t.updateConnectionSettings()
+				return 0
+			}
 		}
 		if t.panel.remote.visible && command == idRemoteList && notification == 1 {
 			t.updateRemoteSelection()
 			return 0
 		}
 		if notification != 0 {
+			return 0
+		}
+		if command >= idFoldBase && lParam != 0 && d.folds[command-idFoldBase] == lParam {
+			p.selectFold(command-idFoldBase, true)
 			return 0
 		}
 		switch command {
@@ -376,25 +445,21 @@ func (t *windowsTray) panelProc(hwnd uintptr, message uint32, wParam, lParam uin
 			if t.panel.rootEnabled {
 				t.browsePanelRoot()
 			}
-		case idConfirmSave:
-			t.saveConnectionSettings()
 		case idClipboardCopy, idClipboardPaste:
-			t.updateClipboardSave()
-		case idClipboardSave:
-			t.saveClipboardSettings()
+			t.updateSettingsSave()
 		case idWatermarkEnabled, idWatermarkHostname, idWatermarkClientIP, idWatermarkCode, idWatermarkTime,
 			idWatermarkUser, idWatermarkServerIP, idWatermarkPermission, idWatermarkCurrentTime:
-			t.updateWatermarkSave()
+			t.updateSettingsSave()
 		case idWatermarkPick:
 			t.chooseWatermarkColor()
-		case idWatermarkSave:
-			t.saveWatermarkSettings()
 		case idSSHSave:
 			t.savePanelSSH()
-		case idConnectionCopy, idAccessPassword:
-			t.copyPanelSettings(command)
-		case idRootSave:
-			t.savePanelRoot()
+		case idConnectionCopy:
+			t.copyPanelSettings()
+		case idAccessAddress, idAccessProtocol, idAccessPort, idAccessUser, idAccessPassword:
+			t.copyAccess(command)
+		case idSettingsSave:
+			t.saveSettings()
 		case idPasswordShow:
 			t.togglePanelPassword()
 		case idPasswordSave:

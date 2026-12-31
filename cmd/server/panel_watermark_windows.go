@@ -18,7 +18,8 @@ type watermarkPage struct {
 	user, serverIP, permission, currentTime uintptr
 	color, pick, fontSize                   uintptr
 	customColors                            [16]uint32
-	hint, save                              uintptr
+	hint, preview                           uintptr
+	sample                                  watermarkPreview
 	saved                                   *config.Watermark
 	invalid                                 bool
 }
@@ -57,16 +58,16 @@ func (t *windowsTray) refreshWatermarkSettings(cfg config.Config, err error) {
 		setControlText(p.fontSize, strconv.Itoa(w.FontSize))
 	}
 	setControlText(p.opacity, strconv.Itoa(w.EffectiveOpacity()))
-	for _, h := range []uintptr{p.text, p.position, p.color, p.pick, p.fontSize, p.opacity} {
+	for _, h := range []uintptr{p.text, p.position, p.color, p.pick, p.fontSize, p.opacity, p.preview} {
 		setControlEnabled(h, available)
 	}
 	if !available {
+		p.updatePreview(config.Watermark{})
 		setControlText(p.hint, hint)
-		setControlEnabled(p.save, false)
 		return
 	}
 	p.saved = &w
-	t.updateWatermarkSave()
+	setControlText(p.hint, "")
 }
 
 func (p *watermarkPage) selected() (config.Watermark, string) {
@@ -118,43 +119,6 @@ func (p *watermarkPage) selected() (config.Watermark, string) {
 		return w, "水印文字最多 128 个字符，不能包含控制字符。"
 	}
 	return w, ""
-}
-
-func (t *windowsTray) updateWatermarkSave() {
-	p := &t.panel.watermark
-	if p.saved == nil {
-		return
-	}
-	next, hint := p.selected()
-	p.invalid = hint != ""
-	changed := !p.invalid && next != *p.saved
-	setControlEnabled(p.save, changed && t.canApplyPanelSettings())
-	if changed && t.service.canStop() {
-		hint = "保存后直连水印自动更新，无需重连。"
-	} else if changed && t.service.canStart() {
-		hint = "下次启动服务时生效。"
-	}
-	setControlText(p.hint, hint)
-}
-
-func (t *windowsTray) saveWatermarkSettings() {
-	p := &t.panel.watermark
-	if p.saved == nil || !t.canApplyPanelSettings() {
-		return
-	}
-	next, hint := p.selected()
-	if hint != "" || next == *p.saved {
-		return
-	}
-	if err := updateProtectedFile(t.configPath, func(original []byte) ([]byte, error) {
-		return config.WithWatermarkSettings(original, *p.saved, next)
-	}); err != nil {
-		showTrayError(t.panel.window, "无法保存水印设置", err)
-		return
-	}
-	// The running gateway reloads just this section. Preserve drafts on other pages.
-	p.saved = &next
-	t.updateWatermarkSave()
 }
 
 // Win32 COLORREF and the stored #RRGGBB value have opposite byte order.
