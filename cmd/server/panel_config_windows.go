@@ -16,15 +16,9 @@ import (
 
 var (
 	kernel32            = windows.NewLazySystemDLL("kernel32.dll")
-	ole32               = windows.NewLazySystemDLL("ole32.dll")
 	getWindowText       = user32.NewProc("GetWindowTextW")
 	getWindowTextLength = user32.NewProc("GetWindowTextLengthW")
 	replaceFile         = kernel32.NewProc("ReplaceFileW")
-	browseForFolder     = shell32.NewProc("SHBrowseForFolderW")
-	getFolderPath       = shell32.NewProc("SHGetPathFromIDListEx")
-	oleInitialize       = ole32.NewProc("OleInitialize")
-	oleUninitialize     = ole32.NewProc("OleUninitialize")
-	freeShellItem       = ole32.NewProc("CoTaskMemFree")
 )
 
 func (t *windowsTray) refreshPanelSettings(keepDraft bool) {
@@ -273,34 +267,14 @@ func windowsFilePath(path string) string {
 }
 
 func (t *windowsTray) browsePanelRoot() {
-	if status, _, _ := oleInitialize.Call(0); int32(status) < 0 {
-		showTrayError(t.panel.window, "无法打开目录选择窗口", fmt.Errorf("OleInitialize: 0x%08x", uint32(status)))
-		return
+	p := &t.panel
+	start := initialRootFolder(t.configPath, controlText(p.rootInput))
+	path, err := pickRootFolder(p.window, start)
+	if err != nil {
+		showTrayError(p.window, "无法选择文件传输根目录", err)
+	} else if path != "" {
+		setControlText(p.rootInput, path)
 	}
-	defer oleUninitialize.Call()
-	var name [windows.MAX_PATH]uint16
-	info := struct {
-		window, root       uintptr
-		displayName, title *uint16
-		flags              uint32
-		callback, param    uintptr
-		image              int32
-	}{
-		window: t.panel.window, displayName: &name[0],
-		title: windows.StringToUTF16Ptr("选择 SFTP 根目录"), flags: 0x51, // BIF_RETURNONLYFSDIRS | BIF_USENEWUI
-	}
-	item, _, _ := browseForFolder.Call(uintptr(unsafe.Pointer(&info)))
-	if item == 0 {
-		return
-	}
-	defer freeShellItem.Call(item)
-	var path [32768]uint16
-	ok, _, _ := getFolderPath.Call(item, uintptr(unsafe.Pointer(&path[0])), uintptr(len(path)), 0)
-	if ok == 0 {
-		showTrayError(t.panel.window, "无法选择该目录", errors.New("请选择具体的文件系统目录"))
-		return
-	}
-	setControlText(t.panel.rootInput, windows.UTF16ToString(path[:]))
 }
 
 func (p *managementWindow) selectedConnection() connectionSelection {

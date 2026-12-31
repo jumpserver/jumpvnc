@@ -133,6 +133,7 @@ type windowsTray struct {
 	service        trayController
 	registration   *serviceRegistration
 	panel          managementWindow
+	logs           serviceLogWindow
 	updates        trayUpdates
 	connections    sshgateway.Connections
 	instance       uintptr
@@ -210,6 +211,9 @@ func runWindowsTray(ctx context.Context, name string, registration *serviceRegis
 	}
 	defer tray.notify(nimDelete, tray.iconData())
 	defer func() {
+		if tray.logs.window != 0 {
+			destroyWindow.Call(tray.logs.window)
+		}
 		if tray.panel.window != 0 {
 			destroyWindow.Call(tray.panel.window)
 		}
@@ -261,6 +265,11 @@ func runWindowsTray(ctx context.Context, name string, registration *serviceRegis
 			return fmt.Errorf("read tray message: %w", err)
 		case 0:
 			return nil
+		}
+		if tray.logs.window != 0 {
+			if processed, _, _ := isDialogMessage.Call(tray.logs.window, uintptr(unsafe.Pointer(&msg))); processed != 0 {
+				continue
+			}
 		}
 		if tray.panel.window != 0 {
 			if tray.panel.directoryInput(msg) {
@@ -537,7 +546,7 @@ func (t *windowsTray) handleCommand(command, owner uintptr) {
 		if t.service.currentError() != nil {
 			showTrayError(owner, "服务出错", t.service.currentError())
 		} else if t.registration != nil && t.canConfigure() {
-			if err := t.openTextFile(owner, t.configPath+".service.log"); err != nil {
+			if err := t.openServiceLog(); err != nil {
 				showTrayError(owner, "无法查看日志", err)
 			}
 		}
