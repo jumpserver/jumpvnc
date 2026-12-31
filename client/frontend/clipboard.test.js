@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { clipboardSync } from './clipboard.js';
+import { t } from './i18n.js';
 
 function fixture() {
   const local = { focused: true, hasText: true, text: '本机 → remote 😀' };
@@ -54,6 +55,65 @@ test('manual send updates the local clipboard so polling cannot undo it', async 
   await sync.sync();
   assert.deepEqual(sent, ['手动文本']);
   assert.deepEqual(written, ['手动文本']);
+});
+
+test('a manual copy preserves the draft, and only sending the current text marks it sent', async () => {
+  const sent = [], copied = [], received = [];
+  let status;
+  const sync = clipboardSync({
+    automatic: () => false,
+    prepare: (text, copy) => { if (copy) copied.push(text); return true; },
+    send: text => sent.push(text), changed: text => received.push(text),
+    report: (...args) => { status = args; },
+  });
+  await sync.send('A');
+  assert.deepEqual(status, [t('viewer.clipboard.sent'), 'sent']);
+  sync.edit('B');
+  assert.deepEqual(status, [t('viewer.clipboard.unsent'), 'draft']);
+  assert.equal(await sync.receive('B', true), true);
+  await sync.sync();
+  assert.deepEqual(copied, ['B']);
+  assert.deepEqual(received, []);
+  assert.deepEqual(sent, ['A']);
+  assert.equal(status[1], 'draft');
+  await sync.send('B');
+  await sync.send('B');
+  assert.deepEqual(sent, ['A', 'B', 'B']);
+  assert.equal(status[1], 'sent');
+  await sync.receive('remote');
+  assert.deepEqual(received, ['remote']);
+  assert.deepEqual(status, [t('viewer.clipboard.manual')]);
+  sync.edit('C');
+  sync.edit('');
+  assert.deepEqual(status, [t('viewer.clipboard.manual')]);
+});
+
+test('a late native result cannot replace a newer edit or mark it sent or copied', async () => {
+  for (const action of ['send', 'copy', 'sync', 'receive']) {
+    let finish, state, content;
+    const pending = new Promise(resolve => { finish = resolve; });
+    const sync = clipboardSync({
+      prepare: () => pending, read: () => pending, send() {},
+      changed: text => { content = text; }, report: (_, kind) => { state = kind; },
+    });
+    const operation = action === 'copy' ? sync.receive('A', true) : sync[action]('A');
+    await Promise.resolve();
+    content = 'B';
+    sync.edit(content);
+    finish(action === 'sync' ? { focused: true, hasText: true, text: 'A' } : true);
+    assert.equal(await operation, undefined);
+    assert.equal(content, 'B');
+    assert.equal(state, 'draft');
+  }
+});
+
+test('copy-only sessions never suggest sending an edit', async () => {
+  const sync = clipboardSync({
+    automatic: () => false, allowed: direction => direction === 'toLocal', send: assert.fail,
+    report: message => assert.equal(message, t('viewer.clipboard.manual')),
+  });
+  sync.edit('draft');
+  await sync.send('draft');
 });
 
 test('editing unlock credentials pauses local and remote clipboard updates', async () => {

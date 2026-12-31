@@ -186,13 +186,18 @@ h1 { font-size: 24px; font-weight: 650; letter-spacing: -.5px; overflow-wrap: an
 .connect-button { border: 0; background: #ecf6f1; color: #216d55; font-size: 11px; font-weight: 550; padding: 5px 8px; border-radius: 5px; margin-left: 3px; }
 .connect-button:hover:enabled { background: #dff0e7; }
 .connect-button .icon { width: 12px; height: 12px; }
-.card-menu { position: relative; }
 .card-menu summary { list-style: none; cursor: pointer; display: grid; place-items: center; }
 .card-menu summary::-webkit-details-marker { display: none; }
-.card-menu[open] { z-index: 3; }
-.menu-items { display: grid; position: absolute; z-index: 4; right: 0; top: 29px; min-width: 125px; padding: 5px; border-radius: 8px; border: 1px solid var(--line); background: #fff; box-shadow: 0 7px 24px #172c3921; }
-.menu-items button { text-align: left; justify-content: start; border: 0; background: transparent; font-size: 12px; padding: 8px 10px; border-radius: 4px; }
-.menu-items .delete-action { color: #bf6666; }
+.card-menu[open] summary { background: #e5f0ee; color: #117863; }
+.menu-items {
+  display: grid; position: fixed; z-index: 4; width: max-content; min-width: 125px; padding: 4px;
+  border-radius: 12px; border: 1px solid #dce3e2; background: #fff; color: #233132;
+  box-shadow: 0 12px 32px #07152330, 0 2px 6px #07152320;
+}
+.menu-items button { justify-content: start; border: 0; background: transparent; height: 30px; padding: 0 12px; }
+.menu-items button:hover:enabled { background: #f1f4f4; }
+.menu-items button:focus-visible, .card-menu summary:focus-visible { outline-color: #117863; outline-offset: 1px; }
+.menu-items .delete-action { color: #b23d38; }
 #server-table { width: 100%; table-layout: fixed; border-spacing: 0; font-size: 13px; }
 #server-table th, #server-table td { text-align: left; padding: 0 8px; }
 #server-table th { position: sticky; top: 0; z-index: 1; background: var(--content-bg); height: var(--table-head-height); color: var(--muted); font-size: 12px; font-weight: 550; border-bottom: 1px solid #cfd7d9; }

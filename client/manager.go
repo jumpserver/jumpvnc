@@ -277,20 +277,14 @@ func (v *Viewer) connect(ctx context.Context, p Profile) (Connection, error) {
 			}
 		})
 	}
-	wantedPassword, wantedSSH := p.StoredPassword, p.StoredSSHPassword
+	wantedSSH := p.StoredSSHPassword
 	p, err = state.store.resolvePasswords(state.server.ID, p)
 	if err != nil {
 		return Connection{}, err
 	}
-	var missing []string
-	if p.Transport == "forward" && wantedPassword && !p.StoredPassword && p.VNCPassword == "" {
-		missing = append(missing, "vncPassword")
-	}
-	if wantedSSH && !p.StoredSSHPassword && p.SSHPassword == "" {
-		missing = append(missing, "sshPassword")
-	}
-	if len(missing) != 0 {
-		return Connection{Auth: &AuthChallenge{Fields: missing, Message: "未找到保存的密码，请重新填写"}}, nil
+	// Tunnels can still use SSH keys, and the desktop may not require a password.
+	if p.Transport == "subsystem" && wantedSSH && !p.StoredSSHPassword && p.SSHPassword == "" {
+		return Connection{Auth: &AuthChallenge{Fields: []string{"sshPassword"}, Message: "未找到保存的密码，请重新填写"}}, nil
 	}
 	connection, err := state.desktop.connect(ctx, p, notify)
 	if _, closed := v.caller(ctx); closed != nil {

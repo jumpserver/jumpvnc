@@ -1,6 +1,20 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { clickSelection } from './connection-selection.js';
+import { clickSelection, connectionMenuPosition } from './connection-selection.js';
+
+test('connection actions open below when they fit and flip above the last visible row', () => {
+  const bounds = { left: 216, bottom: 544 };
+  const menu = { width: 150, height: 100 };
+  const place = bottom => connectionMenuPosition(bounds, { right: 780, top: bottom - 26, bottom }, menu);
+  assert.deepEqual(place(440), { left: 630, top: 444 });
+  assert.deepEqual(place(441), { left: 630, top: 311 });
+  assert.deepEqual(place(495), { left: 630, top: 365 });
+});
+
+test('a wider card menu stays clear of the sidebar and uses its measured height', () => {
+  assert.deepEqual(connectionMenuPosition({ left: 216, bottom: 544 },
+    { right: 392, top: 399, bottom: 425 }, { width: 203, height: 120 }), { left: 220, top: 275 });
+});
 
 test('shift follows visible order, extends backwards and shrinks around the anchor', () => {
   const ids = ['d', 'b', 'e', 'a'];

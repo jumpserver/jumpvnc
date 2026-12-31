@@ -1,6 +1,6 @@
 import { getLocale, t } from './i18n.js';
 import { errorText, isFileServiceDenied } from './backend-messages.js';
-import { formatUploadLimit } from './file-location.js';
+import { formatUploadLimit, setFileName } from './file-location.js';
 
 export function fileTransfers($, call, formatSize, onChange, refresh) {
   const area = $('transfer-area');
@@ -44,7 +44,7 @@ export function fileTransfers($, call, formatSize, onChange, refresh) {
     status.classList.toggle('error', !!error);
     $('transfer-count').textContent = completed;
     $('transfer-file').hidden = !name;
-    $('transfer-name').textContent = $('transfer-name').title = name || '';
+    setFileName($('transfer-name'), name || '');
     $('transfer-size').textContent = running && total >= 0 ? formatSize(done) + ' / ' + formatSize(total) : '';
     // Keep the failed file and count visible. The panel already explains a service denial.
     const denied = isFileServiceDenied(error);

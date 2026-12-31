@@ -28,7 +28,9 @@ function fixture(ctx) {
   dialog.close = () => { dialog.open = false; };
   const quality = Object.assign($('quality-row'), { dataset: { pane: 'quality' }, offsetTop: 30 });
   $('tool-menu').querySelectorAll = () => [quality];
-  $('tool-menu').querySelector = () => ({ querySelector: () => ({}) });
+  $('tool-menu').querySelector = selector => selector === '[data-pane="quality"]' ? quality : { querySelector: () => ({}) };
+  quality.querySelector = () => $('menu-quality-value');
+  $('diag-quality').querySelector = () => $('diag-quality-value');
   for (const id of ['quality-profile', 'cursor-mode']) $(id).selectedOptions = [];
   const pins = [];
   const focusDesktop = ctx.mock.fn();
@@ -200,9 +202,37 @@ function menuFixture(ctx) {
   menu.scrollTop = 0;
   const options = Object.assign($('tool-options'), { offsetWidth: 232, offsetHeight: 260, style: {} });
   $('tool-back').querySelector = () => ({});
-  $('quality-row').querySelector = () => ({ textContent: 'Quality' });
   return { $, toolbar, rail, dialog, menu, options, focusDesktop };
 }
+
+test('connection status reuses quality controls, keeps both labels in sync and restores them on back or close', ctx => {
+  const { $, toolbar, dialog, options } = menuFixture(ctx);
+  const status = $('session-diagnostics'), entry = $('diag-quality'), pane = $('quality-pane');
+  for (const parent of [status, options]) parent.append = child => { child.parentElement = parent; };
+  entry.focus = ctx.mock.fn();
+  const selected = { focus: ctx.mock.fn() };
+  pane.querySelector = () => selected;
+  $('quality-profile').selectedOptions = [{ text: 'Auto' }];
+  toolbar.refresh();
+  assert.equal($('diag-quality-value').textContent, 'Auto');
+  entry.dispatchEvent(new Event('click'));
+  assert.equal(dialog.open, false);
+  assert.equal(pane.parentElement, status);
+  assert.equal(pane.hidden, false);
+  assert.equal(selected.focus.mock.callCount(), 1);
+  $('quality-profile').selectedOptions = [{ text: 'High · 8 Mbps' }];
+  toolbar.refresh();
+  $('diag-quality-back').dispatchEvent(new Event('click'));
+  assert.equal($('diag-quality-value').textContent, 'High');
+  assert.equal($('menu-quality-value').textContent, 'High');
+  assert.equal(entry.focus.mock.callCount(), 1);
+  assert.equal(pane.parentElement, options);
+  entry.dispatchEvent(new Event('click'));
+  status.dispatchEvent(new Event('close'));
+  assert.equal(pane.parentElement, options);
+  assert.equal(pane.hidden, true);
+  assert.equal(entry.focus.mock.callCount(), 1);
+});
 
 test('window settings open centered under the native toolbar even with the file panel open', ctx => {
   const { $, toolbar, rail, dialog, menu, options } = menuFixture(ctx);

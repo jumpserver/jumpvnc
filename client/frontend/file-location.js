@@ -68,6 +68,31 @@ export function fileLocationPath(location, directory = '/') {
   return root.replace(/[\\/]$/, '') + separator + relative;
 }
 
+const graphemes = new Intl.Segmenter();
+
+// Keep the extension and up to eight digits before it. Only the prefix shrinks
+// as the panel resizes, without measuring rows during virtual scrolling.
+export function setFileName(label, name) {
+  if (label.title === name) return;
+  label.title = name;
+  const segments = graphemes.segment(name);
+  let start = /\.[a-z0-9]{1,5}$/i.exec(name)?.index ?? name.length;
+  let remaining = 8;
+  while (start > 0) {
+    const { segment, index } = segments.containing(start - 1);
+    remaining -= /^[a-z0-9._-]/.test(segment) ? 1 : 2;
+    if (remaining < 0) break;
+    start = index;
+  }
+  if (!start) {
+    label.textContent = name;
+    return;
+  }
+  const head = label.ownerDocument.createElement('span');
+  head.textContent = name.slice(0, start);
+  label.replaceChildren(head, name.slice(start));
+}
+
 export function formatUploadLimit(bytes) {
   if (!Number.isSafeInteger(bytes) || bytes <= 0) return '';
   // Keep non-round limits exact, e.g. 1025 MB must not appear as 1.0 GB.

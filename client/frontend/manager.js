@@ -1,4 +1,4 @@
-import { bindSelection } from './connection-selection.js';
+import { bindSelection, connectionMenuPosition } from './connection-selection.js';
 import { profileToSave } from './auth.js';
 import { selectServers } from './catalog.js';
 import { bindConnectionForm, syncTransport, setProfile, profileFromForm, desktopEndpoint } from './transport.js';
@@ -30,7 +30,8 @@ let mutating = false;
 let toastTimer;
 let pendingImports = true; // Drain files delivered before this page subscribed.
 const opening = new Set();
-const selection = bindSelection(document.querySelector('.content'), {
+const content = document.querySelector('.content');
+const selection = bindSelection(content, {
   changed(selected) {
     $('selection-count').hidden = !selected.size;
     $('selection-count').textContent = selected.size ? t('manager.selection.count', { n: selected.size }) : '';
@@ -88,7 +89,7 @@ function navigate(next, id = '') {
   folderID = id;
   render();
   $('servers').scrollTop = 0;
-  document.querySelector('.content').scrollTop = 0;
+  content.scrollTop = 0;
 }
 
 function navigationFolders() {
@@ -279,9 +280,16 @@ function serverActions(server, entry) {
   });
   items.append(edit, exportFile, remove);
   menu.append(summary, items);
-  summary.addEventListener('click', () => {
+  summary.addEventListener('click', event => {
+    event.preventDefault();
     closeMenus(menu);
-    if (!menu.open) selection.selectOnly(server.id);
+    menu.open = !menu.open;
+    if (!menu.open) return;
+    selection.selectOnly(server.id);
+    const { left, top } = connectionMenuPosition(content.getBoundingClientRect(),
+      summary.getBoundingClientRect(), items.getBoundingClientRect());
+    items.style.left = left + 'px';
+    items.style.top = top + 'px';
   });
   const connect = element('button', 'connect-button', opening.has(server.id) ? t('manager.card.opening') : t('manager.card.connect'));
   connect.type = 'button';
@@ -731,6 +739,8 @@ $('layout').addEventListener('click', () => {
 });
 
 document.addEventListener('click', event => { if (!event.target.closest('.card-menu')) closeMenus(); });
+content.addEventListener('scroll', () => closeMenus());
+window.addEventListener('resize', () => closeMenus());
 function focusSearch() {
   closeMenus();
   if (!$('preferences').hidden) showSettings(false);
@@ -750,6 +760,7 @@ document.addEventListener('keydown', event => {
       return;
     }
     if (!$('preferences').hidden && !document.querySelector('dialog[open]')) showSettings(false);
+    document.querySelector('.card-menu[open] summary')?.focus({ preventScroll: true });
     closeMenus();
   }
 });

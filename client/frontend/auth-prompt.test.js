@@ -7,7 +7,8 @@ function promptFixture(t, platform) {
     showModal() { this.open = true; },
     close() { this.open = false; },
   });
-  const label = { querySelector: () => ({}) };
+  const caption = {};
+  const label = { querySelector: () => caption };
   const remember = { closest: () => label };
   const button = { focus() {} };
   const message = { dataset: {} };
@@ -22,7 +23,9 @@ function promptFixture(t, platform) {
     querySelector: selector => selector.startsWith('button') ? button : Object.values(elements).find(field => !field.disabled),
     reset() { for (const input of Object.values(elements)) input.value = ''; },
   };
-  const nodes = { dialog, form, message, remember, title: {}, cancel: {} };
+  const address = {};
+  const endpoint = { querySelector: selector => selector === 'span' ? address : { toggleAttribute() {} } };
+  const nodes = { dialog, form, message, remember, endpoint, title: {}, cancel: {} };
   const originalFormData = globalThis.FormData;
   globalThis.window = { mygo: { platform } };
   globalThis.document = { getElementById: id => nodes[id.slice('credentials-'.length)] };
@@ -37,14 +40,16 @@ function promptFixture(t, platform) {
     delete globalThis.window;
     delete globalThis.document;
   });
-  return { dialog, elements, remember, message, submit: () => form.onsubmit(new Event('submit')) };
+  return { dialog, elements, remember, message, caption, address, submit: () => form.onsubmit(new Event('submit')) };
 }
 
 test('one submit saves only opted-in credentials and continues through consecutive prompts', async t => {
-  const { dialog, elements, remember, submit } = promptFixture(t, 'win32');
-  const profile = {};
+  const { dialog, elements, remember, caption, address, submit } = promptFixture(t, 'win32');
+  const profile = { transport: 'forward', host: 'gateway', port: 22, user: 'demo', vncHost: 'desktop', vncPort: 5901 };
   const save = t.mock.fn();
   const ssh = promptCredentials(profile, ['sshPassword'], '', save);
+  assert.equal(caption.textContent, '记住 SSH 密码');
+  assert.equal(address.textContent, 'demo@gateway:22');
   assert.equal(remember.checked, false);
   elements.sshPassword.value = 'temporary';
   await submit();
@@ -52,6 +57,9 @@ test('one submit saves only opted-in credentials and continues through consecuti
   assert.equal(save.mock.callCount(), 0);
 
   const vnc = promptCredentials(profile, ['vncPassword'], '', save);
+  assert.equal(caption.textContent, '记住 VNC 密码');
+  assert.equal(address.textContent, 'desktop:5901');
+  assert.equal(remember.checked, false);
   dialog.dispatchEvent(new Event('close')); // Queued by the previous dialog.
   assert.equal(dialog.open, true);
   elements.vncPassword.value = 'replacement';
