@@ -188,10 +188,10 @@ func (p *managementWindow) foldControl(c panelControl, b foldBounds) panelContro
 				c.x = field + position - c.w
 			case c.handle == w.color:
 				c.x, c.w = field, position-76
-			case c.handle == w.position:
-				c.x, c.w = field, position
-			case c.handle == w.fontSize || c.handle == w.opacity:
+			case b.pairNumbers && c.handle == w.fontSize:
 				c.x, c.w = field, watermarkNumber
+			case c.handle == w.position || c.handle == w.fontSize || c.handle == w.opacity:
+				c.x, c.w = field, position
 			default:
 				c.x, c.w = field, min(480, space)
 			}

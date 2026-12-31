@@ -27,7 +27,7 @@ func TestDirectoryFoldControlBounds(t *testing.T) {
 				b := d.foldBounds(section.page)
 				body := image.Rect(0, 0, int(width), int(b.height))
 				var seen []image.Rectangle
-				var fontY uintptr
+				var position, font panelControl
 				for _, original := range p.layout.controls {
 					if original.page != section.page || original.h == 35 || fixed && original.handle == p.watermark.preview || original.handle == p.access.choices {
 						continue // The address combo occupies the address label's slot.
@@ -39,14 +39,21 @@ func TestDirectoryFoldControlBounds(t *testing.T) {
 							t.Fatalf("watermark text too wide: %d", c.w)
 						}
 					case p.watermark.position:
+						position = c
 						if c.w > 240 {
 							t.Fatalf("watermark position too wide: %d", c.w)
 						}
 					case p.watermark.fontSize:
-						fontY = c.y
+						font = c
 					case p.watermark.opacity:
-						if c.w != 128 || (c.y == fontY) != (b.form >= 492) {
-							t.Fatalf("unexpected numeric layout at form width %d: %+v", b.form, c)
+						paired := b.form >= 492
+						want := position.w
+						if paired {
+							want = 128
+						}
+						if c.w != want || font.w != want || (c.y == font.y) != paired ||
+							font.x != position.x || !paired && c.x != position.x {
+							t.Fatalf("form width %d: position %+v, font %+v, opacity %+v", b.form, position, font, c)
 						}
 					}
 					if c.h >= 150 && c.handle != p.watermark.preview {

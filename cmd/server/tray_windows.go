@@ -63,6 +63,7 @@ const (
 	menuAdmin
 	menuConnections
 	menuAbout
+	menuServiceLog
 )
 
 var (
@@ -483,13 +484,14 @@ func (t *windowsTray) showMenu(x, y int32) {
 		add(menuStop, "停止服务", t.service.canStop())
 		add(menuRestart, "重启服务", t.service.canStop())
 		add(menuConfig, "编辑配置", true)
+		if t.registration != nil {
+			add(menuServiceLog, "查看服务日志", true)
+		}
 	} else {
 		add(menuAdmin, "以管理员身份管理", true)
 	}
 	if t.service.currentError() != nil {
 		add(menuError, "查看错误", true)
-	} else if t.registration != nil && t.canConfigure() {
-		add(menuError, "查看服务日志", true)
 	}
 	appendMenu.Call(menu, mfSeparator, 0, 0)
 	quitLabel := "退出 JumpVNC"
@@ -543,9 +545,12 @@ func (t *windowsTray) handleCommand(command, owner uintptr) {
 		}
 		return
 	case menuError:
-		if t.service.currentError() != nil {
-			showTrayError(owner, "服务出错", t.service.currentError())
-		} else if t.registration != nil && t.canConfigure() {
+		if err := t.service.currentError(); err != nil {
+			showTrayError(owner, "服务出错", err)
+		}
+		return
+	case menuServiceLog:
+		if t.registration != nil && t.canConfigure() {
 			if err := t.openServiceLog(); err != nil {
 				showTrayError(owner, "无法查看日志", err)
 			}

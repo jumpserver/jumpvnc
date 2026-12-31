@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { catalogEndpoint, selectServers } from './catalog.js';
+import { catalogEndpoint, selectServers, tunnelSearchMatch } from './catalog.js';
 
 test('catalog keeps the destination port separate from the account and host', () => {
   const profile = { host: '2001:db8::1', user: 'demo', port: 5922 };
@@ -49,6 +49,20 @@ test('search counts use the active scope and offer other matches only when it is
   assert.equal(partial.servers.length, 1);
   assert.equal(partial.total, 2);
   assert.equal(partial.matchesElsewhere, 0);
+});
+
+test('tunnel search explains a hidden SSH match while retaining the VNC endpoint', () => {
+  const tunnel = { transport: 'forward', user: 'uxguest', host: 'SSH.example', port: 59812,
+    vncHost: '127.0.0.1', vncPort: 59803, jump: 'bastion' };
+  for (const [query, sshMatch] of [
+    ['59812', '59812'], ['ssh.example:59812', 'SSH.example:59812'], ['example', 'SSH.example'],
+    ['UXGUEST 59803', 'uxguest'], ['bastion', 'bastion'], ['uxguest 59812', '59812'],
+  ]) assert.equal(tunnelSearchMatch(tunnel, query), sshMatch);
+  for (const query of ['59803', '127.0.0.1', '127.0.0.1:59803', '   ', '工作环境'])
+    assert.equal(tunnelSearchMatch(tunnel, query), undefined);
+  assert.equal(tunnelSearchMatch({ ...tunnel, transport: '', host: '::1' }, '[::1]:59812'), '[::1]:59812');
+  for (const transport of ['vnc', 'subsystem'])
+    assert.equal(tunnelSearchMatch({ ...tunnel, transport }, '59812'), undefined);
 });
 
 test('search matches ports and host:port pairs on both ends of a tunnel', () => {

@@ -28,6 +28,29 @@ func TestRemoteUnknownSession(t *testing.T) {
 	}
 }
 
+func TestRemoteListFailurePanel(t *testing.T) {
+	if os.Getenv("SVNC_TEST_SERVICE_TRAY_UI") != "1" {
+		t.Skip("requires an interactive Windows desktop")
+	}
+	tray, _ := openSettingsPanel(t, idSectionClipboard) // Local, in-process connection list.
+	tray.showConnections(true)
+	p := &tray.panel.remote
+	rows := []sshgateway.RemoteConnection{{ID: "one"}, {ID: "two"}}
+	tray.setRemoteRows(rows, nil)
+	err := fmt.Errorf("无法连接服务，请检查 JumpVNC 服务状态和版本。%w", os.ErrPermission)
+	tray.setRemoteRows(rows, err)
+	if controlText(p.heading) != "桌面连接   —" || controlText(p.title) != "无法获取连接列表" ||
+		!strings.Contains(controlText(p.detail), "自动重试") || controlText(p.info) != err.Error() ||
+		panelControlVisible(p.disconnect) || panelControlVisible(p.all) {
+		t.Fatal("failed refresh must retain the error without a connection count or disconnect actions")
+	}
+	sendMessage.Call(tray.panel.window, wmTimer, remoteTimer, 0)
+	if controlText(p.heading) != "桌面连接   0" || controlText(p.title) != "暂无连接" ||
+		strings.Contains(controlText(p.detail), "自动重试") || controlText(p.info) != "" {
+		t.Fatal("successful refresh should clear the error and show the empty list")
+	}
+}
+
 func TestRemoteDisconnectScope(t *testing.T) {
 	p := remotePage{rows: []sshgateway.RemoteConnection{{ID: "one"}}}
 	if ids := p.confirmedIDs(func(int) bool { return true }); len(ids) != 0 {

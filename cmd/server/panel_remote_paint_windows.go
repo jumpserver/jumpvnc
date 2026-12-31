@@ -47,6 +47,10 @@ func (p *managementWindow) drawRemote(item *panelDrawItem) {
 		return
 	}
 	if d.scope == "" {
+		// A service error can wrap beyond the two-line connection detail.
+		if d.name == "" {
+			panelText(dc, controlText(item.Window), item.Rect, serverSecondary, 0x10) // DT_WORDBREAK
+		}
 		return
 	}
 	for _, y := range []int32{0, 85} {

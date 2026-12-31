@@ -1,6 +1,6 @@
 import { bindSelection, connectionMenuPosition } from './connection-selection.js';
 import { profileToSave } from './auth.js';
-import { catalogEndpoint, selectServers } from './catalog.js';
+import { catalogEndpoint, selectServers, tunnelSearchMatch } from './catalog.js';
 import { bindConnectionForm, syncTransport, setProfile, profileFromForm, desktopEndpoint } from './transport.js';
 import { getLocale, initializeI18n, setLocale, t } from './i18n.js';
 import { errorText, localizeImportError } from './backend-messages.js';
@@ -133,6 +133,7 @@ function folderTag(id) {
   return folder;
 }
 
+let menuScrollTop;
 function closeMenus(except) {
   for (const menu of document.querySelectorAll('.card-menu[open]')) {
     if (menu !== except) menu.open = false;
@@ -164,7 +165,7 @@ async function showSelectionMenu(x, y, { ids, folder }) {
   } catch (error) { errorAt('error', errorText(error)); }
 }
 
-function serverEntry(server) {
+function serverEntry(server, query) {
   const profile = server.profile;
   const entry = listView ? element('tr') : element('article', 'server-card');
   entry.dataset.serverId = server.id;
@@ -175,7 +176,9 @@ function serverEntry(server) {
   const info = element('span', 'server-info');
   const { host, port, protocol } = catalogEndpoint(profile);
   const address = element('span', 'server-address');
-  if (listView) address.append(element('span', 'inline-protocol', protocol + ' · '));
+  const sshMatch = tunnelSearchMatch(profile, query);
+  if (sshMatch) address.append('SSH ', element('span', 'ssh-match', sshMatch), ' → VNC ');
+  else if (listView) address.append(element('span', 'inline-protocol', protocol + ' · '));
   address.append(element('span', 'address-host', host), ':' + port);
   info.append(element('strong', '', server.name), address);
   open.append(tile, info);
@@ -288,7 +291,8 @@ function serverActions(server, entry) {
     closeMenus(menu);
     menu.open = !menu.open;
     if (!menu.open) return;
-    selection.selectOnly(server.id);
+    selection.selectOnly(entry);
+    menuScrollTop = content.scrollTop;
     const { left, top } = connectionMenuPosition(content.getBoundingClientRect(),
       summary.getBoundingClientRect(), items.getBoundingClientRect());
     items.style.left = left + 'px';
@@ -321,7 +325,7 @@ function render() {
   $('servers').hidden = listView;
   $('server-table').hidden = !listView || !servers.length;
   $(listView ? 'servers' : 'server-rows').replaceChildren();
-  $(listView ? 'server-rows' : 'servers').replaceChildren(...servers.map(serverEntry));
+  $(listView ? 'server-rows' : 'servers').replaceChildren(...servers.map(server => serverEntry(server, query)));
   selection.refresh();
   renderCounts(query, servers.length, total);
   $('empty').hidden = servers.length > 0 || !ready;
@@ -482,7 +486,7 @@ function syncStoredPassword() {
   const matches = saved && current.vncHost === (saved.vncHost || (saved.transport === 'forward' ? '127.0.0.1' : '')) && keys.every(key =>
     String(current[key] ?? '').trim() === String(saved[key] ?? ''));
   serverForm.elements.vncPassword.placeholder = matches && saved.storedPassword && current.storedPassword
-    ? t('manager.password.saved') : t('manager.dialog.vncPasswordPlaceholder');
+    ? t('manager.password.saved') : t('manager.dialog.sshPasswordPlaceholder');
   if (matches && saved.storedSSHPassword && current.storedSSHPassword) {
     serverForm.elements.sshPassword.placeholder = t('manager.password.saved');
   }
@@ -496,6 +500,7 @@ function showServer(server) {
   errorAt('server-error');
   const profile = server?.profile || defaults;
   setProfile(serverForm, profile);
+  $('ssh-options').open = !!(profile.jump || profile.identity);
   if (!server) delete serverForm.dataset.identity;
   $('save-open-server').hidden = !!server;
   $('save-server').classList.toggle('primary', !!server);
@@ -504,7 +509,7 @@ function showServer(server) {
   $('server-dialog-title').textContent = server ? t('manager.dialog.editTitle') : t('manager.dialog.addTitle');
   syncStoredPassword();
   $('server-dialog').showModal();
-  serverForm.elements.host.focus();
+  serverForm.querySelector('.server-fields').scrollTop = 0;
 }
 
 function showFolder(folder) {
@@ -584,6 +589,11 @@ serverForm.addEventListener('submit', async event => {
   toast(editingServer ? t('manager.toast.updated') : t('manager.toast.added'));
 });
 serverForm.addEventListener('input', syncStoredPassword);
+$('ssh-options').addEventListener('toggle', event => {
+  if (event.target.open && document.activeElement !== serverForm.elements.name) {
+    event.target.scrollIntoView({ block: 'nearest' });
+  }
+});
 $('server-dialog').addEventListener('close', () => {
   serverForm.elements.vncPassword.value = '';
   serverForm.elements.sshPassword.value = '';
@@ -740,7 +750,8 @@ $('layout').addEventListener('click', () => {
 });
 
 document.addEventListener('click', event => { if (!event.target.closest('.card-menu')) closeMenus(); });
-content.addEventListener('scroll', () => closeMenus());
+// Selecting the last card can scroll it above the newly visible status bar.
+content.addEventListener('scroll', () => { if (content.scrollTop !== menuScrollTop) closeMenus(); });
 window.addEventListener('resize', () => closeMenus());
 function focusSearch() {
   closeMenus();

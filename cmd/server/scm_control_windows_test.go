@@ -64,7 +64,7 @@ func TestInstalledServiceTrayUI(t *testing.T) {
 			idSectionClipboard, idClipboardCopy, idClipboardPaste,
 			idSectionWatermark, idWatermarkEnabled, idWatermarkText, idWatermarkPosition, idWatermarkColor, idWatermarkPick,
 			idWatermarkSize, idWatermarkOpacity, idWatermarkTime, idWatermarkPreview,
-			idSectionSSH, idSectionPassword, idRootInput, idPasswordInput, menuConfig,
+			idSectionSSH, idSectionPassword, idRootInput, idPasswordInput, menuConfig, menuServiceLog,
 		} {
 			if installedControl(tray.panel.window, id) != 0 {
 				t.Fatalf("unelevated tray created settings control %d", id)

@@ -18,6 +18,18 @@ function matchesEndpoint(word, host, port) {
   return word === String(port) || word === `${displayHost(host)}:${port}`.toLocaleLowerCase();
 }
 
+// Explain a tunnel match without repeating the target already shown in the row.
+export function tunnelSearchMatch(profile, query) {
+  if (!query || (profile.transport && profile.transport !== 'forward')) return;
+  const target = profile.vncHost || '127.0.0.1';
+  const hidden = query.toLocaleLowerCase().split(/\s+/).filter(word =>
+    !target.toLocaleLowerCase().includes(word) && !matchesEndpoint(word, target, profile.vncPort));
+  const portMatch = hidden.find(word => matchesEndpoint(word, profile.host, profile.port));
+  if (portMatch) return portMatch === String(profile.port) ? portMatch : displayHost(profile.host) + ':' + profile.port;
+  return [profile.host, profile.user, profile.jump].find(value =>
+    value && hidden.some(word => value.toLocaleLowerCase().includes(word)));
+}
+
 // Pure catalog selection shared by the UI and tests.
 export function selectServers(library, view, folderID, query, sort) {
   const folders = new Map(library.folders.map(folder => [folder.id, folder.name]));
