@@ -57,8 +57,22 @@ func TestInstalledServiceTrayUI(t *testing.T) {
 		return value != 0
 	}
 	if !tray.canConfigure() {
+		hwnd := tray.panel.window
+		showServerWindow(hwnd)
+		tab, authorize := installedControl(hwnd, idRemoteBack), installedControl(hwnd, menuAdmin)
+		if !panelControlVisible(tab) || panelControlVisible(authorize) {
+			t.Fatal("expected the settings tab, with the elevation button hidden on connections")
+		}
+		clickPanelControl(tab)
+		if tray.panel.layout.current != menuAdmin || !panelControlVisible(authorize) ||
+			controlText(authorize) != "以管理员身份打开设置" || tray.panel.remote.visible {
+			t.Fatal("settings should offer elevation without displaying protected controls")
+		}
+		if path := os.Getenv("JUMPVNC_PANEL_SCREENSHOT"); path != "" {
+			writeInstalledPanelScreenshot(t, hwnd, path+".admin-entry.png")
+		}
 		for _, id := range []uintptr{
-			idRemoteBack, idSectionAccess, idSectionService, idSectionFiles, idSectionConfirm, idSessionMode, idMonitorMode,
+			idSectionAccess, idSectionService, idSectionFiles, idSectionConfirm, idSessionMode, idMonitorMode,
 			idConfirmMode, idConfirmSeconds, idSettingsSave, idSettingsViewport, idSettingsSheet, idSectionAdvanced,
 			idAccessAddress, idAccessProtocol, idAccessPort, idAccessUser, idAccessPassword, idAccessChoices,
 			idSectionClipboard, idClipboardCopy, idClipboardPaste,
@@ -70,14 +84,22 @@ func TestInstalledServiceTrayUI(t *testing.T) {
 				t.Fatalf("unelevated tray created settings control %d", id)
 			}
 			sendMessage.Call(tray.panel.window, wmCommand, id, 0)
-			if !tray.panel.remote.visible || tray.panel.layout.current != menuConnections {
+			if tray.panel.layout.current != menuAdmin || tray.panel.layout.directory.active {
 				t.Fatalf("command %d opened settings without elevation", id)
 			}
 		}
+		clickPanelControl(installedControl(hwnd, menuConnections))
+		if !tray.panel.remote.visible || panelControlVisible(authorize) {
+			t.Fatal("elevation button remained visible on connections")
+		}
+		sendMessage.Call(tray.window, wmOpenSettings, 0, 0)
+		if tray.panel.layout.current != menuAdmin || !panelControlVisible(authorize) {
+			t.Fatal("reopening settings without elevation must return to the permission page")
+		}
 	} else {
-		sendMessage.Call(tray.panel.window, wmCommand, idRemoteBack, 0)
+		sendMessage.Call(tray.window, wmOpenSettings, 0, 0)
 		if tray.panel.layout.current != idSectionConfirm {
-			t.Fatal("administrator cannot open settings")
+			t.Fatal("elevated launch did not open settings")
 		}
 		p := &tray.panel
 		sendMessage.Call(p.window, wmCommand, idSectionConfirm, 0)

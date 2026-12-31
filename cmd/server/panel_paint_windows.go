@@ -77,7 +77,9 @@ func drawServerButtonSurface(d *panelDrawItem, primary, focus bool) uintptr {
 		fg = 0x858a85
 	case primary:
 		bg, fg = serverPrimary, panelWhite
-		if d.State&1 != 0 {
+		if d.ID == menuStop {
+			bg = serverDanger
+		} else if d.State&1 != 0 {
 			bg = 0x4b5a09
 		}
 		border = bg
@@ -121,6 +123,9 @@ func (p *managementWindow) paintBackground(dc uintptr) {
 	user32.NewProc("GetClientRect").Call(p.window, uintptr(unsafe.Pointer(&bounds)))
 	panelFill(dc, bounds, panelWhite)
 	panelFill(dc, panelRect{0, panelHeaderHeight - 1, bounds.Right, panelHeaderHeight}, panelLine)
+	if p.layout.current == menuAdmin {
+		return
+	}
 	if p.layout.current == menuAbout {
 		panelFill(dc, panelRect{54, 205, bounds.Right - 54, 206}, panelLine)
 		return
@@ -290,7 +295,7 @@ func (p *managementWindow) drawItem(d *panelDrawItem) bool {
 		panelRoundedSurface(d.DC, panelRect{10, 8, 26, 24}, uintptr(p.watermark.colorRef()), serverDivider, 3)
 		return true
 	}
-	if d.Type == 4 && (d.ID == idSettingsSave || d.ID == idSSHSave) {
+	if d.Type == 4 && (d.ID == idSettingsSave || d.ID == idSSHSave || d.ID == menuAdmin) {
 		drawServerAction(d, true, p.layout.keyboardFocus)
 		return true
 	}

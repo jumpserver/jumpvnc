@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"flag"
 	"fmt"
 	"log/slog"
 	"os"
@@ -26,6 +27,7 @@ const (
 	wmTrayIcon        = 0x8001
 	wmServiceUpdate   = 0x8002
 	wmReleaseChecked  = 0x8003
+	wmOpenSettings    = 0x8004
 	ninKeySelect      = 0x0401
 	uoiFlags          = 1
 	wsfVisible        = 1
@@ -180,6 +182,10 @@ func runWindowsTray(ctx context.Context, name string, registration *serviceRegis
 	defer runtime.UnlockOSThread()
 	kernel32.NewProc("FreeConsole").Call()
 	tray := windowsTray{configPath: name, registration: registration}
+	page := uintptr(menuConnections)
+	if openPanel && flag.Arg(0) == "settings" {
+		page = idRemoteBack
+	}
 	if registration != nil {
 		mutex, err := windows.CreateMutex(nil, false, windows.StringToUTF16Ptr(`Local\`+tray.windowClassName()))
 		if mutex != 0 {
@@ -188,7 +194,9 @@ func runWindowsTray(ctx context.Context, name string, registration *serviceRegis
 		if errors.Is(err, windows.ERROR_ALREADY_EXISTS) {
 			if openPanel {
 				hwnd, _, _ := user32.NewProc("FindWindowW").Call(uintptr(unsafe.Pointer(windows.StringToUTF16Ptr(tray.windowClassName()))), 0)
-				if hwnd != 0 {
+				if hwnd != 0 && page == idRemoteBack {
+					postMessage.Call(hwnd, wmOpenSettings, 0, 0)
+				} else if hwnd != 0 {
 					postMessage.Call(hwnd, wmTrayIcon, 0, wmLeftDoubleClick)
 				}
 			}
@@ -256,7 +264,7 @@ func runWindowsTray(ctx context.Context, name string, registration *serviceRegis
 	defer tray.stopUpdates()
 	tray.refreshIcon()
 	if openPanel {
-		tray.openPanel()
+		tray.openPanelPage(page)
 	}
 	var msg windowMessage
 	for {
@@ -350,6 +358,11 @@ func (t *windowsTray) windowProc(hwnd uintptr, message uint32, wParam, lParam ui
 	case wmReleaseChecked:
 		if !t.closing {
 			t.finishUpdateCheck()
+		}
+		return 0
+	case wmOpenSettings:
+		if t.service != nil && !t.closing {
+			t.openPanelPage(idRemoteBack)
 		}
 		return 0
 	case wmTrayIcon:
@@ -521,7 +534,14 @@ func (t *windowsTray) handleCommand(command, owner uintptr) {
 	case menuAdmin:
 		executable, err := os.Executable()
 		if err == nil {
-			err = windows.ShellExecute(windows.Handle(owner), windows.StringToUTF16Ptr("runas"), windows.StringToUTF16Ptr(executable), windows.StringToUTF16Ptr("-manage-service -open-panel"), nil, windows.SW_HIDE)
+			args := "-manage-service -open-panel"
+			if owner == t.panel.window {
+				args += " settings"
+			}
+			err = windows.ShellExecute(windows.Handle(owner), windows.StringToUTF16Ptr("runas"), windows.StringToUTF16Ptr(executable), windows.StringToUTF16Ptr(args), nil, windows.SW_HIDE)
+		}
+		if errors.Is(err, windows.ERROR_CANCELLED) {
+			return
 		}
 		if err != nil {
 			showTrayError(owner, "无法打开管理员管理窗口", err)
@@ -533,11 +553,14 @@ func (t *windowsTray) handleCommand(command, owner uintptr) {
 		t.openPanel()
 		return
 	case menuAbout:
-		t.openPanelPage(true)
+		t.openPanelPage(menuAbout)
 		return
 	case menuStart:
 		t.service.start()
 	case menuStop, menuRestart:
+		if !t.service.canStop() || !t.confirmServiceCommand(owner, command) {
+			return
+		}
 		t.service.stop(command == menuRestart)
 	case menuConfig:
 		if err := t.editConfig(owner); err != nil {
@@ -566,7 +589,19 @@ func (t *windowsTray) handleCommand(command, owner uintptr) {
 }
 
 func (t *windowsTray) canConfigure() bool {
-	return t.registration == nil || windows.GetCurrentProcessToken().IsElevated()
+	if t.registration == nil {
+		return true
+	}
+	// A restricted administrator can retain the elevation flag without admin rights.
+	if !windows.GetCurrentProcessToken().IsElevated() {
+		return false
+	}
+	admins, err := windows.CreateWellKnownSid(windows.WinBuiltinAdministratorsSid)
+	if err != nil {
+		return false
+	}
+	member, err := windows.Token(0).IsMember(admins)
+	return err == nil && member
 }
 
 func (t *windowsTray) windowClassName() string {
@@ -576,7 +611,7 @@ func (t *windowsTray) windowClassName() string {
 		if err == nil {
 			name += "." + user.User.Sid.String()
 		}
-		name += fmt.Sprintf(".ServiceManager.%t", windows.GetCurrentProcessToken().IsElevated())
+		name += fmt.Sprintf(".ServiceManager.%t", t.canConfigure())
 	}
 	return name
 }

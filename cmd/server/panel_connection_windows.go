@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 	"unsafe"
 
 	"golang.org/x/crypto/ssh"
@@ -100,19 +101,34 @@ func (t *windowsTray) canApplyPanelSettings() bool {
 }
 
 func (t *windowsTray) copyPanelSettings() {
-	if !t.canConfigure() {
+	p := &t.panel
+	if !t.canConfigure() || !p.rootEnabled || p.layout.current != idSectionSSH {
 		return
 	}
-	cfg, err := config.ReadSettings(t.configPath)
+	next := p.selectedSSH()
+	err := config.ValidateSSHSettings(next.listen, next.user)
 	if err == nil {
-		text := fmt.Sprintf("%s\r\n用户名: %s\r\n主机指纹: %s", strings.ReplaceAll(accessAccountInfo(cfg), "\n", "\r\n"), cfg.SSH.User, controlText(t.panel.fingerprint))
-		err = setWindowsClipboard(t.panel.window, text)
+		text := fmt.Sprintf("%s\r\n用户名: %s\r\n主机指纹: %s", strings.ReplaceAll(accessAccountInfo(next.listen), "\n", "\r\n"), next.user, controlText(p.fingerprint))
+		err = setWindowsClipboard(p.window, text)
 	}
 	if err != nil {
-		showTrayError(t.panel.window, "无法复制", err)
-		return
+		showTrayError(p.window, "无法复制", err)
 	}
-	setControlText(t.panel.sshHint, "已复制到剪贴板。")
+}
+
+func openPanelClipboard(owner uintptr) error {
+	// Remote clipboard synchronization can hold the clipboard briefly between clicks.
+	open := user32.NewProc("OpenClipboard")
+	for attempt := 0; ; attempt++ {
+		ok, _, err := open.Call(owner)
+		if ok != 0 {
+			return nil
+		}
+		if err != windows.ERROR_ACCESS_DENIED || attempt == 5 {
+			return err
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
 }
 
 func setWindowsClipboard(owner uintptr, text string) error {
@@ -143,7 +159,7 @@ func setWindowsClipboard(owner uintptr, text string) error {
 	if writeErr != nil {
 		return writeErr
 	}
-	if ok, _, err := user32.NewProc("OpenClipboard").Call(owner); ok == 0 {
+	if err := openPanelClipboard(owner); err != nil {
 		return err
 	}
 	defer user32.NewProc("CloseClipboard").Call()

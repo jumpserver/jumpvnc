@@ -27,10 +27,6 @@ func (p *managementWindow) foldSummary(page uintptr) string {
 			return "不可用"
 		}
 		policy := c.selected()
-		// Confirmation can mask a saved copy permission on a view-only desktop.
-		if c.viewOnly && p.confirmMode != 0 {
-			policy.ToLocal = (policy.ToLocal || c.maskedCopy) && p.selectedConnection().mode == 0
-		}
 		switch {
 		case policy.ToLocal && policy.ToRemote:
 			return "允许复制和粘贴"

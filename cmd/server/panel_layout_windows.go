@@ -77,10 +77,18 @@ func (p *managementWindow) resize(width, height uintptr) {
 		case p.about.notes:
 			c.w += dx
 			c.h += dy
+		case p.remote.folder:
+			p.remote.folderWidth, p.remote.folderHeight = c.w+dx, c.h+dy
+			p.remote.layoutFolder()
+			continue
 		case p.remote.title, p.remote.detail, p.remote.info:
 			c.w += dx
 		default:
-			continue
+			if c.page != menuAdmin {
+				continue
+			}
+			c.x += dx / 2
+			c.y += dy / 2
 		}
 		setWindowPos.Call(c.handle, 0, c.x, c.y, c.w, c.h, 0x14) // NOZORDER | NOACTIVATE
 	}
@@ -154,14 +162,9 @@ func (t *windowsTray) createPanelControls() error {
 	}
 	l.brandFont = panelFont(18, 600)
 	sendMessage.Call(heading("JumpVNC", 0, 20, 16, 135), wmSetFont, l.brandFont, 0)
-	configurable := t.canConfigure()
 	button("当前连接", menuConnections, 174, 12, 84)
-	aboutX := uintptr(266)
-	if configurable {
-		button("设置", idRemoteBack, 266, 12, 64)
-		aboutX = 338
-	}
-	p.about.tab = button("关于", menuAbout, aboutX, 12, 64)
+	button("设置", idRemoteBack, 266, 12, 64)
+	p.about.tab = button("关于", menuAbout, 338, 12, 64)
 	const ssOwnerDraw = 0x0d
 	p.status = add("STATIC", "", idPanelStatus, ssOwnerDraw, 0, 510, 12, 230, 32)
 
@@ -192,8 +195,26 @@ func (t *windowsTray) createPanelControls() error {
 	p.remote.disconnect = button("断开此连接", idRemoteDisconnect, 720-disconnectWidth, 72, disconnectWidth)
 	p.remote.detail = label("", idRemoteDetail, 268, 107, 452, 32)
 	sendMessage.Call(p.remote.detail, wmSetFont, l.captionFont, 0)
-	p.remote.info = add("STATIC", "", idRemoteSelected, ssOwnerDraw, 0, 268, 140, 452, 232)
-	if !configurable {
+	p.remote.info = add("STATIC", "", idRemoteSelected, ssOwnerDraw, 0, 268, 140, 452, 184)
+	p.remote.folderIcon = label("\ue8b7", 0, 268, 331, 22, 22)
+	sendMessage.Call(p.remote.folderIcon, wmSetFont, l.remoteIcons, 0)
+	// Native wrapping and keyboard scrolling keep even very long paths selectable.
+	p.remote.folder = add("EDIT", "", idRemoteFolder, wsTabStop|esReadOnly|esMultiline|0x40, 0, 291, 328, 429, 104) // ES_AUTOVSCROLL
+	l.headings[p.remote.folder] = true
+	p.remote.fileOps = label("", 0, 291, 356, 429, 22)
+	sendMessage.Call(p.remote.fileOps, wmSetFont, l.captionFont, 0)
+	if !t.canConfigure() {
+		// Show only the elevation entry. Never create protected controls here.
+		page, l.section = menuAdmin, menuAdmin
+		const ssIcon, ssCenter, stmSetIcon = 3, 1, 0x0170
+		shield, _, _ := loadIcon.Call(0, 32518) // IDI_SHIELD
+		icon := add("STATIC", "", 0, ssIcon, 0, 364, 181, 32, 32)
+		sendMessage.Call(icon, stmSetIcon, shield, 0)
+		title := add("STATIC", "设置需要管理员权限", 0, ssCenter|ssNoPrefix, 0, 234, 225, 292, 30)
+		sendMessage.Call(title, wmSetFont, l.confirmTitleFont, 0)
+		l.headings[title] = true
+		add("STATIC", "授权后可修改共享屏幕、剪贴板等设置。", 0, ssCenter|ssNoPrefix, 0, 234, 260, 292, 24)
+		button("以管理员身份打开设置", menuAdmin, 286, 298, 188)
 		return firstErr
 	}
 
@@ -271,7 +292,6 @@ func (t *windowsTray) createPanelControls() error {
 	p.sshUserInput = edit(idSSHUserInput, esAutoHScroll, 534, 165, 186, 30)
 	label("主机密钥指纹", 0, 268, 224, 200, 22)
 	p.fingerprint = label("", 0, 268, 254, 452, 48)
-	p.sshHint = label("", 0, 268, 308, 452, 34)
 	p.sshNotice = label("", 0, 268, 344, 452, 24)
 	sendMessage.Call(p.sshNotice, wmSetFont, l.captionFont, 0)
 	p.connectionCopy = button("复制连接信息", idConnectionCopy, 268, 372, 136)
@@ -285,7 +305,7 @@ func (t *windowsTray) createPanelControls() error {
 	label("新密码", 0, 268, 220, 180, 22)
 	p.passwordInput = edit(idPasswordInput, esPassword|esAutoHScroll, 268, 248, 452, 30)
 	p.passwordHint = label("", idPasswordHint, 268, 294, 452, 63)
-	p.passwordSave = button("保存并应用", idPasswordSave, 604, 372, 116)
+	p.passwordSave = button("保存并重启服务", idPasswordSave, 576, 372, 144)
 
 	page = idSectionClipboard
 	sendMessage.Call(heading("文本剪贴板", 0, 268, 78, 452), wmSetFont, l.confirmTitleFont, 0)
@@ -413,9 +433,6 @@ func (t *windowsTray) setPanelPage(next uintptr) {
 	}
 	if l.shows(idSectionAccess) {
 		p.clearAccessCopy()
-	}
-	if l.current == idSectionSSH && next != idSectionSSH {
-		setControlText(p.sshHint, "")
 	}
 	if l.current == idSectionPassword {
 		p.hidePassword()

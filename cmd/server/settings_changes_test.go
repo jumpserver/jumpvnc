@@ -93,4 +93,15 @@ func TestSettingsChangesViewOnly(t *testing.T) {
 	if data, err := edits.apply("", original); err == nil || data != nil {
 		t.Fatal("accepted a copy grant masked by the new confirmation setting")
 	}
+	original = append(original, "  confirmation: always\n"...)
+	edits.connection.mode = 0
+	data, err = edits.apply("", original)
+	if err != nil || !bytes.Contains(data, []byte("disable_clipboard_to_local: false")) {
+		t.Fatalf("failed to enable copy while removing confirmation: %s, %v", data, err)
+	}
+	edits.savedClipboard.ToLocal = true
+	edits.clipboard.ToLocal = false
+	if _, err := edits.apply("", original); err == nil {
+		t.Fatal("removing confirmation must still reject stale copy settings")
+	}
 }

@@ -29,9 +29,9 @@ func (s settingsChanges) needsRestart() bool {
 func (s settingsChanges) apply(path string, original []byte) ([]byte, error) {
 	data := original
 	var err error
-	// Check against the original clipboard policy before confirmation can
-	// mask a view-only user's copy preference.
-	if s.clipboard != nil {
+	// Apply copy edits on the side of the change where confirmation is off.
+	disableConfirmation := s.connection != nil && s.connection.mode == 0
+	if s.clipboard != nil && !disableConfirmation {
 		data, err = config.WithClipboardSettings(data, s.savedClipboard, *s.clipboard)
 		if err != nil {
 			return nil, err
@@ -46,7 +46,12 @@ func (s settingsChanges) apply(path string, original []byte) ([]byte, error) {
 		if err != nil {
 			return nil, err
 		}
-		if s.clipboard != nil && s.clipboard.ToLocal && c.mode != 0 {
+		if s.clipboard != nil && disableConfirmation {
+			data, err = config.WithClipboardSettings(data, s.savedClipboard, *s.clipboard)
+			if err != nil {
+				return nil, err
+			}
+		} else if s.clipboard != nil && s.clipboard.ToLocal {
 			// Do not report success for a grant the combined policy masks.
 			if _, err := config.WithClipboardSettings(data, *s.clipboard, *s.clipboard); err != nil {
 				return nil, errors.New("只读模式下启用连接确认后无法复制，请取消「允许复制」或选择「无需确认」")

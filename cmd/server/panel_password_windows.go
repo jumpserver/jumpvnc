@@ -36,7 +36,7 @@ func (t *windowsTray) setPanelPasswordFile(name string) {
 	setControlEnabled(p.passwordCurrent, available)
 	setControlEnabled(p.passwordShow, available)
 	setControlEnabled(p.passwordInput, available)
-	p.updatePasswordSave()
+	t.updatePasswordSave()
 	if available {
 		setControlText(p.passwordHint, passwordHint)
 	} else {
@@ -55,9 +55,17 @@ func (p *managementWindow) hidePassword() {
 	setControlText(p.passwordShow, "显示密码")
 }
 
-func (p *managementWindow) updatePasswordSave() {
+func (t *windowsTray) updatePasswordSave() {
+	p := &t.panel
+	label := "保存并重启服务"
+	if t.service.canStart() {
+		label = "保存并启动服务"
+	}
+	if controlText(p.passwordSave) != label {
+		setControlText(p.passwordSave, label)
+	}
 	length, _, _ := getWindowTextLength.Call(p.passwordInput)
-	setControlEnabled(p.passwordSave, p.passwordFile != "" && length != 0)
+	setControlEnabled(p.passwordSave, p.passwordFile != "" && length != 0 && t.canApplyPanelSettings())
 }
 
 func (t *windowsTray) closePanel() {
@@ -115,8 +123,20 @@ func (t *windowsTray) togglePanelPassword() {
 func (t *windowsTray) savePanelPassword() {
 	p := &t.panel
 	password := controlText(p.passwordInput)
+	t.service.update()
 	if !t.canApplyPanelSettings() || p.passwordFile == "" || password == "" {
 		return
+	}
+	if err := svncpassword.Validate([]byte(password)); err != nil {
+		showTrayError(p.window, "无法保存连接密码", err)
+		return
+	}
+	if t.service.canStop() {
+		// The connection tab stops polling while settings are visible.
+		rows, err := t.remoteConnections(nil)
+		if !t.confirmPasswordRestart(len(rows), err) {
+			return
+		}
 	}
 	name, err := t.currentPanelPasswordFile()
 	if err == nil {

@@ -13,13 +13,13 @@ func (p *managementWindow) detailControl(c panelControl, width uintptr) panelCon
 	case p.layout.sshUserLabel, p.sshUserInput:
 		c.x += extra / 2
 		c.w += extra - extra/2
-	case p.sshSave, p.passwordSave:
+	case p.sshSave:
 		c.x = 0
 	case p.connectionCopy:
 		c.x = 128
-	case p.passwordShow:
+	case p.passwordShow, p.passwordSave:
 		c.x += extra
-	case p.fingerprint, p.sshHint, p.sshNotice, p.passwordCurrent, p.passwordInput, p.passwordHint:
+	case p.fingerprint, p.sshNotice, p.passwordCurrent, p.passwordInput, p.passwordHint:
 		c.w += extra
 	}
 	c.w = min(c.w, width-c.x)

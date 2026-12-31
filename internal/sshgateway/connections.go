@@ -44,7 +44,7 @@ func (s *Server) remoteAccess(ctx context.Context, peer desktopPeer) RemoteAcces
 	}
 	// Plain VNC has no SSH user or SFTP channel.
 	if peer.User != "" && s.files != nil && allowFiles(ctx) {
-		a.Files, a.Folder = s.cfg.SFTP.Mode, filepath.Base(s.cfg.SFTP.Root)
+		a.Files, a.Folder = s.cfg.SFTP.Mode, s.cfg.SFTP.Root
 	}
 	return a
 }
@@ -92,6 +92,10 @@ func (c *Connections) List(session uint32) []RemoteConnection {
 		item.Authenticated = entry.proof.ok.Load()
 		if item.Authenticated {
 			item.Access.SessionID = current
+			// Only the manager can inspect the service's local directory hierarchy.
+			if session != 0 && item.Access.Folder != "" {
+				item.Access.Folder = filepath.Base(item.Access.Folder)
+			}
 		} else {
 			item.Access = RemoteAccess{}
 		}

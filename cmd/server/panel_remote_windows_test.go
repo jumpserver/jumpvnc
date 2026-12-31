@@ -51,6 +51,40 @@ func TestRemoteListFailurePanel(t *testing.T) {
 	}
 }
 
+func TestRemoteFolderPanel(t *testing.T) {
+	if os.Getenv("SVNC_TEST_SERVICE_TRAY_UI") != "1" {
+		t.Skip("requires an interactive Windows desktop")
+	}
+	tray, _ := openSettingsPanel(t, idSectionClipboard)
+	tray.showConnections(true)
+	p := &tray.panel
+	setWindowPos.Call(p.window, 0, 0, 0, uintptr(p.minTrack[0]), uintptr(p.minTrack[1]), 0x16)
+	row := sshgateway.RemoteConnection{
+		ID: "one", User: "ops", Address: "192.0.2.18:52137", Started: time.Now().Add(-8 * time.Minute), Authenticated: true,
+		Access: sshgateway.RemoteAccess{Screens: "primary", ClipboardKnown: true, Copy: true, Files: "read_only",
+			Folder: `D:\JumpVNC\共享文件\运维中心\生产环境\交付资料\年度归档\十二月\应用服务器\变更记录\例行维护\验收文档`},
+	}
+	tray.setRemoteRows([]sshgateway.RemoteConnection{row}, nil)
+	h := p.remote.folder
+	lines, _, _ := sendMessage.Call(h, 0xBA, 0, 0) // EM_GETLINECOUNT
+	if !panelControlVisible(h) || lines < 2 || controlText(h) != row.Access.Folder || controlText(p.remote.fileOps) != "不可重命名、删除目录内的文件" {
+		t.Fatalf("expected a wrapped path followed by permissions, got %d lines: %q", lines, controlText(h))
+	}
+	if out := os.Getenv("JUMPVNC_PANEL_SCREENSHOTS"); out != "" {
+		writeInstalledPanelScreenshot(t, p.window, filepath.Join(out, "folder-long.png"))
+	}
+	row.Access.Files = "disabled"
+	tray.setRemoteRows([]sshgateway.RemoteConnection{row}, nil)
+	if controlText(h) != "" || panelControlVisible(h) || controlText(p.remote.fileOps) != "无共享目录访问权限" {
+		t.Fatal("disabled file transfer retained the folder path")
+	}
+	row.Authenticated = false
+	tray.setRemoteRows([]sshgateway.RemoteConnection{row}, nil)
+	if panelControlVisible(h) || panelControlVisible(p.remote.folderIcon) || panelControlVisible(p.remote.fileOps) || controlText(h) != "" {
+		t.Fatal("unauthenticated connection retained shared folder details")
+	}
+}
+
 func TestRemoteDisconnectScope(t *testing.T) {
 	p := remotePage{rows: []sshgateway.RemoteConnection{{ID: "one"}}}
 	if ids := p.confirmedIDs(func(int) bool { return true }); len(ids) != 0 {

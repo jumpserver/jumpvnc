@@ -19,11 +19,14 @@ const (
 	idRemoteSelected
 	idRemoteDisconnect
 	idRemoteBack
+	idRemoteFolder
 )
 const remoteTimer = 3
 
 type remotePage struct {
 	summary                                             remoteSummary
+	folderIcon, folder, fileOps                         uintptr
+	folderWidth, folderHeight                           uintptr
 	heading, title, detail, list, info, disconnect, all uintptr
 	visible, autoRefresh                                bool
 	rows                                                []sshgateway.RemoteConnection
@@ -36,6 +39,7 @@ func (t *windowsTray) showConnections(show bool) {
 	}
 	p.visible = show
 	if show {
+		p.summary = remoteSummary{}
 		t.setPanelPage(menuConnections)
 		timer, _, _ := setTimer.Call(t.panel.window, remoteTimer, 1000, 0)
 		p.autoRefresh = timer != 0
@@ -78,6 +82,7 @@ func (t *windowsTray) updateRemoteSelection() {
 	i := t.selectedRemote()
 	showPanelControl(p.disconnect, i >= 0)
 	if i < 0 {
+		p.showFolder(remoteSummary{})
 		p.summary = remoteSummary{}
 		if len(p.rows) != 0 {
 			setControlText(p.info, "")
@@ -91,12 +96,13 @@ func (t *windowsTray) updateRemoteSelection() {
 	}
 	d := describeRemote(r, count, desktop)
 	if d != p.summary {
+		p.showFolder(d)
 		p.summary = d
 		setControlText(p.title, d.name+"  "+d.mode)
 		text := ""
 		if r.Authenticated {
-			text = fmt.Sprintf("%s  %s\r\n本机 → 对方  %s  %s\r\n对方 → 本机  %s  %s\r\n%s  %s",
-				d.scope, d.desktop, d.outgoing[0], d.outgoing[1], d.incoming[0], d.incoming[1], d.folder, d.fileOps)
+			text = fmt.Sprintf("%s  %s\r\n本机 → 对方  %s  %s\r\n对方 → 本机  %s  %s",
+				d.scope, d.desktop, d.outgoing[0], d.outgoing[1], d.incoming[0], d.incoming[1])
 		}
 		setControlText(p.info, text)
 		user32.NewProc("InvalidateRect").Call(p.title, 0, 0)
@@ -107,6 +113,29 @@ func (t *windowsTray) updateRemoteSelection() {
 		separator = "\r\n"
 	}
 	setControlText(p.detail, r.Address+separator+r.Started.Local().Format("01/02 15:04:05")+" 接入     已连接 "+elapsed(r.Started))
+}
+
+func (p *remotePage) showFolder(d remoteSummary) {
+	setControlText(p.folder, d.folder)
+	setControlText(p.fileOps, d.fileOps)
+	p.layoutFolder()
+	showPanelControl(p.folderIcon, d.fileOps != "")
+	showPanelControl(p.folder, d.folder != "")
+	showPanelControl(p.fileOps, d.fileOps != "")
+}
+
+func (p *remotePage) layoutFolder() {
+	// Measure the wrapped edit at its actual width and keep the permissions visible.
+	const flags = 0x14 // NOZORDER | NOACTIVATE
+	y := uintptr(328)
+	if length, _, _ := getWindowTextLength.Call(p.folder); length != 0 {
+		setWindowPos.Call(p.folder, 0, 291, y, p.folderWidth, p.folderHeight, flags)
+		lines, _, _ := sendMessage.Call(p.folder, 0xBA, 0, 0) // EM_GETLINECOUNT
+		height := min(lines*21+2, p.folderHeight-28)
+		setWindowPos.Call(p.folder, 0, 291, y, p.folderWidth, height, flags)
+		y += height + 5
+	}
+	setWindowPos.Call(p.fileOps, 0, 291, y, p.folderWidth, 22, flags)
 }
 
 func (t *windowsTray) refreshRemote(ids []string) {

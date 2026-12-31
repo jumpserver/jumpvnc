@@ -43,7 +43,7 @@ func TestRemoteAccess(t *testing.T) {
 	s.cfg.SFTP.Mode, s.cfg.SFTP.Root = "write_only", "private/shared"
 	s.cfg.VNC.Engine, s.cfg.VNC.ViewOnly = "libvncserver", true
 	peer := desktopPeer{User: "user"}
-	want := RemoteAccess{ClipboardKnown: true, Copy: true, Files: "write_only", Folder: "shared"}
+	want := RemoteAccess{ClipboardKnown: true, Copy: true, Files: "write_only", Folder: s.cfg.SFTP.Root}
 	if runtime.GOOS == "windows" {
 		want.Screens = "primary"
 	}
@@ -57,6 +57,9 @@ func TestRemoteAccess(t *testing.T) {
 	}
 	proof.ok.Store(true)
 	want.SessionID = 9
+	if got := connections.List(9)[0].Access.Folder; got != "shared" {
+		t.Fatalf("desktop session should only see the folder name, got %q", got)
+	}
 	if got := connections.List(0)[0].Access; got != want {
 		t.Fatalf("SSH access = %+v, want %+v", got, want)
 	}

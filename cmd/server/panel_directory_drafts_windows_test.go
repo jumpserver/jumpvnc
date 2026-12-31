@@ -139,9 +139,60 @@ func TestDirectoryDraftsPanel(t *testing.T) {
 	}
 	tray.refreshPanelSettings(false)
 	checkClean()
+	tray.setPanelPage(idSectionClipboard)
+	choose := func(mode uintptr) {
+		selectPanelOption(p.layout.directory.sheet, idConfirmMode, mode)
+		if panelControlEnabled(p.clipboard.copy) != (mode == 0) || panelControlEnabled(p.clipboard.paste) {
+			t.Fatalf("wrong clipboard controls for confirmation mode %d", mode)
+		}
+	}
+	checkCopy := func(allow bool) {
+		t.Helper()
+		want := "禁止复制和粘贴"
+		if allow {
+			want = "仅允许复制"
+		}
+		if p.clipboard.selected().ToLocal != allow || p.foldSummary(idSectionClipboard) != want {
+			t.Fatalf("checkbox and summary must both show %q", want)
+		}
+	}
+	choose(1)
+	choose(2)
+	checkCopy(false)
+	if p.layout.directory.modified[idSectionClipboard] || !strings.Contains(controlText(p.clipboard.hint), "连接确认") {
+		t.Fatal("masking copy must explain the restriction without editing the stored permission")
+	}
+	if path := os.Getenv("JUMPVNC_CLIPBOARD_SCREENSHOT"); path != "" {
+		writeInstalledPanelScreenshot(t, p.window, path+".restricted.png")
+	}
+	choose(0)
+	checkCopy(true)
+	checkClean()
+	if path := os.Getenv("JUMPVNC_CLIPBOARD_SCREENSHOT"); path != "" {
+		writeInstalledPanelScreenshot(t, p.window, path+".restored.png")
+	}
+	clickPanelControl(p.clipboard.copy)
+	choose(1)
+	if edits, _ := tray.pendingSettings(); edits.clipboard == nil || edits.clipboard.ToLocal {
+		t.Fatal("enabling confirmation must retain an explicit copy revocation")
+	}
+	choose(0)
+	checkCopy(false)
+	clickPanelControl(p.clipboard.copy)
+	checkClean()
 	selectPanelOption(p.layout.directory.sheet, idConfirmMode, 1)
 	clickPanelControl(p.settingsSave)
 	if service.state != serviceRestarting || panelControlEnabled(p.clipboard.copy) || p.clipboard.selected().ToLocal {
 		t.Fatal("view-only with confirmation must disable copy")
+	}
+	service.state = serviceRunning
+	tray.updatePanel()
+	choose(0)
+	checkCopy(true)
+	clickPanelControl(p.clipboard.copy)
+	clickPanelControl(p.settingsSave)
+	cfg, err = config.ReadSettings(tray.configPath)
+	if err != nil || cfg.VNC.ConfirmationEnabled() || !cfg.VNC.DisableClipboardToLocal {
+		t.Fatalf("failed to save an explicit copy edit when removing confirmation: %v", err)
 	}
 }

@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net"
 	"os"
+	"path/filepath"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -266,7 +267,7 @@ func TestManagedAccountAndLocalDisconnect(t *testing.T) {
 	login := &managedRecorder{}
 	var gateway *sshgateway.Server
 	var key string
-	client, _, _ := startGatewayWithSetup(t, "read_write", func(s *sshgateway.Server) {
+	client, root, _ := startGatewayWithSetup(t, "read_write", func(s *sshgateway.Server) {
 		gateway = s
 		dial := dialFixture(address, login)
 		var session atomic.Uint32
@@ -316,8 +317,11 @@ func TestManagedAccountAndLocalDisconnect(t *testing.T) {
 	if len(items) != 2 || !items[0].Authenticated || !items[1].Authenticated || items[1].User != "desktop" {
 		t.Fatalf("desktop list: %+v", items)
 	}
-	if own := gateway.Connections.List(2); len(own) != 1 || own[0].ID != items[1].ID {
-		t.Fatalf("another desktop visible during handoff: %+v", own)
+	if items[1].Access.Folder != root {
+		t.Fatalf("administrator received %q instead of the active share %q", items[1].Access.Folder, root)
+	}
+	if own := gateway.Connections.List(2); len(own) != 1 || own[0].ID != items[1].ID || own[0].Access.Folder != filepath.Base(root) {
+		t.Fatalf("unexpected desktop or shared folder during handoff: %+v", own)
 	}
 	gateway.Connections.Disconnect(2, []string{items[0].ID, items[1].ID})
 	awaitClosed := func(stream ssh.Channel) {

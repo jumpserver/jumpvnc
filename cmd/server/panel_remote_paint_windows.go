@@ -81,19 +81,6 @@ func (p *managementWindow) drawRemote(item *panelDrawItem) {
 	}
 	direction(0, mid-12, "本机  →  对方", d.outgoing)
 	direction(mid+24, width, "对方  →  本机", d.incoming)
-	if d.fileOps == "" {
-		return
-	}
-	const folderY = 174 + 12 + 12 // 12px gap below permissions, then half the line height.
-	text("\ue8b7", 0, folderY, 20, l.remoteIcons, serverSecondary)
-	x = 23
-	if d.folder != "" {
-		end := min(x+int32(panelTextWidth(item.Window, l.captionFont, d.folder))+3, width-212)
-		text(d.folder, x, folderY, end, l.captionFont, serverSecondary)
-		panelFill(dc, panelRect{end + 11, folderY - 7, end + 12, folderY + 7}, serverDivider)
-		x = end + 24
-	}
-	text(d.fileOps, x, folderY, width, l.captionFont, serverSecondary)
 }
 
 func (p *managementWindow) drawScreens(dc uintptr, top int32, count int, all bool) int32 {
