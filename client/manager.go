@@ -31,27 +31,73 @@ type Manager struct {
 	pendingImports []string
 }
 
-func (m *Manager) Library() (Library, error)                   { return m.store.read() }
+func (m *Manager) Library() (Library, error)                   { return m.syncTabs(m.store.read()) }
 func (*Manager) Defaults() Profile                             { return defaultProfile() }
-func (m *Manager) SaveServer(s Server) (Library, error)        { return m.store.saveServer(s) }
 func (m *Manager) DeleteServer(id string) (Library, error)     { return m.store.deleteServers(id) }
 func (m *Manager) DeleteServers(ids []string) (Library, error) { return m.store.deleteServers(ids...) }
-func (m *Manager) SaveFolder(f Folder) (Library, error)        { return m.store.saveFolder(f) }
-func (m *Manager) DeleteFolder(id string) (Library, error)     { return m.store.deleteFolder(id) }
+func (m *Manager) SaveServer(s Server) (Library, error) {
+	return m.syncTabs(m.store.saveServer(s))
+}
+func (m *Manager) SaveFolder(f Folder) (Library, error) {
+	return m.syncTabs(m.store.saveFolder(f))
+}
+func (m *Manager) DeleteFolder(id string) (Library, error) {
+	return m.syncTabs(m.store.deleteFolder(id))
+}
 func (m *Manager) Favorite(id string, favorite bool) (Library, error) {
 	return m.store.favorite(id, favorite)
 }
 
+func (m *Manager) MoveServers(ids []string, folderID string) (Library, error) {
+	return m.syncTabs(m.store.moveServers(ids, folderID))
+}
+
+func (m *Manager) syncTabs(lib Library, err error) (Library, error) {
+	if err == nil {
+		mygo.RunOnMain(func() { m.updateTabDetails(lib) })
+	}
+	return lib, err
+}
+
+type SelectionMenuOptions struct {
+	DeleteLabel     string   `json:"deleteLabel"`
+	MoveLabel       string   `json:"moveLabel"`
+	Folders         []Folder `json:"folders"`
+	CurrentFolderID *string  `json:"currentFolderId"` // nil for mixed selections, "" for uncategorized.
+}
+
+type SelectionAction struct {
+	Kind     string `json:"kind"`
+	FolderID string `json:"folderId"`
+}
+
 // ShowSelectionMenu reports the chosen action. The page owns the selection and confirmation.
-func (m *Manager) ShowSelectionMenu(ctx context.Context, x, y int, deleteLabel string) bool {
+func (m *Manager) ShowSelectionMenu(ctx context.Context, x, y int, options SelectionMenuOptions) SelectionAction {
+	var chosen SelectionAction
 	win := mygo.CallerWindow(ctx)
 	if win == nil {
-		return false
+		return chosen
 	}
-	chosen := false
-	menu := mygo.NewMenu([]*mygo.MenuItem{
-		{Label: deleteLabel, Click: func(*mygo.MenuItem, *mygo.Window) { chosen = true }},
+	var items, destinations []*mygo.MenuItem
+	for _, folder := range options.Folders {
+		if folder.ID == "" && len(destinations) > 0 {
+			destinations = append(destinations, mygo.Separator())
+		}
+		current := options.CurrentFolderID != nil && *options.CurrentFolderID == folder.ID
+		destinations = append(destinations, &mygo.MenuItem{
+			Label: folder.Name, Type: mygo.MenuItemRadio, Checked: current, Disabled: current,
+			Click: func(*mygo.MenuItem, *mygo.Window) {
+				chosen = SelectionAction{Kind: "move", FolderID: folder.ID}
+			},
+		})
+	}
+	if len(destinations) > 0 {
+		items = append(items, &mygo.MenuItem{Label: options.MoveLabel, Submenu: destinations}, mygo.Separator())
+	}
+	items = append(items, &mygo.MenuItem{
+		Label: options.DeleteLabel, Click: func(*mygo.MenuItem, *mygo.Window) { chosen.Kind = "delete" },
 	})
+	menu := mygo.NewMenu(items)
 	// The library now includes the title bar in its own viewport.
 	mygo.RunOnMain(func() { menu.PopupAt(win, x, y) })
 	return chosen
@@ -67,10 +113,26 @@ func (*Manager) ChooseIdentity(ctx context.Context) (string, error) {
 	return paths[0], nil
 }
 
-func (m *Manager) OpenServer(ctx context.Context, id string) error {
-	server, err := m.store.server(id)
+func (m *Manager) OpenServer(ctx context.Context, id string, initial *Profile) error {
+	lib, err := m.store.read()
 	if err != nil {
 		return err
+	}
+	server, err := lib.server(id)
+	if err != nil {
+		return err
+	}
+	if initial != nil {
+		if !sameCredentialTarget(*initial, server.Profile) {
+			return errors.New("连接目标已更改，请重新打开连接")
+		}
+		// Unremembered passwords belong only to this tab's first connection.
+		if !server.Profile.StoredPassword {
+			server.Profile.VNCPassword = initial.VNCPassword
+		}
+		if !server.Profile.StoredSSHPassword {
+			server.Profile.SSHPassword = initial.SSHPassword
+		}
 	}
 	mygo.RunOnMain(func() {
 		if caller := mygo.CallerPage(ctx); len(m.tabs) == 0 || caller != m.tabs[0].view.Page() || ctx.Err() != nil {
@@ -78,11 +140,15 @@ func (m *Manager) OpenServer(ctx context.Context, id string) error {
 			return
 		}
 		err = m.openTab(server)
+		if err == nil {
+			m.updateTabDetails(lib)
+		}
 	})
 	return err
 }
 
 type viewerSession struct {
+	tab     *workspaceTab
 	launch  *jumpServerLaunch
 	desktop *Desktop
 	server  Server
@@ -115,17 +181,30 @@ func (v *Viewer) Defaults(ctx context.Context) (Server, error) {
 	}
 	// noVNC can still be awaiting codec detection at DOMContentLoaded.
 	// Defaults runs after the page subscribes to window state changes.
-	page := mygo.CallerPage(ctx)
-	mygo.RunOnMain(func() {
-		desktopForeground.EmitPage(page, v.front == page)
-		if win := mygo.CallerWindow(ctx); win != nil {
+	if win := mygo.CallerWindow(ctx); win != nil {
+		page := mygo.CallerPage(ctx)
+		mygo.RunOnMain(func() {
+			desktopForeground.EmitPage(page, v.front == page)
 			desktopFullScreen.EmitPage(page, win.IsFullScreen())
-		}
-	})
+			desktopSessionCount.EmitPage(page, len(v.sessions))
+		})
+	}
 	if state.launch != nil {
 		return state.server, nil
 	}
-	return state.store.server(state.server.ID)
+	server, err := state.store.server(state.server.ID)
+	if err != nil {
+		return Server{}, err
+	}
+	v.mu.Lock()
+	initial := state.server.Profile
+	state.server.Profile = Profile{}
+	v.mu.Unlock()
+	if sameCredentialTarget(initial, server.Profile) {
+		server.Profile.VNCPassword = initial.VNCPassword
+		server.Profile.SSHPassword = initial.SSHPassword
+	}
+	return server, nil
 }
 
 func (v *Viewer) SaveProfile(ctx context.Context, p Profile) (Server, error) {
@@ -181,12 +260,22 @@ func (v *Viewer) connect(ctx context.Context, p Profile) (Connection, error) {
 		return Connection{}, err
 	}
 	if state.launch != nil {
-		c, err := state.desktop.connect(state.launch.profile, notify)
+		c, err := state.desktop.connect(ctx, state.launch.profile, notify)
 		if _, closed := v.caller(ctx); closed != nil {
 			state.desktop.Disconnect()
 			return Connection{}, closed
 		}
 		return c, err
+	}
+	// A one-time connection may target a different desktop than the saved profile.
+	if state.tab != nil {
+		target := p.desktopTarget()
+		mygo.RunOnMain(func() {
+			if state.tab.desktopTarget != target && !state.tab.view.IsDestroyed() {
+				state.tab.desktopTarget = target
+				state.tab.view.Window().Invalidate()
+			}
+		})
 	}
 	wantedPassword, wantedSSH := p.StoredPassword, p.StoredSSHPassword
 	p, err = state.store.resolvePasswords(state.server.ID, p)
@@ -203,7 +292,7 @@ func (v *Viewer) connect(ctx context.Context, p Profile) (Connection, error) {
 	if len(missing) != 0 {
 		return Connection{Auth: &AuthChallenge{Fields: missing, Message: "未找到保存的密码，请重新填写"}}, nil
 	}
-	connection, err := state.desktop.connect(p, notify)
+	connection, err := state.desktop.connect(ctx, p, notify)
 	if _, closed := v.caller(ctx); closed != nil {
 		state.desktop.Disconnect()
 		return Connection{}, closed

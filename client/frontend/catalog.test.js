@@ -17,16 +17,44 @@ const library = {
 };
 
 test('search combines text terms with folder and favorite filters', () => {
-  assert.deepEqual(selectServers(library, 'folder', 'work', '工作环境 10.0.0.2', 'name').map(s => s.id), ['b']);
-  assert.deepEqual(selectServers(library, 'favorites', '', 'LAB.EXAMPLE', 'name').map(s => s.id), ['c']);
-  assert.equal(selectServers(library, 'favorites', '', '工作站 2', 'name').length, 0);
-  assert.deepEqual(selectServers(library, 'all', '', '未分类 bastion', 'name').map(s => s.id), ['d']);
-  assert.deepEqual(selectServers(library, 'folder', '', '', 'name').map(s => s.id), ['d']);
+  assert.deepEqual(selectServers(library, 'folder', 'work', '工作环境 10.0.0.2', 'name').servers.map(s => s.id), ['b']);
+  assert.deepEqual(selectServers(library, 'favorites', '', 'LAB.EXAMPLE', 'name').servers.map(s => s.id), ['c']);
+  assert.equal(selectServers(library, 'favorites', '', '工作站 2', 'name').servers.length, 0);
+  assert.deepEqual(selectServers(library, 'all', '', '未分类 bastion', 'name').servers.map(s => s.id), ['d']);
+  assert.deepEqual(selectServers(library, 'folder', '', '', 'name').servers.map(s => s.id), ['d']);
+});
+
+test('search counts use the active scope and offer other matches only when it is empty', () => {
+  const find = (view, id, query) => selectServers(library, view, id, query, 'name');
+  const all = find('all', '', 'lab.example');
+  assert.equal(all.total, 4);
+  assert.equal(all.servers.length, 1);
+  assert.deepEqual(find('folder', 'work', 'lab.example'), { servers: [], total: 2, matchesElsewhere: all.servers.length });
+  assert.deepEqual(find('favorites', '', '工作站 2'), { servers: [], total: 2, matchesElsewhere: 1 });
+  assert.deepEqual(find('folder', '', 'missing'), { servers: [], total: 1, matchesElsewhere: 0 });
+  assert.deepEqual(find('folder', 'empty', '  '), { servers: [], total: 0, matchesElsewhere: 0 });
+  assert.deepEqual(find('all', '', 'missing'), { servers: [], total: 4, matchesElsewhere: 0 });
+  const partial = find('favorites', '', '工作站');
+  assert.equal(partial.servers.length, 1);
+  assert.equal(partial.total, 2);
+  assert.equal(partial.matchesElsewhere, 0);
+});
+
+test('search matches ports and host:port pairs on both ends of a tunnel', () => {
+  const servers = [
+    { ...library.servers[0], profile: { transport: 'vnc', host: '127.0.0.1', port: 53767 } },
+    { ...library.servers[1], profile: { transport: 'forward', host: 'SSH.example', port: 2222, vncHost: '::1', vncPort: 5901 } },
+  ];
+  const find = query => selectServers({ ...library, servers }, 'all', '', query, 'name').servers.map(s => s.id);
+  for (const term of ['53767', '127.0.0.1:53767']) assert.deepEqual(find(term), ['a']);
+  for (const term of ['ssh.example:2222', '2222', '::1', '[::1]:5901', '5901']) assert.deepEqual(find(term), ['b']);
+  assert.deepEqual(find('SSH.example:5901'), []);
+  assert.deepEqual(find('5376'), []);
 });
 
 test('natural name sorting, recent connections, and new connections do not mutate the library', () => {
-  assert.deepEqual(selectServers(library, 'folder', 'work', '', 'name').map(s => s.id), ['b', 'a']);
-  assert.deepEqual(selectServers(library, 'all', '', '', 'recent').map(s => s.id), ['a', 'd', 'b', 'c']);
-  assert.deepEqual(selectServers(library, 'all', '', '', 'created').map(s => s.id), ['d', 'b', 'c', 'a']);
+  assert.deepEqual(selectServers(library, 'folder', 'work', '', 'name').servers.map(s => s.id), ['b', 'a']);
+  assert.deepEqual(selectServers(library, 'all', '', '', 'recent').servers.map(s => s.id), ['a', 'd', 'b', 'c']);
+  assert.deepEqual(selectServers(library, 'all', '', '', 'created').servers.map(s => s.id), ['d', 'b', 'c', 'a']);
   assert.deepEqual(library.servers.map(s => s.id), ['a', 'b', 'c', 'd']);
 });

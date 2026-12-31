@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -13,6 +14,28 @@ import (
 	"github.com/egoist/mygo"
 	"golang.org/x/crypto/ssh"
 )
+
+func TestViewerInitialCredentials(t *testing.T) {
+	saved := Server{ID: "local", Profile: Profile{Transport: "forward", Host: "gateway", Port: 22, VNCPort: 5900}}
+	state := &viewerSession{store: testLibrary(t), server: saved}
+	state.store.initial.Servers = []Server{saved}
+	viewer := &Viewer{sessions: map[*mygo.Page]*viewerSession{nil: state}}
+	initial := saved.Profile
+	initial.VNCPassword, initial.SSHPassword = "temporary", "temporary-ssh"
+	state.server.Profile = initial
+	check := func(want Profile) {
+		t.Helper()
+		got, err := viewer.Defaults(t.Context())
+		if err != nil || got.Profile != want {
+			t.Fatalf("unexpected initial profile or credential lifetime: %v", err)
+		}
+	}
+	check(initial)
+	check(saved.Profile)
+	state.server.Profile = initial
+	state.store.initial.Servers[0].Profile.Port++
+	check(state.store.initial.Servers[0].Profile)
+}
 
 func TestViewerReconnect(t *testing.T) {
 	state := &viewerSession{desktop: &Desktop{}, store: newLibraryStore(t.TempDir()), server: Server{ID: "local"}}
@@ -34,6 +57,80 @@ func TestViewerReconnect(t *testing.T) {
 	state.launch = &jumpServerLaunch{profile: p}
 	if c, err := viewer.Reconnect(t.Context(), p); err == nil || c.Retryable {
 		t.Fatalf("JumpServer grant must not be retried: %+v, %v", c, err)
+	}
+}
+
+func TestCancelledDirectVNCDial(t *testing.T) {
+	listener, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	p := Profile{Transport: "vnc", Host: "127.0.0.1", Port: listener.Addr().(*net.TCPAddr).Port}
+	s, _, err := openSessionWithConfirmation(ctx, p, nil)
+	if s != nil {
+		s.close()
+		t.Fatal("cancelled dial opened a VNC bridge")
+	}
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("cancelled dial: %v", err)
+	}
+	state := &viewerSession{desktop: &Desktop{}, store: testLibrary(t), server: Server{ID: "local", Profile: p}}
+	state.store.initial.Servers = []Server{state.server}
+	viewer := &Viewer{sessions: map[*mygo.Page]*viewerSession{nil: state}}
+	defer state.desktop.Disconnect()
+	if c, err := viewer.Connect(ctx, p); !errors.Is(err, context.Canceled) || c.ID != "" {
+		t.Fatalf("cancelled viewer request opened a new connection: %v", err)
+	}
+	if c, err := viewer.Reconnect(ctx, p); !errors.Is(err, context.Canceled) || c.ID != "" {
+		t.Fatalf("cancelled automatic retry opened a new connection: %v", err)
+	}
+	request, done := context.WithCancel(t.Context())
+	c, err := viewer.Connect(request, p)
+	done()
+	if err != nil || c.ID == "" {
+		t.Fatalf("retry failed: %v", err)
+	}
+	if _, err := state.desktop.sessionByID(c.ID); err != nil {
+		t.Fatal("finishing the dial request also cancelled the established session", err)
+	}
+}
+
+func TestDisconnectDuringSSHHandshake(t *testing.T) {
+	listener, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	deadline := time.Now().Add(3 * time.Second)
+	listener.SetDeadline(deadline)
+	p := Profile{Transport: "subsystem", Host: "127.0.0.1", Port: listener.Addr().(*net.TCPAddr).Port, SSHPassword: "fixture-password"}
+	d := &Desktop{}
+	done := make(chan error, 1)
+	go func() {
+		_, err := d.Connect(p)
+		done <- err
+	}()
+	peer, err := listener.Accept()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer peer.Close()
+	// Wait until the client is exchanging SSH versions, then withhold the reply.
+	peer.SetReadDeadline(deadline)
+	if _, err := io.ReadFull(peer, make([]byte, 4)); err != nil {
+		t.Fatal(err)
+	}
+	go d.Disconnect()
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("interrupted SSH handshake: %v", err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("disconnect did not interrupt the SSH handshake")
 	}
 }
 

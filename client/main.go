@@ -43,13 +43,17 @@ type Connection struct {
 func (*Desktop) Defaults() Profile { return defaultProfile() }
 
 func (d *Desktop) Connect(p Profile) (Connection, error) {
-	return d.connect(p, nil)
+	return d.connect(context.Background(), p, nil)
 }
 
-func (d *Desktop) connect(p Profile, notify func(string)) (Connection, error) {
+func (d *Desktop) connect(ctx context.Context, p Profile, notify func(string)) (Connection, error) {
 	p = p.withDefaults()
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	// The user may have cancelled while the viewer was reading saved credentials.
+	if err := ctx.Err(); err != nil {
+		return Connection{}, err
+	}
 	if d.current != nil && d.current.ctx.Err() == nil {
 		return Connection{}, errors.New("已有连接，请先断开")
 	}
@@ -66,7 +70,7 @@ func (d *Desktop) connect(p Profile, notify func(string)) (Connection, error) {
 			return Connection{}, err
 		}
 	}
-	dial, cancel := context.WithCancel(context.Background())
+	dial, cancel := context.WithCancel(ctx)
 	d.pending.Lock()
 	d.cancelDial = cancel
 	d.pending.Unlock()

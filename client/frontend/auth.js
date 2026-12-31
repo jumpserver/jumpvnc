@@ -28,6 +28,12 @@ export function canSavePasswords() {
 // VNC and SSH may prompt separately. Save only this prompt's input, retaining
 // the other credential by reference, never by copying a one-time password.
 export function profileToSave(profile, values, saved = profile) {
+  // The settings form has a separate opt-in for each password.
+  if (!values) return {
+    ...profile,
+    vncPassword: profile.storedPassword ? profile.vncPassword : '',
+    sshPassword: profile.storedSSHPassword ? profile.sshPassword : '',
+  };
   const next = applyCredentials({ ...profile, vncPassword: '', sshPassword: '' }, values);
   next.storedPassword = !!next.vncPassword || !!saved.storedPassword;
   next.storedSSHPassword = !!next.sshPassword || !!saved.storedSSHPassword;

@@ -30,7 +30,7 @@ func (m *Manager) activateWindow() {
 	if m.window == nil || m.window.IsDestroyed() {
 		m.showWindow()
 	}
-	m.selected = 0
+	m.selected, m.overview = 0, false
 	m.setFront(nil)
 	m.window.Invalidate()
 	m.window.Show()

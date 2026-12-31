@@ -91,13 +91,19 @@ func TestOverviewBarKeepsActionsCentered(t *testing.T) {
 			check(true)
 			view.ClickAt(500, 92)
 			check(false)
-			if err := view.Click(tab.title); err != nil || !m.overview {
-				t.Fatal("session name did not open overview", err)
+			if _, ok := view.AccessByRole(ui.RoleButton, tab.title); ok {
+				t.Fatal("the session name should be a static title")
+			}
+			if err := view.Click(m.tabText("全部会话", "All sessions") + " · 15"); err != nil || !m.overview {
+				t.Fatal("session count did not open overview", err)
 			}
 			if _, ok := view.Access(disconnect); ok {
 				t.Fatal("disconnect still visible in overview")
 			}
-			m.overview = false
+			if err := view.Click(m.libraryLabel); err != nil || m.overview || m.selected != 0 {
+				t.Fatal("home did not return to the library", err)
+			}
+			m.selected = 1
 		}
 	}
 }

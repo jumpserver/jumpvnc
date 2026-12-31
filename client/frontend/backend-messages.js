@@ -31,6 +31,7 @@ const english = new Map(Object.entries({
   '远程目录已有同名文件': 'A file with the same name already exists in the remote folder.',
   '远程目录已有同名文件夹或特殊文件': 'A folder or special file with this name already exists in the remote folder.',
   '连接已更换': 'Connection changed.',
+  '连接目标已更改，请重新打开连接': 'The connection target changed. Reopen the connection.',
   '请填写 SSH 密码，或在连接设置中指定私钥': 'Enter the SSH password, or specify a private key in the connection settings.',
   '未找到本机身份，请选择私钥，或将私钥加入 SSH agent': 'No local identity found. Select a private key or add it to the SSH agent.',
   '服务器身份在确认后发生变化，请重新核对': 'The server identity changed after confirmation. Verify it again.',
@@ -192,4 +193,26 @@ export function localizeImportError(message) {
 
 export function errorText(error) {
   return localizeBackendMessage(error?.message || String(error));
+}
+
+export function connectionError(error) {
+  const detail = error?.message || String(error);
+  // Only classify dial errors. Authentication and host identity errors must stay visible.
+  const cause = detail.replace(/^连接 (?:VNC|Agent): /, '').replace(/^连接跳板机 \S+: /, '');
+  if (/^(?:dial tcp[46]?\b|context deadline exceeded$|ssh: rejected: connect failed )/.test(cause)) {
+    if (/connection refused|actively refused/i.test(cause)) {
+      const message = detail.startsWith('连接 VNC:') ? t('viewer.status.vncRefused') : t('viewer.status.connectionRefused');
+      return { message, detail };
+    }
+    if (/no such host|nodename nor servname|name or service not known/i.test(cause)) {
+      return { message: t('viewer.status.hostNotFound'), detail };
+    }
+    if (/i\/o timeout|timed out|deadline exceeded/i.test(cause)) {
+      return { message: t('viewer.status.connectionTimeout'), detail };
+    }
+    if (/no route to host|network is unreachable|host is unreachable/i.test(cause)) {
+      return { message: t('viewer.status.unreachable'), detail };
+    }
+  }
+  return { message: localizeBackendMessage(detail) };
 }

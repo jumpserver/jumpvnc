@@ -19,7 +19,7 @@ JumpVNC is a remote desktop tool developed by the JumpServer team. VNC provides 
 
 Viewer apps support macOS, Windows, and Linux; server packages support Windows and Linux. JumpVNC is the product name and SVNC is the access protocol. JumpVNC can be used independently; deploying JumpServer is not required.
 
-The Viewer interface supports English and Simplified Chinese. On first launch it follows the system language and falls back to Simplified Chinese for other languages; use **Settings** at the top right of the connection manager to change it. New desktop tabs use the selected language. The Windows server management window still uses Chinese labels, so this guide keeps those button names in Chinese with English translations.
+The Viewer interface supports English and Simplified Chinese. On first launch it follows the system language and falls back to Simplified Chinese for other languages; use **Settings** at the top right of the connection manager to change it. New desktop sessions use the selected language. The Windows server management window still uses Chinese labels, so this guide keeps those button names in Chinese with English translations.
 
 JumpVNC is in early development. The [SVNC specification](docs/protocol.md) is a v0.1 draft and may change before v1.0.
 
@@ -146,8 +146,8 @@ On macOS, open the DMG for your chip and drag JumpVNC into Applications. On Wind
 
 #### Standalone Viewer
 
-1. Add a connection, select **SVNC** and enter a connection name, a reachable server address and the configured port (default `5922`). Leave **Advanced settings → SSH username** set to `vncuser`.
-2. Click **Save connection**, double-click the saved connection and enter the full connection password when prompted. On Windows and macOS, you can also enter the password when adding the connection and select **Save connection password**.
+1. Add a connection, select **SVNC · JumpVNC server** and enter the server address and port (default `5922`). You can paste `host:port` into **Server address**. Leave **SSH username** set to `vncuser`. The connection name defaults to the server address.
+2. Click **Save and connect** and enter the full connection password when prompted. On Windows and macOS, you can also enter the password when adding the connection and select **Save connection password**.
 3. On first connection, compare the SSH host fingerprint shown in the Viewer with the one on the server. Trust the host only if they match.
 
 #### Through JumpServer

@@ -1,13 +1,45 @@
 import { localizeBackendMessage } from './backend-messages.js';
+import { t } from './i18n.js';
 import { canSavePasswords } from './auth.js';
 
-const defaultPorts = { svnc: 5922, vnc: 5900 };
+const defaultPorts = { svnc: 5922, vnc: 5900, ssh: 22 };
+
+function syncEndpoint(form, protocol, commit = false) {
+  const f = form.elements;
+  const host = protocol === 'ssh' ? f.sshHost : f.host;
+  const port = protocol === 'ssh' ? f.sshPort : f.port;
+  const key = protocol + 'Port';
+  const address = host.value.trim();
+  // An unbracketed IPv6 literal is always a host, even when its last group is numeric.
+  const pair = /^(?:\[([^:\]]*:[^\]]+)\]|([^:\s[\]]+)):(\d+)$/.exec(address);
+  let error = address ? '' : t('connection.hostRequired');
+  if (pair) {
+    const number = Number(pair[3]);
+    const explicit = form.dataset[key] || Number(port.value) !== defaultPorts[protocol];
+    if (number < 1 || number > 65535) error = t('connection.portRange');
+    else if (explicit && port.value && Number(port.value) !== number) {
+      error = t('connection.portConflict', { addressPort: number, port: port.value });
+    } else if (commit) {
+      host.value = pair[1] || pair[2];
+      port.value = form.dataset[key] = String(number);
+    } else error = t('connection.separatePort');
+  }
+  host.setCustomValidity(error);
+  port.setCustomValidity('');
+  if (!port.validity.valid) port.setCustomValidity(t('connection.portRange'));
+}
 
 export function syncTransport(form) {
   const fields = form.elements;
   const protocol = fields.protocol.value;
-  if (form.dataset.protocol && form.dataset.protocol !== protocol) {
-    fields.port.value = defaultPorts[protocol];
+  const previous = form.dataset.protocol;
+  if (previous && previous !== protocol) {
+    // The SVNC password and the tunnel's SSH password belong to different accounts.
+    fields.sshPassword.value = '';
+    fields.storedSSHPassword.checked = false;
+    const previousPort = form.dataset[previous + 'Port'];
+    if (Number(fields.port.value) !== defaultPorts[previous]) form.dataset[previous + 'Port'] = fields.port.value;
+    fields.port.value = form.dataset[protocol + 'Port'] || previousPort || defaultPorts[protocol];
     form.querySelector('.connection-advanced').open = protocol === 'vnc';
   }
   form.dataset.protocol = protocol;
@@ -20,6 +52,7 @@ export function syncTransport(form) {
   for (const row of form.querySelectorAll('[data-ssh]')) row.hidden = !tunnel;
   for (const row of form.querySelectorAll('[data-user]')) row.hidden = vnc;
   const canRemember = canSavePasswords();
+  form.dataset.keychain = String(canRemember);
   for (const field of [fields.storedPassword, fields.storedSSHPassword]) {
     field.disabled = !canRemember;
     if (!canRemember) field.checked = false;
@@ -33,6 +66,17 @@ export function syncTransport(form) {
   fields.sshPort.required = tunnel;
   fields.sshUser.disabled = !tunnel;
   fields.sshUser.required = false;
+  const password = fields.sshPassword;
+  const passwordLabel = password.closest('label').querySelector('span');
+  const saveLabel = fields.storedSSHPassword.closest('label').querySelector('span');
+  passwordLabel.dataset.i18n = tunnel ? 'manager.dialog.tunnelPassword' : 'manager.dialog.sshPassword';
+  saveLabel.dataset.i18n = tunnel ? 'manager.dialog.saveTunnelPassword' : 'manager.dialog.saveSshPassword';
+  passwordLabel.textContent = t(passwordLabel.dataset.i18n);
+  saveLabel.textContent = t(saveLabel.dataset.i18n);
+  password.dataset.i18nPlaceholder = tunnel ? 'manager.dialog.tunnelPasswordPlaceholder' : 'manager.dialog.sshPasswordPlaceholder';
+  password.placeholder = t(password.dataset.i18nPlaceholder);
+  syncEndpoint(form, protocol);
+  if (tunnel) syncEndpoint(form, 'ssh');
 }
 
 export function setProfile(form, profile) {
@@ -51,10 +95,13 @@ export function setProfile(form, profile) {
   fields.protocol.value = forward || profile.transport === 'vnc' ? 'vnc' : 'svnc';
   fields.sshTunnel.checked = forward;
   fields.host.value = forward ? profile.vncHost || '127.0.0.1' : profile.host;
-  fields.port.value = forward ? profile.vncPort || 5900 : profile.port || defaultPorts[fields.protocol.value];
+  fields.port.value = (forward ? profile.vncPort : profile.port) || defaultPorts[fields.protocol.value];
   fields.sshHost.value = forward ? profile.host : '';
-  fields.sshPort.value = forward ? profile.port : 22;
+  fields.sshPort.value = forward ? profile.port : defaultPorts.ssh;
   fields.sshUser.value = profile.user || '';
+  delete form.dataset.vncPort;
+  delete form.dataset.svncPort;
+  delete form.dataset.sshPort;
   form.dataset.protocol = fields.protocol.value;
   form.querySelector('.connection-advanced').open = fields.protocol.value === 'vnc';
   syncTransport(form);
@@ -68,10 +115,10 @@ export function profileFromForm(form) {
   return {
     transport: tunnel ? 'forward' : plain ? 'vnc' : 'subsystem',
     host: (tunnel ? f.sshHost.value : f.host.value).trim(),
-    port: Number(tunnel ? f.sshPort.value : f.port.value) || (tunnel ? 22 : defaultPorts[protocol]),
+    port: Number(tunnel ? f.sshPort.value : f.port.value) || defaultPorts[tunnel ? 'ssh' : protocol],
     user: plain ? '' : (tunnel ? f.sshUser.value : f.user.value).trim(),
     vncHost: tunnel ? f.host.value.trim() : '',
-    vncPort: tunnel ? Number(f.port.value) || 5900 : 0,
+    vncPort: tunnel ? Number(f.port.value) || defaultPorts.vnc : 0,
     jump: plain ? '' : f.jump.value.trim(),
     identity: plain ? '' : f.identity.value.trim(),
     knownHosts: plain ? '' : f.knownHosts.value.trim(),
@@ -104,7 +151,21 @@ export function desktopEndpoint(profile) {
 
 export function bindConnectionForm(form, showError) {
   const fields = form.elements;
-  form.addEventListener('input', ({ target }) => {
+  function editEndpoint({ target, type, inputType }) {
+    const ssh = target === fields.sshHost || target === fields.sshPort;
+    if (!ssh && target !== fields.host && target !== fields.port) return;
+    const protocol = ssh ? 'ssh' : fields.protocol.value;
+    if (target === fields.port || target === fields.sshPort) form.dataset[protocol + 'Port'] = target.value;
+    // Splitting on every keystroke would consume just the first digit of a typed port.
+    syncEndpoint(form, protocol, type !== 'input' || inputType === 'insertFromPaste');
+  }
+  form.addEventListener('change', editEndpoint);
+  form.addEventListener('keydown', event => {
+    if (event.key === 'Enter' && !event.isComposing) editEndpoint(event);
+  });
+  form.addEventListener('input', event => {
+    editEndpoint(event);
+    const { target } = event;
     if (target === fields.identity && form.dataset.identity !== undefined && fields.identity.value.trim() !== form.dataset.identity) {
       fields.storedPassword.checked = false;
       fields.storedSSHPassword.checked = false;

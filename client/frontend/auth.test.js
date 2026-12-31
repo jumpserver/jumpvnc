@@ -30,6 +30,12 @@ assert.equal(saved.storedSSHPassword, true);
 assert.equal(profileToSave(base, { vncPassword: 'new-vnc' }).storedPassword, true);
 
 const oneUse = { ...base, transport: 'forward', vncPassword: 'temporary', sshPassword: 'temporary-ssh' };
+assert.equal(profileToSave(oneUse).sshPassword, '');
+assert.equal(profileToSave(oneUse).vncPassword, '');
+const remembered = profileToSave({ ...oneUse, storedSSHPassword: true });
+assert.equal(remembered.sshPassword, 'temporary-ssh');
+assert.equal(remembered.vncPassword, '');
+assert.equal(profileToSave({ ...oneUse, storedPassword: true }).vncPassword, 'temporary');
 const onlySSH = profileToSave(oneUse, { sshPassword: 'replacement' });
 assert.equal(onlySSH.sshPassword, 'replacement');
 assert.equal(onlySSH.vncPassword, '');

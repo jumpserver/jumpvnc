@@ -69,6 +69,10 @@ func (s *libraryStore) server(id string) (Server, error) {
 	if err != nil {
 		return Server{}, err
 	}
+	return lib.server(id)
+}
+
+func (lib Library) server(id string) (Server, error) {
 	for _, server := range lib.Servers {
 		if server.ID == id {
 			return server, nil
@@ -305,6 +309,31 @@ func (s *libraryStore) deleteFolder(id string) (Library, error) {
 			}
 		}
 		return errors.New("分类不存在")
+	})
+}
+
+func (s *libraryStore) moveServers(ids []string, folderID string) (Library, error) {
+	if len(ids) == 0 {
+		return Library{}, errors.New("连接不存在")
+	}
+	return s.update(func(lib *Library) error {
+		if folderID != "" && !lib.hasFolder(folderID) {
+			return errors.New("分类已被删除，请重新选择")
+		}
+		wanted := make(map[string]bool, len(ids))
+		for _, id := range ids {
+			wanted[id] = true
+		}
+		for i, server := range lib.Servers {
+			if wanted[server.ID] {
+				lib.Servers[i].FolderID = folderID
+				delete(wanted, server.ID)
+			}
+		}
+		if len(wanted) != 0 {
+			return errors.New("连接不存在")
+		}
+		return nil
 	})
 }
 

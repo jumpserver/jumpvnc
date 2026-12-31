@@ -39,6 +39,29 @@ func TestViewerContextMenuKeepsOnlyTextEditing(t *testing.T) {
 	}
 }
 
+func TestViewerPageHandoff(t *testing.T) {
+	m := Manager{}
+	state := pageLoading
+	v := ui.NewTester(func(c *ui.Context) {
+		if !m.drawPageStatus(c, state) {
+			ui.Text(c, "viewer")
+		}
+	}, 880, 538)
+	if !v.HasText("正在连接") || v.HasText("viewer") {
+		t.Fatalf("exposed an unready viewer: %v", v.Texts())
+	}
+	state = pageReady
+	v.Frame()
+	if !v.HasText("viewer") || v.HasText("正在连接") {
+		t.Fatalf("did not show the ready viewer: %v", v.Texts())
+	}
+	state, m.locale = pageFailed, "en"
+	v.Frame()
+	if v.HasText("viewer") || !strings.Contains(strings.Join(v.Texts(), " "), "Close and reopen") {
+		t.Fatalf("missing load failure recovery: %v", v.Texts())
+	}
+}
+
 func TestLibraryOwnsSingleTitleBar(t *testing.T) {
 	m := Manager{tabs: []*workspaceTab{{}, {serverID: "desktop"}}, selected: 1}
 	if !m.nativeTabBarVisible(false) {
@@ -71,21 +94,18 @@ func TestLibraryHeaderFollowsOpenDesktops(t *testing.T) {
 	two := &workspaceTab{id: "second", title: "Desktop"}
 	m := Manager{tabs: []*workspaceTab{{}, one, two}, libraryBar: ui.TitleBar{Left: 74, Right: 8}}
 	header := m.libraryHeader(false)
-	if header.Insets != m.libraryBar || header.FullScreen || len(header.Tabs) != 2 {
+	if header.Insets != m.libraryBar || header.FullScreen || header.Overview || header.Count != 2 {
 		t.Fatalf("unexpected library header: %+v", header)
 	}
-	if header.Tabs[0].ID != one.id || header.Tabs[1].ID != two.id || !header.Tabs[0].Online || header.Tabs[1].Online {
-		t.Fatalf("identical titles lost their tab identities: %+v", header.Tabs)
-	}
-	two.online, two.signal = true, 1
+	m.overview = true
 	m.tabs = []*workspaceTab{{}, two}
 	header = m.libraryHeader(true)
-	if !header.FullScreen || len(header.Tabs) != 1 || header.Tabs[0].ID != two.id || header.Tabs[0].Color != "#b23d38" {
-		t.Fatalf("stale tabs or signal in full screen: %+v", header)
+	if !header.FullScreen || !header.Overview || header.Count != 1 {
+		t.Fatalf("missing offline desktop in full screen: %+v", header)
 	}
 	m.tabs = m.tabs[:1]
-	if len(m.libraryHeader(false).Tabs) != 0 {
-		t.Fatal("the library must hide its tabs after the last desktop closes")
+	if m.libraryHeader(false).Count != 0 {
+		t.Fatal("the library must hide the picker after the last desktop closes")
 	}
 }
 

@@ -293,7 +293,9 @@ function desktopFixture(t) {
     return { left, top, width, height, right: left + width, bottom: top + height };
   };
   class Base {
+    get scaleViewport() { return this._scaleViewport; }
     set scaleViewport(fit) { this._scaleViewport = fit; this._updateScale(); }
+    _handleResize() { this.pendingFrame = () => this._updateScale(); }
     _updateScale() {
       if (this._scaleViewport) display.autoscale(screen.clientWidth, screen.clientHeight);
       else display.scale = 1;
@@ -312,6 +314,42 @@ function desktopFixture(t) {
   };
   return { client, screen, display, point };
 }
+
+test('a desktop connected before layout fits without waiting for an animation frame', t => {
+  const { client, screen, point } = desktopFixture(t);
+  screen.clientWidth = screen.clientHeight = 0;
+  client._updateScale();
+  assert.equal(client.desktopScale, 0);
+  const changes = [];
+  client.onViewportChange = () => changes.push(client.desktopScale);
+  screen.clientWidth = 800;
+  client._handleResize();
+  assert.deepEqual(changes, []);
+  screen.clientHeight = 600;
+  client._handleResize();
+  assert.deepEqual(changes, [0.5]);
+  assert.deepEqual(point(400, 300), [800, 450]);
+
+  screen.clientWidth = 640;
+  client._handleResize();
+  assert.deepEqual(changes, [0.5]);
+  client.pendingFrame();
+  assert.equal(client.desktopScale, 0.4);
+});
+
+test('foreground recovery only refits a zero scale and preserves manual zoom', t => {
+  const { client, screen } = desktopFixture(t);
+  screen.clientHeight = 0;
+  client._updateScale();
+  screen.clientHeight = 600;
+  const changes = [];
+  client.onViewportChange = () => changes.push(client.desktopScale);
+  client.restoreFit();
+  client.restoreFit();
+  client.setDesktopScale(1.25);
+  client.restoreFit();
+  assert.deepEqual(changes, [0.5, 1.25]);
+});
 
 test('original size and custom zoom preserve the remote centre after panning', t => {
   const { client, point } = desktopFixture(t);

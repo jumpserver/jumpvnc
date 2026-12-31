@@ -9,7 +9,7 @@ import (
 func TestMonitorPageBelongsToOneConnection(t *testing.T) {
 	a, b, child := new(mygo.Page), new(mygo.Page), new(mygo.Page)
 	s, reconnect := new(session), new(session)
-	v := Viewer{monitors: map[*mygo.Page]*monitorWindow{child: {a, s, 42}}}
+	v := Viewer{monitors: map[*mygo.Page]*monitorWindow{child: {a, s, 42, "Screen 2"}}}
 	if v.monitorPage(a, s, 42) != child {
 		t.Fatal("opening a screen twice should reuse the window")
 	}

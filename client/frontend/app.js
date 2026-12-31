@@ -23,8 +23,9 @@ import { fileList } from './file-list.js';
 import { fileTransfers } from './file-transfer.js';
 import { initializeI18n, t } from './i18n.js';
 import { diagnose, renderDiagnosis, renderRows } from './svnc-diagnostics.js';
-import { errorText as errorMessage } from './backend-messages.js';
+import { connectionError, errorText as errorMessage } from './backend-messages.js';
 import { autoReconnect, reconnectProfile } from './auto-reconnect.js';
+import { connectionProgress } from './connection-progress.js';
 
 initializeI18n();
 installH264AccessUnits(H264Parser);
@@ -67,7 +68,14 @@ window.mygo.on('desktop-foreground', active => {
   }
   foregroundRevision++;
   client?.setForeground(active || monitors.hasWindows());
+  if (active) {
+    client?.restoreFit();
+    if (document.activeElement === $('fullscreen-toolbar-grip')) display.focus();
+  }
   unlock.setForeground(active);
+});
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) client?.restoreFit();
 });
 
 let connected = false;
@@ -83,11 +91,13 @@ const canSyncClipboard = () => !fromJumpServerFile && automaticClipboard();
 let rejectedVNCRevision;
 let profileReady = false;
 let savingConnection = false;
+let temporaryConnection = false;
 let editingSnapshot;
 let directory = '/';
 let fileLocation;
 let listRequest = 0;
-let connectionRevision = 0;
+let connectionRequest;
+const progress = connectionProgress($);
 let pendingDrop;
 let pendingPaste;
 let stopPerformance;
@@ -99,14 +109,17 @@ let clipboardTimer;
 
 const reconnect = autoReconnect({
   progress: info => status(info.seconds ? t('viewer.status.reconnectIn', info) : t('viewer.status.reconnecting', info)),
-  open: profile => call('Reconnect', profile),
+  open(profile) {
+    connectionRequest = new AbortController();
+    return window.mygo.callWith('Viewer.Reconnect', [profile], { signal: connectionRequest.signal });
+  },
   attach: attachDesktop,
   timeout: profile => disconnect('', '', { profile, timedOut: true }),
   failed(reason, detail) {
     if (reason === 'exhausted') return disconnect(t('viewer.status.reconnectFailed', detail));
     if (reason === 'hostKey') return disconnect(t('viewer.status.hostChanged'));
     if (reason === 'auth') return disconnect(t('viewer.status.reauth'));
-    return disconnect(errorMessage(detail));
+    return disconnectOnError(detail);
   },
 });
 
@@ -441,36 +454,29 @@ diagnosisCopy.addEventListener('click', async () => {
   }
 });
 
-let confirmationTimer;
 let screenOnly = false;
-
-function stopConfirmation() {
-  clearInterval(confirmationTimer);
-  confirmationTimer = undefined;
-  $('confirmation-countdown').hidden = $('cancel-confirmation').hidden = true;
-}
 
 window.mygo.on('svnc-confirmation', value => {
   if (!connecting || disconnecting || connectionTransport !== 'subsystem') return;
-  stopConfirmation();
   if (value === 'control' || value === 'view') {
     screenOnly = value === 'view';
+    if (reconnect.active) {
+      progress.stop();
+      $('cancel-reconnect').hidden = false;
+    } else {
+      progress.serverConnected();
+    }
     status(t('viewer.status.connectingDesktop'));
     return;
   }
   if (!['15', '30', '60'].includes(value)) return;
-  const until = Date.now() + Number(value) * 1000;
-  const update = () => {
-    const seconds = Math.max(0, Math.ceil((until - Date.now()) / 1000));
-    $('confirmation-countdown').textContent = t('svnc.Countdown', { seconds });
-  };
   status(t('svnc.Waiting'));
-  update();
-  confirmationTimer = setInterval(update, 500);
-  $('confirmation-countdown').hidden = $('cancel-confirmation').hidden = false;
+  progress.confirm(Number(value));
   $('cancel-reconnect').hidden = true;
 });
-$('cancel-confirmation').addEventListener('click', () => disconnect());
+$('cancel-connection').addEventListener('click', () => {
+  if (connecting && !disconnecting) disconnect('', '', { cancelled: true });
+});
 
 function showConnectionError(message, detail = '') {
   connectionDiagnosis = diagnose(connectionTransport, message);
@@ -481,11 +487,18 @@ function showConnectionError(message, detail = '') {
   diagnosisCopy.querySelector('span').textContent = t('svnc.CopyShort');
   diagnosisDetails.querySelector('p').hidden = true;
   if (connectionDiagnosis) status(connectionDiagnosis.title);
-  $('connect-error').title = $('state-error').title = detail;
   $('connect-error').textContent = connectionDiagnosis?.message || message;
   $('connect-error').hidden = !message;
   $('state-error').textContent = connectionDiagnosis?.hint ?? message;
   $('state-error').hidden = !$('state-error').textContent;
+  $('error-details').open = false;
+  $('error-details').hidden = !!connectionDiagnosis || !detail || detail === message;
+  $('error-detail').textContent = connectionDiagnosis ? '' : detail;
+}
+
+function disconnectOnError(error) {
+  const { message, detail } = connectionError(error);
+  return disconnect(message, detail);
 }
 
 function syncTabFiles() {
@@ -498,9 +511,13 @@ function syncTabFiles() {
 
 function syncControls() {
   $('connect').disabled = !profileReady || savingConnection || connecting || connected || disconnecting;
-  $('connect').textContent = connecting ? t('common.connecting') : t('common.connect');
-  $('state-actions').hidden = !profileReady || savingConnection || connecting || connected || disconnecting;
-  $('cancel-reconnect').hidden = !reconnect.active || !!confirmationTimer;
+  for (const id of ['save-connection', 'save-connect']) {
+    $(id).disabled = $('connect').disabled;
+    $(id).hidden = fromJumpServer || fromJumpServerFile;
+  }
+  $('connection-cancel').disabled = savingConnection;
+  $('state-actions').hidden = $('connect').disabled;
+  $('cancel-reconnect').hidden = !reconnect.active || !$('connection-progress').hidden;
   $('cancel-reconnect').disabled = disconnecting;
   $('disconnect').hidden = !connected && !connecting;
   $('disconnect').disabled = disconnecting;
@@ -578,19 +595,29 @@ function showFilesOffline() {
   syncControls();
 }
 
+function setDesktopTitle(name) {
+  serverName = name;
+  document.title = name + ' · JumpVNC';
+  $('toolbar-session-name').textContent = name;
+  $('toolbar-session').title = name;
+}
+window.mygo.on('desktop-title', setDesktopTitle);
+window.mygo.on('desktop-session-count', count => {
+  $('toolbar-session-count').textContent = count;
+});
+
 function applySavedServer(server) {
   fromJumpServer = !!server.fromJumpServer;
   fromJumpServerFile = !!server.fromJumpServerFile;
   loadQuality(server.id);
-  savedProfile = server.profile;
-  serverName = server.name;
-  document.title = serverName + ' · JumpVNC';
+  savedProfile = { ...server.profile, vncPassword: '', sshPassword: '' };
+  setDesktopTitle(server.name);
   setProfile(form, server.profile);
   $('state-endpoint').textContent = fromJumpServer ? serverName : desktopEndpoint(server.profile);
 }
 
 async function saveProfile(profile, values) {
-  const server = await call('SaveProfile', values ? profileToSave(profile, values, savedProfile) : profile);
+  const server = await call('SaveProfile', profileToSave(profile, values, savedProfile));
   applySavedServer(server);
 }
 
@@ -602,6 +629,7 @@ function showConnectionForm() {
 }
 
 function cancelConnectionForm() {
+  if (savingConnection) return;
   if (editingSnapshot) setProfile(form, editingSnapshot);
   editingSnapshot = undefined;
   $('connection-dialog').close();
@@ -610,21 +638,25 @@ function cancelConnectionForm() {
 function promptDesktopCredentials(profile, fields, message = '') {
   const rejected = savedProfile.storedPassword && rejectedVNCRevision === (savedProfile.passwordRef || '');
   if (!message && fields.includes('vncPassword') && rejected) message = t('viewer.status.previousAuthFailed');
-  return promptCredentials(profile, fields, diagnosticMessage('credentials-message', message), fromJumpServer || fromJumpServerFile ? null : saveProfile);
+  return promptCredentials(profile, fields, diagnosticMessage('credentials-message', message),
+    temporaryConnection || fromJumpServer || fromJumpServerFile ? null : saveProfile);
 }
 
-async function connect({ reloadSaved = false } = {}) {
+async function connect({ reloadSaved = false, once = false } = {}) {
   if ((!profileReady && !reloadSaved) || savingConnection || connecting || connected || disconnecting) return;
-  const revision = connectionRevision;
+  temporaryConnection = once;
+  connectionRequest = new AbortController();
+  const { signal } = connectionRequest;
   connecting = true;
   syncControls();
+  $('connection-view').classList.remove('cancelled');
   showConnectionError('');
   let profile;
   try {
     if (reloadSaved) {
       status(t('viewer.status.readingConnection'));
       const server = await call('Defaults');
-      if (revision !== connectionRevision || !connecting) return;
+      if (signal.aborted || !connecting) return;
       applySavedServer(server);
       profileReady = true;
     }
@@ -645,16 +677,18 @@ async function connect({ reloadSaved = false } = {}) {
     connectionTransport = profile.transport;
     $('state-endpoint').textContent = fromJumpServer ? serverName : desktopEndpoint(profile);
     showPanel(null);
-    status(profile.transport === 'subsystem' ? t('viewer.status.connectingSvnc') : t('viewer.status.connectingVnc'));
+    status(t('viewer.status.connectingDesktop'));
     const missing = fromJumpServer ? [] : missingCredentials(profile);
     if (missing.length) {
       if (!await promptDesktopCredentials(profile, missing)) { await disconnect(); return; }
+      if (signal.aborted) return;
     }
+    progress.start();
     let connection;
     const confirmedHosts = new Set();
-    while (connecting && !disconnecting) {
-      connection = await call('Connect', profile);
-      if (disconnecting || !connecting || revision !== connectionRevision) return;
+    while (!signal.aborted) {
+      connection = await window.mygo.callWith('Viewer.Connect', [profile], { signal });
+      if (signal.aborted) return;
       if (connection.auth) {
         if (!await promptDesktopCredentials(profile, connection.auth.fields, connection.auth.message)) { await disconnect(); return; }
         continue;
@@ -668,25 +702,24 @@ async function connect({ reloadSaved = false } = {}) {
       dialog.returnValue = '';
       const accepted = new Promise(resolve => dialog.addEventListener('close', () => resolve(dialog.returnValue === 'trust'), { once: true }));
       dialog.showModal();
-      if (!await accepted || disconnecting || !connecting) {
-        if (connecting) await disconnect();
-        return;
-      }
+      const trusted = await accepted;
+      if (signal.aborted) return;
+      if (!trusted) { await disconnect(); return; }
       profile.trustHostKey = identity.fingerprint;
       profile.trustHost = identity.host;
       confirmedHosts.add(identity.host);
     }
-    if (disconnecting || !connecting || revision !== connectionRevision) return;
+    if (signal.aborted) return;
     attachDesktop(profile, connection);
   } catch (err) {
-    if (revision === connectionRevision && !disconnecting && connecting) await disconnect(errorMessage(err));
+    if (!signal.aborted && connecting) await disconnectOnError(err);
   }
 }
 
 function attachDesktop(profile, connection) {
   const screen = $('vnc-screen');
   screen.hidden = false;
-  if (!reconnect.active) status(t('viewer.status.connectingDesktop'));
+  if (!reconnect.active) progress.serverConnected();
   const rfb = new MeasuredRFB(screen, connection.url, {
     shared: true,
     credentials: connection.password ? { username: profile.vncUsername, password: connection.password } : {},
@@ -725,7 +758,7 @@ function attachDesktop(profile, connection) {
     if (!current() || disconnecting) return;
     const reconnecting = reconnect.active;
     reconnect.stop();
-    stopConfirmation();
+    progress.stop();
     screenOnly = screenOnly || !!connection.viewOnly;
     rfb.viewOnly = screenOnly;
     $('view-only-indicator').hidden = !screenOnly;
@@ -742,7 +775,7 @@ function attachDesktop(profile, connection) {
     if (connection.files && !screenOnly) fileService.connect(connection.id);
     else syncControls();
     const previous = savedProfile;
-    if (profile.identity && profile.identity !== previous.identity) {
+    if (!temporaryConnection && profile.identity && profile.identity !== previous.identity) {
       const { host, port, user, transport, jump, identity, knownHosts, hostKeyAlias, vncHost, vncPort, vncUsername } = profile;
       call('RememberIdentity', { host, port, user, transport, jump, identity, knownHosts, hostKeyAlias, vncHost, vncPort, vncUsername,
         passwordRef: previous.passwordRef }, previous.identity || '')
@@ -794,8 +827,8 @@ function attachDesktop(profile, connection) {
   rfb.addEventListener('connect', showDesktop, { once: true });
 }
 
-function resetDesktop(message = '', detail = '') {
-  stopConfirmation();
+function resetDesktop(message, detail, cancelled) {
+  progress.stop();
   screenOnly = false;
   $('view-only-indicator').hidden = true;
   toolbar.setConnected(false);
@@ -805,7 +838,7 @@ function resetDesktop(message = '', detail = '') {
   unlock.reset();
   monitors.attach(null);
   display.attach(null);
-  const state = desktopDisconnectState({ connected, fromJumpServer, fromJumpServerFile, message });
+  const state = desktopDisconnectState({ connected, fromJumpServer, fromJumpServerFile, message, cancelled });
   setSoundDesktop(undefined);
   connecting = false;
   connected = false;
@@ -825,6 +858,7 @@ function resetDesktop(message = '', detail = '') {
   $('vnc-screen').hidden = true;
   $('vnc-screen').replaceChildren();
   $('connection-view').hidden = false;
+  $('connection-view').classList.toggle('cancelled', !!cancelled);
   $('connection-endpoint').textContent = t('viewer.settings.notConnected');
   $('connection-backend').textContent = '';
   status(state.title);
@@ -836,16 +870,17 @@ function resetDesktop(message = '', detail = '') {
   showConnectionError(state.error, detail);
 }
 
-async function disconnect(message = '', detail = '', { profile, timedOut, manual } = {}) {
+async function disconnect(message = '', detail = '', { profile, timedOut, manual, cancelled } = {}) {
   if (disconnecting) return;
   disconnecting = true;
-  connectionRevision++;
+  connectionRequest?.abort();
+  connectionRequest = undefined;
   const pending = profile ? undefined : reconnect.stop();
   if (manual && connected) {
     $('disconnect').disabled = true;
     if (!await unlock.beforeDisconnect()) message = t('viewer.unlock.lockUnconfirmed');
   }
-  resetDesktop(message, detail);
+  resetDesktop(message, detail, cancelled);
   let retry = false;
   try {
     // A cancelled dial can still finish in Go. Close its bridge before
@@ -855,7 +890,9 @@ async function disconnect(message = '', detail = '', { profile, timedOut, manual
     const networkLost = await close;
     retry = profile && (networkLost || timedOut);
   } catch (err) {
-    showConnectionError(errorMessage(err));
+    // Disconnect may return a remote SVNC failure that raced with Cancel.
+    const error = errorMessage(err);
+    if (!cancelled || !diagnose(connectionTransport, error)) showConnectionError(error);
   } finally {
     disconnecting = false;
     if (retry) {
@@ -867,6 +904,7 @@ async function disconnect(message = '', detail = '', { profile, timedOut, manual
       reconnect.stop();
     }
     syncControls();
+    if (cancelled && foreground && !$('reconnect').hidden) $('reconnect').focus();
   }
 }
 
@@ -1038,7 +1076,7 @@ $('drop-dialog').addEventListener('close', () => {
 
 form.addEventListener('submit', event => {
   event.preventDefault();
-  connect();
+  connect({ once: true });
 });
 $('clipboard-toggle').addEventListener('click', () => {
   clipboard?.sync().catch(clipboardError);
@@ -1078,6 +1116,12 @@ function toggleFilePanel() {
   display.focus();
 }
 $('files-toggle').addEventListener('click', toggleFilePanel);
+$('toolbar-sessions').addEventListener('click', () => {
+  if (!foreground || !connected || disconnecting) return;
+  // Keep keyboard input local while the native overview takes focus.
+  $('fullscreen-toolbar-grip').focus({ preventScroll: true });
+  window.mygo.call('Manager.OpenFullScreenOverview').catch(console.error);
+});
 window.mygo.on('desktop-tool', action => {
   if (!foreground || !connected || disconnecting) return;
   if (action === 'files' && diagnostics.open) diagnostics.close();
@@ -1238,25 +1282,32 @@ $('close-tab').addEventListener('click', () => window.mygo.call('Manager.CloseCu
 $('edit-connection').addEventListener('click', showConnectionForm);
 $('connection-cancel').addEventListener('click', cancelConnectionForm);
 $('connection-dialog').addEventListener('cancel', event => { event.preventDefault(); cancelConnectionForm(); });
-$('save-connection').addEventListener('click', async () => {
-  const button = $('save-connection');
+async function saveSettings(andConnect) {
+  if (savingConnection || !form.reportValidity()) return;
+  const profile = profileFromForm(form);
   savingConnection = true;
   syncControls();
-  button.disabled = true;
-  $('connect').disabled = true;
   try {
-    await saveProfile(profileFromForm(form));
+    await saveProfile(profile);
+    if (andConnect) {
+      // Saving reloads the sanitized profile. Carry unchecked passwords only into this attempt.
+      if (!profile.storedPassword) form.elements.vncPassword.value = profile.vncPassword;
+      if (!profile.storedSSHPassword) form.elements.sshPassword.value = profile.sshPassword;
+    }
     editingSnapshot = undefined;
     $('connection-dialog').close();
     status(t('viewer.status.saved'));
     showConnectionError('');
   } catch (err) {
     showConnectionError(errorMessage(err));
+    return;
   } finally {
-    button.disabled = false;
     savingConnection = false;
     syncControls();
   }
-});
+  if (andConnect) connect();
+}
+$('save-connection').addEventListener('click', () => saveSettings(false));
+$('save-connect').addEventListener('click', () => saveSettings(true));
 
 init();

@@ -1,4 +1,5 @@
 import { bindSelection } from './connection-selection.js';
+import { profileToSave } from './auth.js';
 import { selectServers } from './catalog.js';
 import { bindConnectionForm, syncTransport, setProfile, profileFromForm, desktopEndpoint } from './transport.js';
 import { getLocale, initializeI18n, setLocale, t } from './i18n.js';
@@ -32,7 +33,6 @@ const opening = new Set();
 const selection = bindSelection(document.querySelector('.content'), {
   changed(selected) {
     $('selection-count').hidden = !selected.size;
-    $('open-hint').hidden = !!selected.size;
     $('selection-count').textContent = selected.size ? t('manager.selection.count', { n: selected.size }) : '';
   },
   open(id) {
@@ -41,7 +41,7 @@ const selection = bindSelection(document.querySelector('.content'), {
   },
   remove: confirmSelected,
   contextMenu(ids, x, y) {
-    showDeleteMenu(x, y, () => confirmSelected(ids));
+    showSelectionMenu(x, y, { ids });
   },
 });
 
@@ -91,6 +91,10 @@ function navigate(next, id = '') {
   document.querySelector('.content').scrollTop = 0;
 }
 
+function navigationFolders() {
+  return [...library.folders, { id: '', name: t('common.uncategorized') }];
+}
+
 function renderNavigation() {
   $('all-count').textContent = library.servers.length;
   $('favorite-count').textContent = library.servers.filter(s => s.favorite).length;
@@ -101,8 +105,7 @@ function renderNavigation() {
     else button.removeAttribute('aria-current');
   }
   $('folders').replaceChildren();
-  const uncategorized = { id: '', name: t('common.uncategorized') };
-  for (const folder of [...library.folders, uncategorized]) {
+  for (const folder of navigationFolders()) {
     const button = element('button', 'nav-item');
     button.type = 'button';
     button.title = folder.name;
@@ -114,10 +117,7 @@ function renderNavigation() {
     button.addEventListener('click', () => navigate('folder', folder.id));
     button.addEventListener('contextmenu', event => {
       event.preventDefault();
-      if (folder.id) {
-        showDeleteMenu(event.clientX, event.clientY,
-          () => confirmDelete('folder', folder.id, folder.name));
-      }
+      if (folder.id) showSelectionMenu(event.clientX, event.clientY, { folder });
     });
     $('folders').append(button);
   }
@@ -125,17 +125,41 @@ function renderNavigation() {
 
 function folderName(id) { return library.folders.find(f => f.id === id)?.name || t('common.uncategorized'); }
 
+function folderTag(id) {
+  const folder = element('span', 'folder-tag');
+  folder.title = folderName(id);
+  folder.append(icon('folder'), element('span', '', folder.title));
+  return folder;
+}
+
 function closeMenus(except) {
   for (const menu of document.querySelectorAll('.card-menu[open]')) {
     if (menu !== except) menu.open = false;
   }
 }
 
-async function showDeleteMenu(x, y, confirm) {
+async function showSelectionMenu(x, y, { ids, folder }) {
   if (!ready || mutating || reading) return;
   closeMenus();
+  const options = { deleteLabel: t('common.delete') };
+  if (ids) {
+    const selected = new Set(ids);
+    const sources = new Set(library.servers.filter(s => selected.has(s.id)).map(s => s.folderId));
+    options.moveLabel = t('manager.selection.move');
+    options.folders = navigationFolders();
+    if (sources.size === 1) options.currentFolderId = [...sources][0];
+  }
   try {
-    if (await call('ShowSelectionMenu', Math.round(x), Math.round(y), t('common.delete'))) confirm();
+    const action = await call('ShowSelectionMenu', Math.round(x), Math.round(y), options);
+    if (action.kind === 'delete') {
+      if (folder) confirmDelete({ kind: 'folder', id: folder.id, name: folder.name });
+      else confirmSelected(ids);
+    } else if (action.kind === 'move' && ids) {
+      if (await mutate(() => call('MoveServers', ids, action.folderId))) {
+        selection.clear();
+        toast(t('manager.toast.selectionMoved', { n: ids.length, name: folderName(action.folderId) }));
+      }
+    }
   } catch (error) { errorAt('error', errorText(error)); }
 }
 
@@ -152,9 +176,7 @@ function serverEntry(server) {
   const endpoint = desktopEndpoint(profile);
   info.append(element('strong', '', server.name), element('span', '', endpoint));
   open.append(tile, info);
-  const folder = element('span', 'folder-tag');
-  folder.title = folderName(server.folderId);
-  folder.append(icon('folder'), element('span', '', folder.title));
+  const folder = folderTag(server.folderId);
   const protocol = element('span', 'server-protocol', profile.transport === 'subsystem' ? 'SVNC' : profile.transport === 'vnc' ? 'VNC' : t('manager.card.protocolTunnel'));
   open.setAttribute('aria-label', t('manager.selection.select', { name: server.name }));
   open.title = t('manager.card.open', { name: server.name }) + '\n' + endpoint + (profile.jump ? '\n' + t('manager.card.jump', { jump: profile.jump }) : '');
@@ -171,27 +193,67 @@ function serverEntry(server) {
     const recent = element('span', '', date ? date.toLocaleDateString(getLocale()) : '—');
     if (date) recent.title = date.toLocaleString(getLocale());
     cell(recent, 'recent-cell');
-    cell(serverActions(server), 'actions-cell');
+    cell(serverActions(server, entry), 'actions-cell');
   } else {
     const footer = element('div', 'server-footer');
-    footer.append(folder, protocol, serverActions(server));
+    footer.append(folder, protocol, serverActions(server, entry));
     entry.append(open, footer);
   }
   return entry;
 }
 
-function serverActions(server) {
-  const actions = element('div', 'card-actions');
+function favoriteButton(server, entry) {
   const favorite = element('button', 'icon-button favorite');
   favorite.type = 'button';
-  favorite.title = server.favorite ? t('manager.card.favoriteRemove') : t('manager.card.favoriteAdd');
-  favorite.setAttribute('aria-label', `${favorite.title}: ${server.name}`);
-  favorite.setAttribute('aria-pressed', String(server.favorite));
-  favorite.disabled = mutating;
   favorite.append(icon('star'));
-  favorite.addEventListener('click', async () => {
-    await mutate(() => call('Favorite', server.id, !server.favorite));
+  function sync() {
+    favorite.title = server.favorite ? t('manager.card.favoriteRemove') : t('manager.card.favoriteAdd');
+    favorite.setAttribute('aria-label', `${favorite.title}: ${server.name}`);
+    favorite.setAttribute('aria-pressed', String(server.favorite));
+    favorite.classList.toggle('unstarred', view === 'favorites' && !server.favorite);
+  }
+  sync();
+  let keyboard = false;
+  if (view === 'favorites') {
+    function dismiss() {
+      if (server.favorite || !entry.isConnected) return;
+      const list = entry.parentElement;
+      entry.remove();
+      if (!list.childElementCount) return render();
+      selection.refresh();
+      drainPending();
+    }
+    entry.addEventListener('pointerleave', () => { if (!keyboard) dismiss(); });
+    entry.addEventListener('focusout', event => {
+      if (keyboard && !mutating && !entry.contains(event.relatedTarget)) dismiss();
+    });
+  }
+  favorite.addEventListener('click', async event => {
+    if (mutating) return;
+    keyboard = event.detail === 0;
+    const value = !server.favorite;
+    await mutate(() => call('Favorite', server.id, value), 'error', next => {
+      if (view !== 'favorites' || !entry.isConnected) return accept(next);
+      const stillHere = keyboard
+        ? document.activeElement === document.body || entry.contains(document.activeElement)
+        : entry.matches(':hover');
+      if (!stillHere) return accept(next);
+      // Keep the same button under the pointer until the user leaves this entry.
+      library = next;
+      server.favorite = value;
+      sync();
+      const query = $('search').value.trim();
+      const { servers, total } = selectServers(library, view, folderID, query, $('sort').value);
+      $('favorite-count').textContent = total;
+      renderCounts(query, servers.length, total);
+    });
+    if (keyboard && favorite.isConnected && document.activeElement === document.body) favorite.focus({ preventScroll: true });
   });
+  return favorite;
+}
+
+function serverActions(server, entry) {
+  const actions = element('div', 'card-actions');
   const menu = element('details', 'card-menu');
   const summary = element('summary', 'icon-button');
   summary.title = t('manager.card.more');
@@ -213,43 +275,58 @@ function serverActions(server) {
   remove.type = 'button';
   remove.addEventListener('click', () => {
     menu.open = false;
-    confirmDelete('server', server.id, server.name);
+    confirmSelected([server.id]);
   });
   items.append(edit, exportFile, remove);
   menu.append(summary, items);
-  summary.addEventListener('click', () => closeMenus(menu));
+  summary.addEventListener('click', () => {
+    closeMenus(menu);
+    if (!menu.open) selection.selectOnly(server.id);
+  });
   const connect = element('button', 'connect-button', opening.has(server.id) ? t('manager.card.opening') : t('manager.card.connect'));
   connect.type = 'button';
   connect.disabled = opening.has(server.id);
   connect.setAttribute('aria-label', t('manager.card.connectTo', { name: server.name }));
   connect.append(icon('arrow'));
-  actions.append(favorite, menu, connect);
+  actions.append(favoriteButton(server, entry), menu, connect);
   connect.addEventListener('click', () => openServer(server));
   return actions;
+}
+
+function renderCounts(query, shown, total) {
+  $('result-count').textContent = query ? `${shown} / ${total}` : shown;
+  $('status-count').textContent = query
+    ? t('manager.status.countOf', { shown, total })
+    : t('common.connectionCount', { n: shown }) + (view !== 'all'
+      ? ' · ' + t('manager.status.total', { total: library.servers.length }) : '');
 }
 
 function render() {
   renderNavigation();
   const name = view === 'all' ? t('manager.nav.all') : view === 'favorites' ? t('manager.nav.favorites') : folderName(folderID);
   $('page-title').textContent = name;
-  $('page-description').hidden = listView || view === 'favorites';
-  $('page-description').textContent = view === 'all' ? t('manager.page.allDescription') : t('manager.page.folderDescription');
+  $('page-title').title = name;
   $('folder-actions').hidden = view !== 'folder' || !folderID;
-  const query = $('search').value;
-  const servers = selectServers(library, view, folderID, query, $('sort').value);
+  const query = $('search').value.trim();
+  const { servers, total, matchesElsewhere } = selectServers(library, view, folderID, query, $('sort').value);
   $('servers').hidden = listView;
   $('server-table').hidden = !listView || !servers.length;
   $(listView ? 'servers' : 'server-rows').replaceChildren();
   $(listView ? 'server-rows' : 'servers').replaceChildren(...servers.map(serverEntry));
   selection.refresh();
-  $('result-count').textContent = servers.length;
-  $('status-count').textContent = query.trim()
-    ? t('manager.status.countOf', { shown: servers.length, total: library.servers.length })
-    : t('common.connectionCount', { n: servers.length }) + (view !== 'all'
-      ? ' · ' + t('manager.status.total', { total: library.servers.length }) : '');
+  renderCounts(query, servers.length, total);
   $('empty').hidden = servers.length > 0 || !ready;
-  $('empty-add').hidden = !!query.trim() || view === 'favorites';
-  if (query.trim()) {
+  $('empty-add').hidden = !!query || view === 'favorites';
+  $('empty-search-icon').toggleAttribute('hidden', !query);
+  $('clear-search').hidden = !query;
+  $('show-all-matches').hidden = !matchesElsewhere;
+  if (matchesElsewhere) {
+    const favorites = view === 'favorites';
+    $('empty-title').textContent = favorites ? t('manager.empty.noFavoriteMatches') : t('manager.empty.noFolderMatches');
+    $('empty-description').textContent = favorites
+      ? t('manager.empty.outsideFavorites', { n: matchesElsewhere })
+      : t('manager.empty.otherFolders', { n: matchesElsewhere });
+  } else if (query) {
     $('empty-title').textContent = t('manager.empty.searchTitle');
     $('empty-description').textContent = t('manager.empty.searchDescription');
   } else if (view === 'favorites') {
@@ -260,19 +337,25 @@ function render() {
     $('empty-description').textContent = t('manager.empty.addDescription');
   }
   syncControls();
+  if (pendingRefresh) drainPending();
 }
 
 function syncControls() {
   const blocked = !ready || mutating;
   for (const id of ['add-server', 'import-connections', 'add-folder', 'empty-add', 'rename-folder', 'delete-folder']) $(id).disabled = blocked;
-  for (const id of ['save-server', 'save-folder']) $(id).disabled = mutating;
+  for (const id of ['save-server', 'save-open-server', 'save-folder']) $(id).disabled = mutating;
   $('confirm-delete').disabled = mutating || reading;
   for (const button of document.querySelectorAll('.dialog-close')) button.disabled = mutating;
   for (const button of document.querySelectorAll('.favorite, .menu-items button')) button.disabled = blocked;
 }
 
+// A desktop can finish connecting while the user is about to undo a removal.
+function deferRefresh() {
+  return mutating || document.querySelector('.favorite.unstarred');
+}
+
 async function refresh() {
-  if (reading || mutating) {
+  if (reading || deferRefresh()) {
     pendingRefresh = true;
     return;
   }
@@ -284,7 +367,8 @@ async function refresh() {
     defaults = profile;
     ready = true;
     errorAt('error');
-    accept(next);
+    if (deferRefresh()) pendingRefresh = true;
+    else accept(next);
   } catch (error) {
     if (!ready) $('status-count').textContent = t('manager.status.loadFailed');
     errorAt('error', errorText(error));
@@ -295,13 +379,13 @@ async function refresh() {
   }
 }
 
-async function mutate(operation, errorID = 'error') {
+async function mutate(operation, errorID = 'error', apply = accept) {
   if (mutating || !ready) return false;
   mutating = true;
   syncControls();
   errorAt(errorID);
   try {
-    accept(await operation());
+    apply(await operation());
     errorAt('error');
     return true;
   } catch (error) {
@@ -355,13 +439,13 @@ window.mygo.on('svnc-import-requested', () => {
   drainPending();
 });
 
-async function openServer(server) {
+async function openServer(server, initial = null) {
   if (opening.has(server.id)) return;
   closeMenus();
   opening.add(server.id);
   render();
   try {
-    await call('OpenServer', server.id);
+    await call('OpenServer', server.id, initial);
     errorAt('error');
   } catch (error) {
     errorAt('error', errorText(error));
@@ -390,8 +474,9 @@ function syncStoredPassword() {
     String(current[key] ?? '').trim() === String(saved[key] ?? ''));
   serverForm.elements.vncPassword.placeholder = matches && saved.storedPassword && current.storedPassword
     ? t('manager.password.saved') : t('manager.dialog.vncPasswordPlaceholder');
-  serverForm.elements.sshPassword.placeholder = matches && saved.storedSSHPassword && current.storedSSHPassword
-    ? t('manager.password.saved') : t('manager.dialog.sshPasswordPlaceholder');
+  if (matches && saved.storedSSHPassword && current.storedSSHPassword) {
+    serverForm.elements.sshPassword.placeholder = t('manager.password.saved');
+  }
 }
 
 function showServer(server) {
@@ -402,18 +487,15 @@ function showServer(server) {
   errorAt('server-error');
   const profile = server?.profile || defaults;
   setProfile(serverForm, profile);
-  if (!server) {
-    // The first key selected for a new connection has no saved credentials to invalidate.
-    delete serverForm.dataset.identity;
-    serverForm.elements.storedPassword.checked = platform === 'darwin';
-    serverForm.elements.storedSSHPassword.checked = platform === 'darwin';
-  }
+  if (!server) delete serverForm.dataset.identity;
+  $('save-open-server').hidden = !!server;
+  $('save-server').classList.toggle('primary', !!server);
   serverForm.elements.name.value = server?.name || '';
   fillFolders(server ? server.folderId : view === 'folder' ? folderID : '');
   $('server-dialog-title').textContent = server ? t('manager.dialog.editTitle') : t('manager.dialog.addTitle');
   syncStoredPassword();
   $('server-dialog').showModal();
-  serverForm.elements.name.focus();
+  serverForm.elements.host.focus();
 }
 
 function showFolder(folder) {
@@ -428,9 +510,9 @@ function showFolder(folder) {
   folderForm.elements.name.focus();
 }
 
-function confirmDelete(kind, id, name) {
+function confirmDelete(target) {
   if (mutating) return;
-  deletion = { kind, id, name };
+  deletion = target;
   errorAt('confirm-error');
   describeDeletion();
   $('confirm-dialog').showModal();
@@ -441,33 +523,56 @@ function confirmSelected(ids) {
   if (!ids.length || mutating || reading) return;
   if (ids.length === 1) {
     const server = library.servers.find(item => item.id === ids[0]);
-    if (server) confirmDelete('server', server.id, server.name);
+    if (server) confirmDelete({ kind: 'server', id: server.id, server });
   } else {
-    confirmDelete('servers', ids);
+    confirmDelete({ kind: 'servers', id: ids });
   }
 }
 
 function describeDeletion() {
-  const { kind, id, name } = deletion;
-  if (kind === 'servers') {
+  const { kind, id, name, server } = deletion;
+  const details = $('confirm-connections');
+  details.replaceChildren();
+  details.hidden = kind !== 'server';
+  if (kind === 'server') {
+    $('confirm-title').textContent = t('manager.confirm.deleteConnectionTitle');
+    $('confirm-description').textContent = '';
+    const tile = element('span', 'server-icon');
+    tile.append(icon('monitor'));
+    const info = element('div', 'deletion-info');
+    const endpoint = element('div', 'deletion-endpoint', desktopEndpoint(server.profile));
+    if (server.profile.jump) endpoint.append(element('div', '', t('manager.card.jump', { jump: server.profile.jump })));
+    info.append(element('strong', '', server.name), endpoint);
+    details.append(tile, info, folderTag(server.folderId));
+    details.scrollTop = 0;
+  } else if (kind === 'servers') {
     $('confirm-title').textContent = t('manager.confirm.deleteSelectedTitle', { n: id.length });
     $('confirm-description').textContent = t('manager.confirm.deleteSelected');
   } else {
-    $('confirm-title').textContent = kind === 'server' ? t('manager.confirm.deleteConnectionTitle') : t('manager.confirm.deleteFolderTitle');
-    $('confirm-description').textContent = kind === 'server' ? t('manager.confirm.deleteConnection', { name }) : t('manager.confirm.deleteFolder', { name });
+    $('confirm-title').textContent = t('manager.confirm.deleteFolderTitle');
+    $('confirm-description').textContent = t('manager.confirm.deleteFolder', { name });
   }
 }
 
 serverForm.addEventListener('submit', async event => {
   event.preventDefault();
-  const name = serverForm.elements.name.value;
   const folderId = serverForm.elements.folderId.value;
   const profile = profileFromForm(serverForm);
-  const server = { id: editingServer?.id || '', name, folderId, profile, favorite: editingServer?.favorite || false };
-  if (await mutate(() => call('SaveServer', server), 'server-error')) {
-    $('server-dialog').close();
-    toast(editingServer ? t('manager.toast.updated') : t('manager.toast.added'));
+  const name = serverForm.elements.name.value.trim() || profile.vncHost || profile.host;
+  const server = { id: editingServer?.id || '', name, folderId, profile: profileToSave(profile), favorite: editingServer?.favorite || false };
+  if (!await mutate(() => call('SaveServer', server), 'server-error')) return;
+  $('server-dialog').close();
+  if (!editingServer) {
+    // The store appends a new record before the list is filtered and sorted.
+    const added = library.servers.at(-1);
+    if ($('search').value || view === 'favorites' || (view === 'folder' && folderID !== added.folderId)) {
+      $('search').value = '';
+      navigate(view === 'folder' ? 'folder' : 'all', added.folderId);
+    }
+    selection.select(added.id);
+    if (event.submitter === $('save-open-server')) return openServer(added, profile);
   }
+  toast(editingServer ? t('manager.toast.updated') : t('manager.toast.added'));
 });
 serverForm.addEventListener('input', syncStoredPassword);
 $('server-dialog').addEventListener('close', () => {
@@ -511,7 +616,7 @@ $('import-connections').addEventListener('click', () => {
 $('empty-add').addEventListener('click', () => showServer());
 $('add-folder').addEventListener('click', () => showFolder());
 $('rename-folder').addEventListener('click', () => showFolder(library.folders.find(f => f.id === folderID)));
-$('delete-folder').addEventListener('click', () => confirmDelete('folder', folderID, folderName(folderID)));
+$('delete-folder').addEventListener('click', () => confirmDelete({ kind: 'folder', id: folderID, name: folderName(folderID) }));
 const settings = $('manager-settings');
 const sectionButtons = $('settings-sidebar').querySelectorAll('[aria-controls]');
 const aboutButton = $('settings-sidebar').querySelector('[aria-controls="prefs-about"]');
@@ -543,6 +648,7 @@ $('preferences').addEventListener('focusin', event => {
 });
 
 function showSettings(open) {
+  if (open) closeOverview();
   closeMenus();
   document.body.classList.toggle('in-settings', open);
   for (const id of ['settings-title', 'settings-sidebar', 'preferences', 'settings-back']) $(id).hidden = !open;
@@ -576,7 +682,17 @@ $('auto-clipboard').addEventListener('change', event => writePreference('autoCli
 window.addEventListener('storage', event => {
   if (event.key === 'sshvnc.cursorMode') $('default-cursor').value = cursorPreference();
 });
-$('search').addEventListener('input', () => { selection.clear(); render(); });
+$('search').addEventListener('focus', closeOverview);
+$('search').addEventListener('input', () => { closeOverview(); selection.clear(); render(); });
+$('clear-search').addEventListener('click', () => {
+  $('search').value = '';
+  navigate(view, folderID);
+  $('search').focus();
+});
+$('show-all-matches').addEventListener('click', () => {
+  navigate('all');
+  $('search').focus();
+});
 $('sort').addEventListener('change', () => { render(); savePreference('sort', $('sort').value); });
 
 function syncLayoutButton() {
@@ -600,6 +716,7 @@ function setSidebarCollapsed(collapsed) {
   $('sidebar-toggle').setAttribute('aria-label', label);
 }
 $('sidebar-toggle').addEventListener('click', () => {
+  closeOverview();
   closeMenus();
   const collapsed = !document.body.classList.contains('sidebar-collapsed');
   setSidebarCollapsed(collapsed);
@@ -614,15 +731,24 @@ $('layout').addEventListener('click', () => {
 });
 
 document.addEventListener('click', event => { if (!event.target.closest('.card-menu')) closeMenus(); });
+function focusSearch() {
+  closeMenus();
+  if (!$('preferences').hidden) showSettings(false);
+  $('search').focus();
+  $('search').select();
+}
+window.mygo.on('library-search', focusSearch);
 document.addEventListener('keydown', event => {
   if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k' && !document.querySelector('dialog[open]')) {
     event.preventDefault();
-    closeMenus();
-    if (!$('preferences').hidden) showSettings(false);
-    $('search').focus();
-    $('search').select();
+    focusSearch();
   }
   if (event.key === 'Escape') {
+    if (document.body.classList.contains('in-overview')) {
+      event.preventDefault();
+      closeOverview();
+      return;
+    }
     if (!$('preferences').hidden && !document.querySelector('dialog[open]')) showSettings(false);
     closeMenus();
   }
@@ -640,68 +766,25 @@ $('language').addEventListener('change', event => setLocale(event.target.value))
 function syncTabLabels() {
   call('SetTabLabels', t('manager.tabs.library'), t('common.close'), t('viewer.diagnostics.title'), t('viewer.files.title')).catch(console.error);
 }
-function desktopTab(id) {
-  const tab = element('div', 'desktop-tab');
-  tab.dataset.id = id;
-  const monitor = element('button', 'icon-button tab-monitor');
-  const name = element('button', 'tab-name');
-  const close = element('button', 'icon-button tab-close');
-  monitor.append(icon('monitor'));
-  close.append(icon('close'));
-  tab.append(monitor, name, close);
-  tab.addEventListener('click', event => {
-    const button = event.target.closest('button');
-    const action = button === close ? 'close' : button === monitor ? 'network' : 'select';
-    const rect = monitor.getBoundingClientRect();
-    call('LibraryTabAction', id, action, rect.left + rect.width / 2).catch(console.error);
-  });
-  return tab;
-}
 
-function syncDesktopTabs(tabs) {
-  const list = $('desktop-tabs');
-  $('workspace-tabs').hidden = !tabs.length;
-  // Keep focus and horizontal scroll as signal strength changes.
-  const existing = new Map([...list.children].map(node => [node.dataset.id, node]));
-  for (const { ID, Title, Online, Color } of tabs) {
-    const tab = existing.get(ID) || desktopTab(ID);
-    existing.delete(ID);
-    const [monitor, name, close] = tab.children;
-    name.textContent = name.title = Title;
-    monitor.style.color = Color;
-    monitor.disabled = !Online;
-    monitor.title = t('viewer.diagnostics.title');
-    monitor.setAttribute('aria-label', monitor.title + ' · ' + Title);
-    close.title = t('common.close') + ' ' + Title;
-    close.setAttribute('aria-label', close.title);
-    if (!tab.parentNode) list.append(tab);
-  }
-  for (const node of existing.values()) node.remove();
+function closeOverview() {
+  if (document.body.classList.contains('in-overview')) call('SetLibraryOverview', false).catch(console.error);
 }
-
-$('library-tab').addEventListener('click', () => {
+$('library-overview').addEventListener('click', () => {
   if (!$('preferences').hidden) showSettings(false);
-});
-$('workspace-tabs').addEventListener('keydown', event => {
-  if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
-  const tabs = [...$('workspace-tabs').querySelectorAll('#library-tab, .tab-name')];
-  const index = tabs.indexOf(event.target);
-  if (index < 0) return;
-  event.preventDefault();
-  const next = index + (event.key === 'ArrowRight' ? 1 : -1);
-  tabs[(next + tabs.length) % tabs.length].focus();
-});
-$('desktop-tabs').addEventListener('wheel', event => {
-  if (event.deltaX || event.ctrlKey || event.metaKey) return;
-  event.currentTarget.scrollLeft += event.deltaY;
+  $('library-overview').focus({ preventScroll: true });
+  call('SetLibraryOverview', !document.body.classList.contains('in-overview')).catch(console.error);
 });
 $('library-exit-full').addEventListener('click', () => call('ToggleFullScreen').catch(console.error));
-window.mygo.on('library-titlebar', ({ Insets, FullScreen, Tabs }) => {
+window.mygo.on('library-titlebar', ({ Insets, FullScreen, Count, Overview }) => {
   const style = document.documentElement.style;
   style.setProperty('--library-bar-left', Insets.Left + 'px');
   style.setProperty('--library-bar-right', Insets.Right + 'px');
   $('library-exit-full').hidden = !FullScreen;
-  syncDesktopTabs(Tabs || []);
+  $('library-overview').hidden = !Count;
+  $('session-count').textContent = Count;
+  $('library-overview').setAttribute('aria-expanded', String(Overview));
+  document.body.classList.toggle('in-overview', Overview);
 });
 function downloadUpdate(url) {
   const link = document.createElement('a');

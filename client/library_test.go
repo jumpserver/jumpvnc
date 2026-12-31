@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"testing"
 
@@ -20,6 +21,26 @@ func testLibrary(t *testing.T) *libraryStore {
 func testServer() Server {
 	return Server{Name: "工作站 2", Profile: Profile{Host: "127.0.0.1", Port: 5922, User: "desktop",
 		VNCPort: 5900, Identity: "~/.ssh/id_ed25519", KnownHosts: "~/.ssh/known_hosts", VNCPassword: "never-persist-this"}}
+}
+
+func TestProfileHostExcludesPort(t *testing.T) {
+	p := Profile{Transport: "forward", Port: 22, VNCPort: 5900}
+	for _, host := range []string{"desktop", "127.0.0.1", "::1", "[2001:db8::1]", "fe80::1%en0"} {
+		p.Host, p.VNCHost = host, host
+		if err := p.validateTransport(); err != nil {
+			t.Fatalf("%s: %v", host, err)
+		}
+	}
+	for _, host := range []string{"desktop:22", "127.0.0.1:59991", "[::1]:5900", "desktop:no-port"} {
+		p.Host, p.VNCHost = host, "localhost"
+		if p.validateTransport() == nil {
+			t.Fatalf("accepted embedded SSH port in %s", host)
+		}
+		p.Host, p.VNCHost = "localhost", host
+		if p.validateTransport() == nil {
+			t.Fatalf("accepted embedded VNC port in %s", host)
+		}
+	}
 }
 
 func TestLibraryRoundTripAndFolderRemoval(t *testing.T) {
@@ -346,6 +367,39 @@ func TestRememberIdentityOnConnectionAndReload(t *testing.T) {
 	lib, err = reopened.read()
 	if err != nil || lib.Servers[0].Profile.Identity != target.Identity {
 		t.Fatalf("private key path did not survive reload: %v", err)
+	}
+}
+
+func TestMoveServersOnlyChangesSelectedFolders(t *testing.T) {
+	s := testLibrary(t)
+	s.initial.Folders = []Folder{{ID: "work", Name: "工作"}, {ID: "lab", Name: "测试"}}
+	s.initial.Servers = []Server{
+		{ID: "a", Name: "报表", FolderID: "work", Favorite: true, CreatedAt: 1, LastOpened: 2,
+			Profile: Profile{Transport: "vnc", Host: "localhost", Port: 5901, PasswordRef: "saved", StoredPassword: true}},
+		{ID: "b", Name: "报表", FolderID: "work", Profile: defaultProfile()},
+		{ID: "c", Name: "桌面", Profile: defaultProfile()},
+	}
+	want := slices.Clone(s.initial.Servers)
+	want[0].FolderID, want[2].FolderID = "lab", "lab"
+	lib, err := s.moveServers([]string{"c", "a", "a"}, "lab")
+	if err != nil || !slices.Equal(lib.Servers, want) {
+		t.Fatalf("move changed unrelated data or order: %v", err)
+	}
+	if _, err := s.moveServers(nil, "lab"); err == nil {
+		t.Fatal("accepted an empty selection")
+	}
+	if _, err := s.moveServers([]string{"a", "missing"}, "work"); err == nil {
+		t.Fatal("accepted a missing connection")
+	}
+	if _, err := s.moveServers([]string{"b"}, "missing"); err == nil {
+		t.Fatal("accepted a missing folder")
+	}
+	if lib, err := s.read(); err != nil || !slices.Equal(lib.Servers, want) {
+		t.Fatalf("failed move changed the saved library: %v", err)
+	}
+	want[0].FolderID = ""
+	if lib, err := s.moveServers([]string{"a"}, ""); err != nil || !slices.Equal(lib.Servers, want) {
+		t.Fatalf("move to uncategorized failed: %v", err)
 	}
 }
 

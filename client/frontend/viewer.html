@@ -6,6 +6,7 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src ws://127.0.0.1:*; object-src 'none'; base-uri 'none'">
   <title data-i18n="viewer.documentTitle">JumpVNC</title>
   <link rel="stylesheet" href="./style.css">
+  <link rel="stylesheet" href="./connection.css">
 </head>
 <body>
   <span id="connection-status" class="sr-only" aria-live="polite" data-i18n="viewer.status.notConnected">未连接</span>
@@ -16,11 +17,15 @@
     </svg>
   </button>
   <nav id="floating-toolbar" aria-label="桌面工具" data-i18n-aria-label="viewer.toolbar.desktopTools" hidden>
+    <span id="toolbar-session">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="13" rx="2.5"/><path d="M8 21h8m-4-4v4"/></svg>
+      <span id="toolbar-session-name"></span>
+    </span>
+    <hr>
     <button id="tools-trigger" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="control-center" data-i18n-aria-label="viewer.toolbar.controls">
-      <img src="./icon.png" width="24" height="24" alt="" draggable="false"><span data-i18n="viewer.toolbar.controls">工具</span>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h7m4 0h5M4 17h2m4 0h10 M11 4v6 M7 14v6"/></svg><span data-i18n="viewer.toolbar.controls">工具</span>
     </button>
     <div id="tool-shortcuts">
-      <hr>
       <button id="files-toggle" type="button" aria-controls="files-panel" aria-expanded="false" data-i18n-title="viewer.files.title" data-i18n-aria-label="viewer.files.title" hidden>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 20V4m-4 4 4-4 4 4m6-4v16m-4-4 4 4 4-4"/></svg><span data-i18n="viewer.files.title">文件传输</span>
       </button>
@@ -31,6 +36,9 @@
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2ZM6 9h.1M10 9h.1M14 9h.1M18 9h.1M6 12h.1M10 12h.1M14 12h.1M18 12h.1M8 15.5h8"/></svg><span>Ctrl+Alt+Del</span>
       </button>
       <hr>
+      <button id="toolbar-sessions" type="button" data-i18n-title="manager.toolbar.sessions" data-i18n-aria-label="manager.toolbar.sessions" aria-describedby="toolbar-session-count">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="4" width="14" height="12" rx="1"/><path d="M3 8v11a1 1 0 0 0 1 1h13"/></svg><span id="toolbar-session-count">1</span>
+      </button>
       <button id="toolbar-pin" type="button">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m16 3 5 5m-6-4-5 5H6l-2 2 9 9 2-2v-4l5-5M3 21l5.5-5.5"/></svg><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 3 18 18M3 21l5-5m0-7H6l-2 2 9 9 2-2v-3M12 7l3-3m1-1 5 5m-1 1-3 3"/></svg>
       </button>
@@ -244,7 +252,7 @@
         <div><span id="overlay-resolution" data-metric>—</span></div>
       </div>
       <div id="connection-view">
-        <div class="connection-state" role="status">
+        <div class="connection-state">
           <svg class="failure-icon" viewBox="0 0 44 44" aria-hidden="true">
             <path d="M24 32H7a3 3 0 0 1-3-3V9a3 3 0 0 1 3-3h29a3 3 0 0 1 3 3v12M21 32v6m-7 0h12"/>
             <path d="m30 27 10 10m0-10L30 37" stroke="#b23d38" stroke-width="2.5"/>
@@ -252,8 +260,21 @@
           <h2 id="state-title" data-i18n="viewer.state.connecting">正在连接</h2>
           <p id="state-endpoint"></p>
           <p id="state-error" role="alert" hidden></p>
-          <p id="confirmation-countdown" hidden></p>
-          <button id="cancel-confirmation" type="button" data-i18n="svnc.Cancel" hidden>取消连接</button>
+          <details id="error-details" hidden>
+            <summary data-i18n="viewer.status.errorDetails">错误详情</summary>
+            <p id="error-detail"></p>
+          </details>
+          <div id="connection-progress" hidden>
+            <div id="connection-steps" role="status">
+              <div id="server-connected" hidden>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></svg>
+                <span data-i18n="viewer.status.serverConnected">已连接服务器</span>
+              </div>
+              <div id="connection-step"></div>
+            </div>
+            <p id="connection-time" role="timer"></p>
+            <button id="cancel-connection" type="button" data-i18n="svnc.Cancel">取消连接</button>
+          </div>
           <button id="cancel-reconnect" type="button" data-i18n="viewer.state.cancelReconnect" hidden>取消重连</button>
           <div id="state-actions" hidden>
             <button id="reconnect" class="primary" type="button">
@@ -265,7 +286,7 @@
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
             </button>
             <button id="edit-connection" type="button" data-i18n="viewer.state.connectionSettings">连接设置</button>
-            <button id="close-tab" class="primary" type="button" data-i18n="viewer.state.closeTab" hidden>关闭标签页</button>
+            <button id="close-tab" class="primary" type="button" data-i18n="viewer.state.closeTab" hidden>关闭会话</button>
           </div>
           <div id="state-error-details" hidden>
             <dl></dl>
@@ -434,33 +455,33 @@
       <input id="overlay-enabled" type="checkbox" role="switch" aria-controls="connection-overlay">
     </label>
   </dialog>
-  <dialog id="connection-dialog" aria-label="连接设置" data-i18n-aria-label="viewer.connection.title">
+  <dialog id="connection-dialog" class="connection-dialog" aria-label="连接设置" data-i18n-aria-label="viewer.connection.title">
           <form id="connect-form">
             <h2 data-i18n="viewer.connection.title">连接设置</h2>
             <div class="fields">
-              <label class="wide"><span data-i18n="viewer.connection.protocol">协议</span><span class="select-field"><select name="protocol"><option value="svnc">SVNC</option><option value="vnc">VNC</option></select></span></label>
-              <label><span data-i18n="viewer.connection.host">服务器地址</span><input name="host" required autocomplete="off" placeholder="IP 地址或主机名" data-i18n-placeholder="viewer.connection.hostPlaceholder"></label>
+              <label class="wide"><span data-i18n="viewer.connection.protocol">协议</span><span class="select-field"><select name="protocol"><option value="svnc" data-i18n="connection.svnc">SVNC · JumpVNC 服务器</option><option value="vnc" data-i18n="connection.vnc">VNC · 直连或 SSH 隧道</option></select></span></label>
+              <label><span data-i18n="viewer.connection.host">服务器地址</span><input name="host" required autocomplete="off" placeholder="IP、主机名或地址:端口" data-i18n-placeholder="viewer.connection.hostPlaceholder"></label>
               <label><span data-i18n="viewer.connection.port">端口</span><input name="port" type="number" min="1" max="65535" placeholder="5922"></label>
-                    <label class="wide" data-access-password><span data-i18n="viewer.connection.sshPassword">SSH 密码</span><input name="sshPassword" type="password" autocomplete="off" placeholder="连接时输入" data-i18n-placeholder="viewer.connection.sshPasswordPlaceholder"></label>
-              <label class="checkbox-row wide" data-access-password><input name="storedSSHPassword" type="checkbox"><span data-i18n="manager.dialog.saveSshPassword">保存连接密码</span></label>
-              <details class="wide connection-advanced">
+              <label class="wide" data-vnc hidden><span data-i18n="viewer.connection.vncPassword">VNC 密码</span><input name="vncPassword" type="password" autocomplete="off" placeholder="可选，连接时填写" data-i18n-placeholder="manager.dialog.vncPasswordPlaceholder"></label>
+              <label class="checkbox-row wide remember" data-vnc hidden><input name="storedPassword" type="checkbox"><span data-i18n="manager.dialog.saveVncPassword">保存 VNC 密码</span></label>
+              <label class="checkbox-row wide" data-vnc hidden><input name="sshTunnel" type="checkbox"><span data-i18n="viewer.connection.sshTunnel">使用 SSH 隧道</span></label>
+              <label data-ssh-tunnel hidden><span data-i18n="viewer.connection.sshHost">SSH 服务器</span><input name="sshHost" autocomplete="off" disabled></label>
+              <label data-ssh-tunnel hidden><span data-i18n="viewer.connection.sshPort">SSH 端口</span><input name="sshPort" type="number" min="1" max="65535" value="22" disabled></label>
+              <label data-ssh-tunnel hidden><span data-i18n="viewer.connection.sshUser">SSH 用户名</span><input name="sshUser" autocomplete="off" disabled></label>
+              <label data-user><span data-i18n="viewer.connection.sshUser">SSH 用户名</span><input name="user" placeholder="vncuser" autocomplete="off"></label>
+              <label data-access-password><span data-i18n="manager.dialog.sshPassword">连接密码</span><input name="sshPassword" type="password" autocomplete="off" placeholder="连接时输入" data-i18n-placeholder="manager.dialog.sshPasswordPlaceholder"></label>
+              <label class="checkbox-row wide remember" data-access-password><input name="storedSSHPassword" type="checkbox"><span data-i18n="manager.dialog.saveSshPassword">保存连接密码</span></label>
+              <details class="wide connection-advanced" data-ssh hidden>
                 <summary data-i18n="viewer.connection.advanced">高级设置</summary>
                 <div class="fields">
-                  <label class="wide" data-user><span data-i18n="viewer.connection.sshUser">SSH 用户名</span><input name="user" placeholder="vncuser" autocomplete="off"></label>
-                  <label class="wide" data-vnc hidden><span data-i18n="viewer.connection.vncPassword">VNC 密码</span><input name="vncPassword" type="password" autocomplete="off"></label>
-                  <label class="checkbox-row wide" data-vnc hidden><input name="storedPassword" type="checkbox"><span data-i18n="manager.dialog.saveVncPassword">保存 VNC 密码</span></label>
-                  <label class="checkbox-row wide" data-vnc hidden><input name="sshTunnel" type="checkbox"><span data-i18n="viewer.connection.sshTunnel">使用 SSH 隧道</span></label>
-                  <label data-ssh-tunnel hidden><span data-i18n="viewer.connection.sshHost">SSH 服务器</span><input name="sshHost" autocomplete="off" disabled></label>
-                  <label data-ssh-tunnel hidden><span data-i18n="viewer.connection.sshPort">SSH 端口</span><input name="sshPort" type="number" min="1" max="65535" value="22" disabled></label>
-                  <label class="wide" data-ssh-tunnel hidden><span data-i18n="viewer.connection.sshUser">SSH 用户名</span><input name="sshUser" autocomplete="off" disabled></label>
-                  <label class="wide" data-ssh-tunnel hidden><span data-i18n="viewer.connection.jump">SSH 跳板机</span><input name="jump" autocomplete="off" placeholder="可选" data-i18n-placeholder="viewer.connection.jumpPlaceholder"></label>
-                  <div class="wide identity-field" data-ssh><label for="identity-path" data-i18n="viewer.connection.identity">SSH 私钥文件</label><div><input id="identity-path" name="identity" autocomplete="off" placeholder="可选" data-i18n-placeholder="common.optional" aria-describedby="identity-hint"><button type="button" name="chooseIdentity" data-i18n="viewer.connection.chooseFile">选择文件</button></div><p class="field-hint" id="identity-hint" data-i18n="connection.identityHint">留空时尝试默认 SSH 私钥或 SSH agent。</p></div>
+                  <label class="wide"><span data-i18n="viewer.connection.jump">SSH 跳板机</span><input name="jump" autocomplete="off" placeholder="可选" data-i18n-placeholder="viewer.connection.jumpPlaceholder"></label>
+                  <div class="wide identity-field"><label for="identity-path" data-i18n="viewer.connection.identity">SSH 私钥文件</label><div><input id="identity-path" name="identity" autocomplete="off" placeholder="可选" data-i18n-placeholder="common.optional" aria-describedby="identity-hint"><button type="button" name="chooseIdentity" data-i18n="viewer.connection.chooseFile">选择文件</button></div><p class="field-hint" id="identity-hint" data-i18n="connection.identityHint">留空时尝试默认 SSH 私钥或 SSH agent。</p></div>
                 </div>
               </details>
             </div>
             <input name="transport" type="hidden"><input name="knownHosts" type="hidden"><input name="hostKeyAlias" type="hidden"><input name="vncUsername" type="hidden">
-            <p id="connect-error" role="alert" hidden></p>
-            <div class="dialog-buttons"><button id="connection-cancel" type="button" data-i18n="viewer.connection.cancel">取消</button><button id="save-connection" type="button" data-i18n="viewer.connection.save">保存</button><button id="connect" class="primary" type="submit" data-i18n="viewer.connection.connect">连接</button></div>
+            <p id="connect-error" class="form-error" role="alert" hidden></p>
+            <div class="dialog-buttons"><button id="connection-cancel" type="button" data-i18n="viewer.connection.cancel">取消</button><button id="save-connection" type="button" data-i18n="viewer.connection.save">仅保存</button><button id="connect" type="submit" data-i18n="viewer.connection.once">仅本次连接</button><button id="save-connect" class="primary" type="button" data-i18n="connection.saveConnect">保存并连接</button></div>
           </form>
   </dialog>
   <dialog id="clipboard-dialog" aria-labelledby="clipboard-title" aria-describedby="clipboard-policy clipboard-status">
