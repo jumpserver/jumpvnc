@@ -48,16 +48,18 @@ export function bindSelection(content, { changed, open, remove, contextMenu }) {
     paint(clickSelection(ids, selected, anchor, id, event.shiftKey, toggleKey(event)));
     if (!event.shiftKey || !anchor) anchor = id;
     entry.querySelector('.server-open').focus({ preventScroll: true });
+    entry.scrollIntoView({ block: 'nearest' });
   }
 
-  function selectOnly(id) {
-    anchor = id;
-    paint(new Set([id]));
+  function selectOnly(entry) {
+    anchor = entry.dataset.serverId;
+    paint(new Set([anchor]));
+    entry.scrollIntoView({ block: 'nearest' });
   }
   function showMenu(entry, x, y) {
     endDrag(true);
     const id = entry.dataset.serverId;
-    if (!selected.has(id)) selectOnly(id);
+    if (!selected.has(id)) selectOnly(entry);
     entry.querySelector('.server-open').focus({ preventScroll: true });
     contextMenu([...selected], x, y);
   }
@@ -105,7 +107,6 @@ export function bindSelection(content, { changed, open, remove, contextMenu }) {
       const next = entries[Math.max(0, Math.min(entries.length - 1, index + step))];
       anchor ??= entry.dataset.serverId;
       choose(next, event);
-      next.scrollIntoView({ block: 'nearest' });
     } else return;
     event.preventDefault();
   });
@@ -191,7 +192,6 @@ export function bindSelection(content, { changed, open, remove, contextMenu }) {
       const entry = entries[ids.indexOf(id)];
       if (!entry) return;
       choose(entry, {});
-      entry.scrollIntoView({ block: 'nearest' });
     },
     refresh() {
       endDrag(true);

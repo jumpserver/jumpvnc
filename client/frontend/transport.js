@@ -4,6 +4,12 @@ import { canSavePasswords } from './auth.js';
 
 const defaultPorts = { svnc: 5922, vnc: 5900, ssh: 22 };
 
+function selectedTransport(fields) {
+  // The manager has three radio buttons. In-session settings still have a separate tunnel switch.
+  if (!fields.protocol) return fields.transport.value;
+  return fields.protocol.value === 'svnc' ? 'subsystem' : fields.sshTunnel.checked ? 'forward' : 'vnc';
+}
+
 function syncEndpoint(form, protocol, commit = false) {
   const f = form.elements;
   const host = protocol === 'ssh' ? f.sshHost : f.host;
@@ -24,6 +30,7 @@ function syncEndpoint(form, protocol, commit = false) {
       port.value = form.dataset[key] = String(number);
     } else error = t('connection.separatePort');
   }
+  if (host === f.host && f.name) f.name.placeholder = host.value.trim() || t('manager.dialog.namePlaceholder');
   host.setCustomValidity(error);
   port.setCustomValidity('');
   if (!port.validity.valid) port.setCustomValidity(t('connection.portRange'));
@@ -31,7 +38,8 @@ function syncEndpoint(form, protocol, commit = false) {
 
 export function syncTransport(form) {
   const fields = form.elements;
-  const protocol = fields.protocol.value;
+  const transport = selectedTransport(fields);
+  const protocol = transport === 'subsystem' ? 'svnc' : 'vnc';
   const previous = form.dataset.protocol;
   if (previous && previous !== protocol) {
     // The SVNC password and the tunnel's SSH password belong to different accounts.
@@ -40,13 +48,13 @@ export function syncTransport(form) {
     const previousPort = form.dataset[previous + 'Port'];
     if (Number(fields.port.value) !== defaultPorts[previous]) form.dataset[previous + 'Port'] = fields.port.value;
     fields.port.value = form.dataset[protocol + 'Port'] || previousPort || defaultPorts[protocol];
-    form.querySelector('.connection-advanced').open = protocol === 'vnc';
+    if (fields.protocol) form.querySelector('.connection-advanced').open = protocol === 'vnc';
   }
   form.dataset.protocol = protocol;
   fields.port.placeholder = String(defaultPorts[protocol]);
   const vnc = protocol === 'vnc';
-  const tunnel = vnc && fields.sshTunnel.checked;
-  fields.transport.value = vnc ? tunnel ? 'forward' : 'vnc' : 'subsystem';
+  const tunnel = transport === 'forward';
+  if (fields.protocol) fields.transport.value = transport;
   for (const row of form.querySelectorAll('[data-vnc]')) row.hidden = !vnc;
   for (const row of form.querySelectorAll('[data-ssh-tunnel]')) row.hidden = !tunnel;
   for (const row of form.querySelectorAll('[data-ssh]')) row.hidden = !tunnel;
@@ -68,12 +76,16 @@ export function syncTransport(form) {
   fields.sshUser.required = false;
   const password = fields.sshPassword;
   const passwordLabel = password.closest('label').querySelector('span');
-  const saveLabel = fields.storedSSHPassword.closest('label').querySelector('span');
   passwordLabel.dataset.i18n = tunnel ? 'manager.dialog.tunnelPassword' : 'manager.dialog.sshPassword';
-  saveLabel.dataset.i18n = tunnel ? 'manager.dialog.saveTunnelPassword' : 'manager.dialog.saveSshPassword';
   passwordLabel.textContent = t(passwordLabel.dataset.i18n);
-  saveLabel.textContent = t(saveLabel.dataset.i18n);
-  password.dataset.i18nPlaceholder = tunnel ? 'manager.dialog.tunnelPasswordPlaceholder' : 'manager.dialog.sshPasswordPlaceholder';
+  if (fields.protocol) {
+    const saveLabel = fields.storedSSHPassword.closest('label').querySelector('span');
+    saveLabel.dataset.i18n = tunnel ? 'manager.dialog.saveTunnelPassword' : 'manager.dialog.saveSshPassword';
+    saveLabel.textContent = t(saveLabel.dataset.i18n);
+  } else {
+    fields.storedSSHPassword.ariaLabel = t(tunnel ? 'viewer.credentials.rememberTunnelPassword' : 'viewer.credentials.rememberPassword');
+  }
+  password.dataset.i18nPlaceholder = tunnel && fields.protocol ? 'manager.dialog.tunnelPasswordPlaceholder' : 'manager.dialog.sshPasswordPlaceholder';
   password.placeholder = t(password.dataset.i18nPlaceholder);
   syncEndpoint(form, protocol);
   if (tunnel) syncEndpoint(form, 'ssh');
@@ -92,28 +104,34 @@ export function setProfile(form, profile) {
     else field.value = value;
   }
   const forward = !profile.transport || profile.transport === 'forward';
-  fields.protocol.value = forward || profile.transport === 'vnc' ? 'vnc' : 'svnc';
-  fields.sshTunnel.checked = forward;
+  const protocol = forward || profile.transport === 'vnc' ? 'vnc' : 'svnc';
+  if (fields.protocol) {
+    fields.protocol.value = protocol;
+    fields.sshTunnel.checked = forward;
+    form.querySelector('.connection-advanced').open = protocol === 'vnc';
+  } else {
+    fields.transport.value = profile.transport || 'forward';
+  }
   fields.host.value = forward ? profile.vncHost || '127.0.0.1' : profile.host;
-  fields.port.value = (forward ? profile.vncPort : profile.port) || defaultPorts[fields.protocol.value];
+  fields.port.value = (forward ? profile.vncPort : profile.port) || defaultPorts[protocol];
   fields.sshHost.value = forward ? profile.host : '';
   fields.sshPort.value = forward ? profile.port : defaultPorts.ssh;
   fields.sshUser.value = profile.user || '';
   delete form.dataset.vncPort;
   delete form.dataset.svncPort;
   delete form.dataset.sshPort;
-  form.dataset.protocol = fields.protocol.value;
-  form.querySelector('.connection-advanced').open = fields.protocol.value === 'vnc';
+  form.dataset.protocol = protocol;
   syncTransport(form);
 }
 
 export function profileFromForm(form) {
   const f = form.elements;
-  const protocol = f.protocol.value;
-  const tunnel = protocol === 'vnc' && f.sshTunnel.checked;
-  const plain = protocol === 'vnc' && !tunnel;
+  const transport = selectedTransport(f);
+  const protocol = transport === 'subsystem' ? 'svnc' : 'vnc';
+  const tunnel = transport === 'forward';
+  const plain = transport === 'vnc';
   return {
-    transport: tunnel ? 'forward' : plain ? 'vnc' : 'subsystem',
+    transport,
     host: (tunnel ? f.sshHost.value : f.host.value).trim(),
     port: Number(tunnel ? f.sshPort.value : f.port.value) || defaultPorts[tunnel ? 'ssh' : protocol],
     user: plain ? '' : (tunnel ? f.sshUser.value : f.user.value).trim(),
@@ -154,7 +172,7 @@ export function bindConnectionForm(form, showError) {
   function editEndpoint({ target, type, inputType }) {
     const ssh = target === fields.sshHost || target === fields.sshPort;
     if (!ssh && target !== fields.host && target !== fields.port) return;
-    const protocol = ssh ? 'ssh' : fields.protocol.value;
+    const protocol = ssh ? 'ssh' : form.dataset.protocol;
     if (target === fields.port || target === fields.sshPort) form.dataset[protocol + 'Port'] = target.value;
     // Splitting on every keystroke would consume just the first digit of a typed port.
     syncEndpoint(form, protocol, type !== 'input' || inputType === 'insertFromPaste');

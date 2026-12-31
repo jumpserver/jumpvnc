@@ -101,6 +101,40 @@ assert.equal(desktopEndpoint(p), 'vncuser@desktop · SVNC 5922');
 assert.equal(desktopEndpoint(plain), 'desktop · VNC 5900');
 assert.equal(desktopEndpoint(tunnel), 'vncuser@bastion · SSH 2222 → VNC private-desktop:5905');
 
+// The manager uses one transport radio group instead of the session's two controls.
+const manager = fixture();
+const controls = manager.elements;
+delete controls.protocol;
+delete controls.sshTunnel;
+controls.name = field('Finance');
+controls.folderId = field('production');
+setProfile(manager, { ...p, sshPassword: 'temporary', storedSSHPassword: true });
+assert.equal(controls.transport.value, 'subsystem');
+controls.transport.value = 'forward';
+syncTransport(manager);
+assert.equal(controls.sshPassword.value, '');
+assert.equal(controls.storedSSHPassword.checked, false);
+assert.equal(controls.port.value, '5900');
+assert.equal(controls.sshHost.required, true);
+controls.host.value = '127.0.0.1';
+controls.sshHost.value = 'gateway';
+controls.port.value = '5901';
+controls.transport.value = 'vnc';
+syncTransport(manager);
+assert.equal(controls.sshHost.disabled, true);
+assert.equal(controls.name.placeholder, '127.0.0.1');
+assert.equal(profileFromForm(manager).host, '127.0.0.1');
+controls.transport.value = 'forward';
+syncTransport(manager);
+assert.equal(profileFromForm(manager).host, 'gateway');
+assert.equal(profileFromForm(manager).vncPort, 5901);
+assert.equal(controls.name.value, 'Finance');
+assert.equal(controls.folderId.value, 'production');
+for (const saved of [plain, tunnel, { ...tunnel, transport: undefined }]) {
+  setProfile(manager, saved);
+  assert.deepEqual(profileFromForm(manager), { ...saved, transport: saved.transport || 'forward' });
+}
+
 // An open Viewer reloads the saved profile on reconnect. Optional credential
 // fields omitted by the manager must clear values from the old connection.
 const reopened = fixture();

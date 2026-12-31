@@ -1,6 +1,29 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { clickSelection, connectionMenuPosition } from './connection-selection.js';
+import { bindSelection, clickSelection, connectionMenuPosition } from './connection-selection.js';
+
+test('click and menu selections reveal the full entry after the status bar appears', t => {
+  globalThis.window = new EventTarget();
+  globalThis.document = { getElementById: () => ({}) };
+  t.after(() => { delete globalThis.window; delete globalThis.document; });
+  const events = {};
+  const calls = [];
+  const entry = {
+    dataset: { serverId: 'last' }, classList: { toggle() {} },
+    querySelector: () => ({ focus() {}, setAttribute() {} }),
+    closest: selector => selector === '[data-server-id]' ? entry : null,
+    scrollIntoView: ({ block }) => calls.push(block),
+  };
+  const selection = bindSelection({
+    addEventListener(name, callback) { events[name] = callback; },
+    querySelectorAll: () => [entry],
+  }, { changed: ids => calls.push(ids.size) });
+  selection.refresh();
+  events.click({ target: entry });
+  selection.clear();
+  selection.selectOnly(entry);
+  assert.deepEqual(calls, [0, 1, 'nearest', 0, 1, 'nearest']);
+});
 
 test('connection actions open below when they fit and flip above the last visible row', () => {
   const bounds = { left: 216, bottom: 544 };

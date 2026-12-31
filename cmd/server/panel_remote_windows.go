@@ -25,7 +25,7 @@ const remoteTimer = 3
 type remotePage struct {
 	summary                                             remoteSummary
 	heading, title, detail, list, info, disconnect, all uintptr
-	visible                                             bool
+	visible, autoRefresh                                bool
 	rows                                                []sshgateway.RemoteConnection
 }
 
@@ -37,8 +37,9 @@ func (t *windowsTray) showConnections(show bool) {
 	p.visible = show
 	if show {
 		t.setPanelPage(menuConnections)
+		timer, _, _ := setTimer.Call(t.panel.window, remoteTimer, 1000, 0)
+		p.autoRefresh = timer != 0
 		t.refreshRemote(nil)
-		setTimer.Call(t.panel.window, remoteTimer, 1000, 0)
 	} else {
 		killTimer.Call(t.panel.window, remoteTimer)
 		t.setPanelPage(t.panel.layout.section)
@@ -78,7 +79,9 @@ func (t *windowsTray) updateRemoteSelection() {
 	showPanelControl(p.disconnect, i >= 0)
 	if i < 0 {
 		p.summary = remoteSummary{}
-		setControlText(p.info, "")
+		if len(p.rows) != 0 {
+			setControlText(p.info, "")
+		}
 		return
 	}
 	r := p.rows[i]
@@ -135,16 +138,22 @@ func (t *windowsTray) setRemoteRows(rows []sshgateway.RemoteConnection, err erro
 			sendMessage.Call(p.list, 0x0186, uintptr(selected), 0)
 		}
 	}
-	setControlText(p.heading, fmt.Sprintf("桌面连接   %d", len(rows)))
+	heading := fmt.Sprintf("桌面连接   %d", len(rows))
 	if len(rows) == 0 {
-		title, detail := "暂无连接", "Viewer 连入后，可在这里查看和断开连接。"
+		title, detail, reason := "暂无连接", "Viewer 连入后，可在这里查看和断开连接。", ""
 		if err != nil {
-			title, detail = "无法获取连接", err.Error()
+			heading = "桌面连接   —"
+			title, detail, reason = "无法获取连接列表", "", err.Error()
+			if p.visible && p.autoRefresh {
+				detail = "正在自动重试。"
+			}
 		}
 		p.summary = remoteSummary{}
 		setControlText(p.title, title)
 		setControlText(p.detail, detail)
+		setControlText(p.info, reason)
 	}
+	setControlText(p.heading, heading)
 
 	showPanelControl(p.all, len(rows) > 1)
 	t.updateRemoteSelection()

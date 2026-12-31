@@ -255,8 +255,13 @@ func (t *windowsTray) createPanelControls() error {
 	p.start = button("启动服务", menuStart, 268, 218, 104)
 	p.stop = button("停止服务", menuStop, 384, 218, 104)
 	p.restart = button("重启服务", menuRestart, 500, 218, 104)
-	p.lastError = button("查看日志", menuError, 268, 267, 104)
-	button("高级配置", menuConfig, 384, 267, 104)
+	errorX := uintptr(268)
+	if t.registration != nil {
+		button("查看日志", menuServiceLog, 268, 267, 104)
+		errorX = 384
+	}
+	p.lastError = button("查看错误", menuError, errorX, 267, 104)
+	button("高级配置", menuConfig, errorX+116, 267, 104)
 
 	page = idSectionSSH
 	heading("SSH 连接", 0, 268, 77, 460)

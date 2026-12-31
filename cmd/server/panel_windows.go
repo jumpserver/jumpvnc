@@ -243,18 +243,13 @@ func (t *windowsTray) updatePanel() {
 	setControlEnabled(t.panel.start, t.service.canStart())
 	setControlEnabled(t.panel.stop, t.service.canStop())
 	setControlEnabled(t.panel.restart, t.service.canStop())
-	setControlEnabled(t.panel.lastError, t.service.currentError() != nil || t.registration != nil)
+	setControlEnabled(t.panel.lastError, t.service.currentError() != nil)
 	t.updateSettingsSave()
 	t.updateSSHSave()
 	if t.canApplyPanelSettings() {
 		t.panel.updatePasswordSave()
 	} else {
 		setControlEnabled(t.panel.passwordSave, false)
-	}
-	if t.registration != nil && t.service.currentError() == nil {
-		setControlText(t.panel.lastError, "查看日志")
-	} else {
-		setControlText(t.panel.lastError, "查看错误")
 	}
 }
 
@@ -464,7 +459,7 @@ func (t *windowsTray) panelProc(hwnd uintptr, message uint32, wParam, lParam uin
 			t.togglePanelPassword()
 		case idPasswordSave:
 			t.savePanelPassword()
-		case menuStart, menuStop, menuRestart, menuConfig, menuError:
+		case menuStart, menuStop, menuRestart, menuConfig, menuError, menuServiceLog:
 			if lParam != 0 {
 				t.handleCommand(command, hwnd)
 			}
