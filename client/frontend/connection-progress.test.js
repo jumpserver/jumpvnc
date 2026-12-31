@@ -6,7 +6,7 @@ import { setLocale } from './i18n.js';
 function fixture(t) {
   t.mock.timers.enable({ apis: ['Date', 'setInterval'] });
   const nodes = {};
-  const progress = connectionProgress(id => nodes[id] ??= {});
+  const progress = connectionProgress(id => nodes[id] ??= { dataset: {} });
   return { nodes, progress, tick: ms => t.mock.timers.tick(ms) };
 }
 

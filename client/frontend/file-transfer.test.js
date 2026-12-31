@@ -2,12 +2,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { setImmediate } from 'node:timers/promises';
 import { fileTransfers } from './file-transfer.js';
-import { getLocale } from './i18n.js';
+import { getLocale, setLocale } from './i18n.js';
 
 function fixture() {
   const elements = {}, calls = [], refreshed = [];
   const $ = id => elements[id] ??= Object.assign(new EventTarget(), {
     hidden: true, disabled: false, classList: { toggle() {} },
+    ownerDocument: { createElement: () => ({}) },
+    replaceChildren(prefix, suffix) { this.textContent = prefix.textContent + suffix; },
   });
   const click = id => $(id).dispatchEvent(new Event('click'));
   function call(...args) {
@@ -18,6 +20,49 @@ function fixture() {
   const transfer = fileTransfers($, call, String, () => {}, path => refreshed.push(path));
   return { $, click, calls, refreshed, transfer };
 }
+
+test('completed downloads reveal only the saved name and a native transfer ID', async t => {
+  const { $, calls, click, transfer } = fixture();
+  const pending = transfer.start('Download', [['/remote.txt']], '/');
+  assert.equal($('reveal-download').hidden, true);
+  calls[0].resolve({ count: 1, fileCount: 1, name: 'runbook-local-2027.txt', downloadID: 'd1' });
+  await pending;
+  assert.equal($('transfer-message').textContent, '已下载');
+  assert.equal($('transfer-name').title, 'runbook-local-2027.txt');
+  assert.equal($('transfer-name').textContent, 'runbook-local-2027.txt');
+  assert.equal($('transfer-count').textContent, '');
+  assert.equal($('reveal-download').hidden, false);
+  assert.equal($('reveal-download').ariaLabel, '显示所在位置');
+  click('reveal-download');
+  assert.deepEqual(calls[1].args, ['RevealDownload', 'd1']);
+  calls[1].resolve(false);
+  await setImmediate();
+  assert.equal($('transfer-error').hidden, false);
+  assert.match($('transfer-error').textContent, /无法打开保存位置/);
+  t.after(() => setLocale('zh-CN', { persist: false }));
+  setLocale('en', { persist: false });
+  transfer.relocalize();
+  assert.equal($('transfer-message').textContent, 'Downloaded');
+  assert.equal($('reveal-download').title, 'Show in folder');
+  assert.match($('transfer-error').textContent, /Unable to show/);
+  const next = transfer.start('Download', [['/a', '/b']], '/');
+  calls[2].resolve({ count: 2, fileCount: 2, downloadID: 'd2' });
+  await next;
+  assert.equal($('transfer-name').title, '');
+  assert.equal($('transfer-message').textContent, 'Downloaded 2 files');
+  assert.equal($('reveal-download').title, 'Open folder');
+  assert.equal($('transfer-error').hidden, true);
+  const canceled = transfer.start('Download', [['/c']], '/');
+  calls[3].resolve({ fileCount: 0 });
+  await canceled;
+  click('reveal-download');
+  assert.deepEqual(calls[4].args, ['RevealDownload', 'd2']);
+  transfer.reset();
+  calls[4].resolve(false);
+  await setImmediate();
+  assert.equal($('transfer-area').hidden, true);
+  assert.equal($('reveal-download').hidden, true);
+});
 
 test('download progress stays busy until the canceled batch has finished cleanup', async () => {
   const { $, calls, click, transfer } = fixture();
@@ -41,6 +86,15 @@ test('download progress stays busy until the canceled batch has finished cleanup
   assert.equal(transfer.busy, false);
   assert.equal($('cancel-transfer').hidden, true);
   assert.equal($('retry-transfer').hidden, false);
+  assert.equal($('reveal-download').hidden, true);
+  click('retry-transfer');
+  calls[2].resolve({ count: 2, fileCount: 2, name: '日志 (1)', folder: true, downloadID: 'retry' });
+  await setImmediate();
+  assert.equal($('transfer-name').title, '日志 (1)');
+  assert.equal($('reveal-download').hidden, false);
+  click('reveal-download');
+  assert.deepEqual(calls[3].args, ['RevealDownload', 'retry']);
+  calls[3].resolve(true);
 });
 
 test('an upload switches to the saved name when the server confirms the copy', async () => {
@@ -52,6 +106,7 @@ test('an upload switches to the saved name when the server confirms the copy', a
   await upload;
   assert.equal($('transfer-name').textContent, 'a (2).txt');
   assert.equal($('transfer-name').title, 'a (2).txt');
+  assert.equal($('reveal-download').hidden, true);
   assert.equal($('transfer-count').textContent, '已完成 1/1');
 });
 

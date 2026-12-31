@@ -383,6 +383,13 @@
         </button>
         <p id="folder-error" role="alert" hidden></p>
       </form>
+      <button type="button" id="created-folder" hidden>
+        <span class="file-icon folder" aria-hidden="true"></span>
+        <bdi id="created-folder-name" class="file-name"></bdi>
+        <span data-i18n="viewer.folder.created">已创建</span>
+        <span data-i18n="viewer.folder.open">打开</span>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
+      </button>
       <div id="file-list" aria-label="文件列表" data-i18n-aria-label="viewer.files.listLabel"></div>
       <button type="button" class="drop-target" id="drop-target">
         <span data-i18n="viewer.files.dropHere">拖入文件或文件夹即可上传</span>
@@ -414,6 +421,9 @@
           <span id="transfer-name"></span>
           <span id="transfer-size"></span>
         </div>
+        <button id="reveal-download" class="icon-button" type="button" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 18V6a2 2 0 0 1 2-2h5l2.5 2.5H19a2 2 0 0 1 2 2V9M4 20h14a2 2 0 0 0 2-1.5l2-7H6l-2.1 7A1 1 0 0 1 2 18"/></svg>
+        </button>
         <div id="transfer-error" role="alert" hidden></div>
       </footer>
     </aside>

@@ -28,6 +28,7 @@ export function backgroundFiles(call, changed) {
 
   return {
     get available() { return !!session; },
+    get state() { return session?.state; },
     get ready() { return session?.state === 'ready'; },
     connect(id) {
       session = { id };

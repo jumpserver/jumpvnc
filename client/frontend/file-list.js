@@ -116,6 +116,8 @@ export function fileList($, { open, download, formatSize, changed }) {
   const search = $('file-search');
   const count = $('file-count');
   const all = $('select-all-files');
+  const created = $('created-folder');
+  const createdName = $('created-folder-name');
   const headers = panel.querySelectorAll('[data-sort]');
   const rows = document.createElement('div');
   const selected = new Set();
@@ -124,6 +126,7 @@ export function fileList($, { open, download, formatSize, changed }) {
   let start = 0, end = 0;
   let field = 'name', descending = false;
   let ready = false;
+  let anchor, notice;
   list.style.setProperty('--row-height', rowHeight + 'px');
 
   function syncSelection() {
@@ -139,7 +142,23 @@ export function fileList($, { open, download, formatSize, changed }) {
       : t('viewer.files.items', { count: entries.length });
   }
 
-  function rowFor(entry) {
+  function toggle(index, extend) {
+    if (extend && anchor !== undefined) {
+      const range = matches.slice(Math.min(anchor, index), Math.max(anchor, index) + 1);
+      selectAllFiles(range, selected, selected.has(matches[anchor].name));
+    } else {
+      anchor = index;
+      const { name } = matches[index];
+      if (selected.has(name)) selected.delete(name);
+      else selected.add(name);
+    }
+    for (const box of rows.querySelectorAll('input')) box.checked = selected.has(box.value);
+    syncSelection();
+    changed();
+  }
+
+  function rowFor(index) {
+    const entry = matches[index];
     const showCheckbox = selectable(entry) && !all.hidden;
     const row = document.createElement(showCheckbox && !entry.dir ? 'label' : 'div');
     row.className = 'file-row';
@@ -151,10 +170,19 @@ export function fileList($, { open, download, formatSize, changed }) {
       box.type = 'checkbox';
       box.value = entry.name;
       box.checked = selected.has(entry.name);
+      box.addEventListener('click', event => toggle(index, event.shiftKey));
       if (entry.dir) {
         box.setAttribute('aria-label', t('viewer.files.selectFolder', { name: entry.name }));
       } else {
-        row.addEventListener('dblclick', () => download([entry.name]));
+        // A label's forwarded checkbox click may lose the Shift modifier.
+        row.addEventListener('click', event => {
+          if (!event.shiftKey || event.target === box) return;
+          event.preventDefault();
+          toggle(index, true);
+        });
+        row.addEventListener('dblclick', event => {
+          if (!event.shiftKey && event.target !== box) download([entry.name]);
+        });
       }
       main.append(box);
     }
@@ -196,20 +224,22 @@ export function fileList($, { open, download, formatSize, changed }) {
       end--;
     }
     if (start === end) start = end = first;
-    while (start > first) rows.prepend(rowFor(matches[--start]));
-    while (end < last) rows.append(rowFor(matches[end++]));
+    while (start > first) rows.prepend(rowFor(--start));
+    while (end < last) rows.append(rowFor(end++));
     rows.style.paddingBlock = start * rowHeight + 'px ' + (matches.length - end) * rowHeight + 'px';
   }
 
-  function message(text) {
+  function message() {
     const p = document.createElement('p');
     p.className = 'list-message';
-    p.textContent = text;
+    if (ready) p.textContent = search.value ? t('viewer.files.noMatches') : t('viewer.files.empty');
+    else p.textContent = typeof notice === 'function' ? notice() : notice;
     list.replaceChildren(p);
   }
 
   function filter() {
     if (!ready) return;
+    anchor = undefined;
     matches = filterFiles(entries, search.value);
     start = end = 0;
     rows.replaceChildren();
@@ -218,13 +248,13 @@ export function fileList($, { open, download, formatSize, changed }) {
       list.replaceChildren(rows);
       renderWindow();
     } else {
-      message(search.value ? t('viewer.files.noMatches') : t('viewer.files.empty'));
+      message();
     }
     syncSelection();
     changed();
   }
 
-  function sort() {
+  function syncHeaders() {
     for (const button of headers) {
       if (button.dataset.sort === field) {
         button.dataset.order = descending ? 'desc' : 'asc';
@@ -236,7 +266,16 @@ export function fileList($, { open, download, formatSize, changed }) {
         button.removeAttribute('aria-label');
       }
     }
+  }
+
+  function sort() {
+    syncHeaders();
     sortFiles(entries, field, descending);
+    filter();
+  }
+
+  function searchChanged() {
+    created.hidden = true;
     filter();
   }
 
@@ -246,16 +285,16 @@ export function fileList($, { open, download, formatSize, changed }) {
     field = next;
     sort();
   });
-  search.addEventListener('input', filter);
+  created.addEventListener('click', () => open(createdName.textContent));
+  // WebKit extends its text selection on mouse down, before the range click.
+  rows.addEventListener('mousedown', event => {
+    if (!all.hidden && event.shiftKey && event.button === 0) event.preventDefault();
+  });
+  search.addEventListener('input', searchChanged);
   list.addEventListener('scroll', renderWindow);
   new ResizeObserver(renderWindow).observe(list);
-  list.addEventListener('change', ({ target }) => {
-    if (target.checked) selected.add(target.value);
-    else selected.delete(target.value);
-    syncSelection();
-    changed();
-  });
   all.addEventListener('change', () => {
+    anchor = undefined;
     selectAllFiles(matches, selected, all.checked);
     for (const box of rows.querySelectorAll('input')) box.checked = all.checked;
     syncSelection();
@@ -266,6 +305,14 @@ export function fileList($, { open, download, formatSize, changed }) {
     get ready() { return ready; },
     get selected() { return names; },
     hasName(name) { return entries.some(entry => entry.name === name); },
+    relocalize() {
+      syncHeaders();
+      if (!matches.length) message();
+      for (const box of rows.querySelectorAll('input[aria-label]')) {
+        box.setAttribute('aria-label', t('viewer.files.selectFolder', { name: box.value }));
+      }
+      syncSelection();
+    },
     reset(text, clearSearch = true) {
       if (clearSearch) {
         search.value = '';
@@ -277,10 +324,12 @@ export function fileList($, { open, download, formatSize, changed }) {
         }
       }
       ready = false;
+      created.hidden = true;
+      notice = text;
       entries = matches = [];
       selected.clear();
       rows.replaceChildren();
-      message(text);
+      message();
       syncSelection();
     },
     show(items, canDownload, createdFolder) {
@@ -291,13 +340,20 @@ export function fileList($, { open, download, formatSize, changed }) {
         pendingSelection.clear();
       }
       ready = true;
+      notice = undefined;
       all.hidden = !canDownload;
       entries = items;
-      if (createdFolder && !createdFolder.toLowerCase().includes(search.value.toLowerCase())) search.value = '';
+      created.hidden = true;
       sort();
       if (createdFolder) {
-        const index = matches.findIndex(entry => entry.dir && entry.name === createdFolder);
-        if ((index + 1) * rowHeight > list.clientHeight) list.scrollTop = index * rowHeight;
+        const folder = entries.find(entry => entry.dir && entry.name === createdFolder);
+        if (!folder) return;
+        const index = matches.indexOf(folder);
+        if (index < 0) {
+          // Keep the new folder accessible outside the filtered download selection.
+          setFileName(createdName, createdFolder);
+          created.hidden = false;
+        } else if ((index + 1) * rowHeight > list.clientHeight) list.scrollTop = index * rowHeight;
       }
     },
     allowDownload(allowed) {
@@ -309,7 +365,7 @@ export function fileList($, { open, download, formatSize, changed }) {
     clearSearch() {
       if (document.activeElement !== search || !search.value) return false;
       search.value = '';
-      filter();
+      searchChanged();
       return true;
     },
   };

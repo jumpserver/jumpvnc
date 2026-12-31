@@ -21,7 +21,7 @@ import { clipboardSync, updateClipboardControls } from './clipboard.js';
 import { desktopDisconnectMessage, desktopDisconnectState } from './windows-recovery.js';
 import { fileList } from './file-list.js';
 import { fileTransfers } from './file-transfer.js';
-import { initializeI18n, t } from './i18n.js';
+import { initializeI18n, setI18nText, syncLocale, t } from './i18n.js';
 import { diagnose, renderDiagnosis, renderRows } from './svnc-diagnostics.js';
 import { connectionError, errorText as errorMessage } from './backend-messages.js';
 import { autoReconnect, reconnectProfile } from './auto-reconnect.js';
@@ -72,6 +72,8 @@ window.mygo.on('desktop-foreground', active => {
   foregroundRevision++;
   client?.setForeground(active || monitors.hasWindows());
   if (active) {
+    // A suspended WebView may not receive storage events until it resumes.
+    syncLocale();
     client?.restoreFit();
     if (document.activeElement === $('fullscreen-toolbar-grip')) display.focus();
   }
@@ -105,13 +107,14 @@ let pendingDrop;
 let pendingPaste;
 let stopPerformance;
 let refreshDiagnostics;
+let refreshEndpoint;
 let activePanel = null;
 let serverName = '';
 let clipboard;
 let clipboardTimer;
 
 const reconnect = autoReconnect({
-  progress: info => status(info.seconds ? t('viewer.status.reconnectIn', info) : t('viewer.status.reconnecting', info)),
+  progress: info => status(info.seconds ? 'viewer.status.reconnectIn' : 'viewer.status.reconnecting', info),
   open(profile) {
     connectionRequest = new AbortController();
     return window.mygo.callWith('Viewer.Reconnect', [profile], { signal: connectionRequest.signal });
@@ -199,7 +202,10 @@ function startClipboard(rfb, id) {
 function syncClipboardMode() {
   if (!clipboard) return;
   const mode = updateClipboardControls($, client, canSyncClipboard());
-  if ($('clipboard-status').dataset.state !== 'draft' || $('clipboard-send').disabled) clipboardStatus(mode);
+  const state = $('clipboard-status').dataset.state;
+  if (!$('clipboard-send').disabled && (state === 'draft' || state === 'sent')) {
+    clipboardStatus(t(state === 'draft' ? 'viewer.clipboard.unsent' : 'viewer.clipboard.sent'), state);
+  } else clipboardStatus(mode);
 }
 
 function showPanel(name) {
@@ -215,8 +221,10 @@ function showPanel(name) {
 
 let qualityKey = '';
 let adaptiveQuality = new AdaptiveQuality();
+let lastVideoTarget;
 
 function showVideoTarget(sample) {
+  lastVideoTarget = sample;
   const target = sample?.videoTarget;
   const textMode = $('quality-profile').value === 'sharp';
   $('frame-rate-row').hidden = textMode;
@@ -432,7 +440,10 @@ function startPerformance(rfb, id, transport) {
   tick();
 }
 
-function status(message) {
+let currentStatus;
+function status(key, values) {
+  currentStatus = { key, values };
+  const message = t(key, values);
   $('connection-status').textContent = message;
   $('state-title').textContent = message;
 }
@@ -446,7 +457,7 @@ function diagnosticMessage(id, value) {
 const diagnosisToggle = $('state-diagnosis-toggle');
 const diagnosisDetails = $('state-error-details');
 const diagnosisCopy = $('state-diagnosis-copy');
-let connectionDiagnosis;
+let connectionDiagnosis, diagnosisSource;
 
 function expandDiagnosis(expanded) {
   diagnosisToggle.setAttribute('aria-expanded', String(expanded));
@@ -479,11 +490,11 @@ window.mygo.on('svnc-confirmation', value => {
     } else {
       progress.serverConnected();
     }
-    status(t('viewer.status.connectingDesktop'));
+    status('viewer.status.connectingDesktop');
     return;
   }
   if (!['15', '30', '60'].includes(value)) return;
-  status(t('svnc.Waiting'));
+  status('svnc.Waiting');
   progress.confirm(Number(value));
   $('cancel-reconnect').hidden = true;
 });
@@ -492,14 +503,16 @@ $('cancel-connection').addEventListener('click', () => {
 });
 
 function showConnectionError(message, detail = '') {
-  connectionDiagnosis = diagnose(connectionTransport, message);
+  const at = new Date();
+  connectionDiagnosis = diagnose(connectionTransport, message, at);
+  diagnosisSource = connectionDiagnosis && { code: message, at };
   $('connection-view').classList.toggle('svnc-error', !!connectionDiagnosis);
   diagnosisToggle.hidden = !connectionDiagnosis;
   expandDiagnosis(false);
   renderRows(diagnosisDetails.querySelector('dl'), connectionDiagnosis);
   diagnosisCopy.querySelector('span').textContent = t('svnc.CopyShort');
   diagnosisDetails.querySelector('p').hidden = true;
-  if (connectionDiagnosis) status(connectionDiagnosis.title);
+  if (connectionDiagnosis) status('svnc.' + message);
   $('connect-error').textContent = connectionDiagnosis?.message || message;
   $('connect-error').hidden = !message;
   $('state-error').textContent = connectionDiagnosis?.hint ?? message;
@@ -579,22 +592,24 @@ function showFileService(state, location) {
   $('file-search-bar').hidden = noList;
   list.hidden = noList;
   $('retry-files').hidden = state !== 'failed' && state !== 'timeout';
-  if (!fileService.ready || blocked) {
-    const messages = {
-      loading: t('viewer.files.loadingService'),
-      denied: t('viewer.files.serviceDenied'),
-      timeout: t('viewer.files.serviceTimeout'),
-      failed: t('viewer.files.serviceFailed'),
-    };
-    const code = blocked || state === 'denied' ? 'SVNC-4001' : 'SVNC-4002';
-    const value = connectionTransport === 'subsystem' && state !== 'loading'
-      ? code : blocked ? messages.denied : messages[state];
-    $('file-service-message').textContent = diagnosticMessage('file-service-message', value);
-  }
+  if (!fileService.ready || blocked) showFileServiceMessage(state, blocked);
   fileLocation = location;
   updateFileLocation();
   syncControls();
   if (fileService.ready && activePanel === 'files') readDirectory(directory);
+}
+
+function showFileServiceMessage(state, blocked) {
+  const messages = {
+    loading: t('viewer.files.loadingService'),
+    denied: t('viewer.files.serviceDenied'),
+    timeout: t('viewer.files.serviceTimeout'),
+    failed: t('viewer.files.serviceFailed'),
+  };
+  const code = blocked || state === 'denied' ? 'SVNC-4001' : 'SVNC-4002';
+  const value = connectionTransport === 'subsystem' && state !== 'loading'
+    ? code : blocked ? messages.denied : messages[state];
+  $('file-service-message').textContent = diagnosticMessage('file-service-message', value);
 }
 
 $('retry-files').addEventListener('click', fileService.retry);
@@ -607,7 +622,7 @@ function showFilesOffline() {
   fileLocation = undefined;
   $('file-location').hidden = true;
   list.removeAttribute('aria-busy');
-  files.reset(t('viewer.files.offline'));
+  files.reset(() => t('viewer.files.offline'));
   syncControls();
 }
 
@@ -653,8 +668,8 @@ function cancelConnectionForm() {
 
 function promptDesktopCredentials(profile, fields, message = '') {
   const rejected = savedProfile.storedPassword && rejectedVNCRevision === (savedProfile.passwordRef || '');
-  if (!message && fields.includes('vncPassword') && rejected) message = t('viewer.status.previousAuthFailed');
-  return promptCredentials(profile, fields, diagnosticMessage('credentials-message', message),
+  const hint = () => message || (fields.includes('vncPassword') && rejected ? t('viewer.status.previousAuthFailed') : '');
+  return promptCredentials(profile, fields, () => diagnosticMessage('credentials-message', hint()),
     temporaryConnection || fromJumpServer || fromJumpServerFile ? null : saveProfile);
 }
 
@@ -670,7 +685,7 @@ async function connect({ reloadSaved = false, once = false } = {}) {
   let profile;
   try {
     if (reloadSaved) {
-      status(t('viewer.status.readingConnection'));
+      status('viewer.status.readingConnection');
       const server = await call('Defaults');
       if (signal.aborted || !connecting) return;
       applySavedServer(server);
@@ -679,7 +694,7 @@ async function connect({ reloadSaved = false, once = false } = {}) {
     if (!form.checkValidity()) {
       connecting = false;
       syncControls();
-      status(t('viewer.status.needsInfo'));
+      status('viewer.status.needsInfo');
       if (!$('connection-dialog').open) showConnectionForm();
       form.reportValidity();
       return;
@@ -693,7 +708,7 @@ async function connect({ reloadSaved = false, once = false } = {}) {
     connectionTransport = profile.transport;
     $('state-endpoint').textContent = fromJumpServer ? serverName : desktopEndpoint(profile);
     showPanel(null);
-    status(t('viewer.status.connectingDesktop'));
+    status('viewer.status.connectingDesktop');
     const missing = fromJumpServer ? [] : missingCredentials(profile);
     if (missing.length) {
       if (!await promptDesktopCredentials(profile, missing)) { await disconnect(); return; }
@@ -745,10 +760,11 @@ function attachDesktop(profile, connection) {
   rfb.setForeground(foreground);
   const current = () => client === rfb;
   let desktopName = '';
-  const updateEndpoint = () => {
+  const updateEndpoint = refreshEndpoint = () => {
     if (client !== rfb) return;
     const endpoint = fromJumpServer ? serverName : desktopEndpoint(profile);
-    $('connection-endpoint').textContent = `${profile.jump ? profile.jump + ' → ' : ''}${endpoint}`;
+    const address = `${profile.jump ? profile.jump + ' → ' : ''}${endpoint}`;
+    $('connection-endpoint').textContent = screenOnly ? address + ' · ' + t('svnc.ViewOnly') : address;
     $('connection-backend').textContent = desktopName || t('viewer.status.awaitingDesktopName');
     if (connected) {
       syncSecureAttention($('send-secure-attention'), desktopName, screenOnly);
@@ -786,7 +802,7 @@ function attachDesktop(profile, connection) {
     $('connection-view').hidden = true;
     display.attach(rfb);
     monitors.attach(rfb, connection.id);
-    status(t(screenOnly ? 'svnc.ViewOnly' : 'viewer.status.connected'));
+    status(screenOnly ? 'svnc.ViewOnly' : 'viewer.status.connected');
     display.focus();
     if (connection.files && !screenOnly) fileService.connect(connection.id);
     else syncControls();
@@ -801,10 +817,7 @@ function attachDesktop(profile, connection) {
         .catch(err => window.alert(t('viewer.status.identitySaveFailed', { message: errorMessage(err) })));
     }
     startPerformance(rfb, connection.id, profile.transport);
-    if (screenOnly) {
-      $('connection-endpoint').textContent += ' · ' + t('svnc.ViewOnly');
-      return;
-    }
+    if (screenOnly) return;
     startClipboard(rfb, connection.id);
     setSoundDesktop(rfb);
     unlock.connect(connection.id, { transport: profile.transport, fromJumpServer, fromJumpServerFile, reconnecting });
@@ -870,6 +883,7 @@ function resetDesktop(message, detail, cancelled) {
   if ($('clipboard-dialog').open) $('clipboard-dialog').close();
   const rfb = client;
   client = undefined;
+  refreshEndpoint = undefined;
   rfb?.disconnect();
   $('vnc-screen').hidden = true;
   $('vnc-screen').replaceChildren();
@@ -877,8 +891,8 @@ function resetDesktop(message, detail, cancelled) {
   $('connection-view').classList.toggle('cancelled', !!cancelled);
   $('connection-endpoint').textContent = t('viewer.settings.notConnected');
   $('connection-backend').textContent = '';
-  status(state.title);
-  if (state.hint) $('state-endpoint').textContent = state.hint;
+  status(state.titleKey);
+  if (state.hintKey) setI18nText($('state-endpoint'), state.hintKey);
   $('reconnect').hidden = !state.reconnect;
   $('edit-connection').hidden = !state.edit;
   $('close-tab').hidden = state.reconnect;
@@ -991,13 +1005,13 @@ async function readDirectory(target, createdFolder) {
   updateFileLocation();
   renderBreadcrumbs();
   list.setAttribute('aria-busy', 'true');
-  files.reset(t('viewer.files.reading'), changedDirectory);
+  files.reset(() => t('viewer.files.reading'), changedDirectory);
   syncFileActions();
   try {
     const entries = await fileService.request('List', target);
     if (request === listRequest) files.show(entries, !pendingPaste && fileLocation?.permissions?.download !== false, createdFolder);
   } catch (err) {
-    if (request === listRequest) files.reset(errorMessage(err), false);
+    if (request === listRequest) files.reset(() => errorMessage(err), false);
   } finally {
     if (request === listRequest) list.removeAttribute('aria-busy');
   }
@@ -1007,6 +1021,35 @@ const transfers = fileTransfers($, fileService.request, formatSize, syncControls
   if (connected && directory === target) readDirectory(target);
 });
 window.mygo.on('transfer-progress', transfers.progress);
+
+// Translate the current view in place. Reopening a panel or reading the
+// directory again would lose edits, selections and in-flight transfers.
+window.addEventListener('jumpvnc:localechange', () => {
+  if (serverName) setDesktopTitle(serverName);
+  if (currentStatus) status(currentStatus.key, currentStatus.values);
+  if (diagnosisSource) {
+    connectionDiagnosis = diagnose(connectionTransport, diagnosisSource.code, diagnosisSource.at);
+    renderRows(diagnosisDetails.querySelector('dl'), connectionDiagnosis);
+    $('connect-error').textContent = connectionDiagnosis.message;
+    $('state-error').textContent = connectionDiagnosis.hint;
+  }
+  refreshEndpoint?.();
+  showVideoTarget(lastVideoTarget);
+  if (diagnostics.open) refreshDiagnostics?.();
+  toolbar.refresh();
+  monitors.relocalize();
+  syncClipboardMode();
+  if (fileService.available && !$('file-service').hidden) {
+    showFileServiceMessage(fileService.state, fileService.ready);
+  }
+  updateFileLocation();
+  if (directory !== '/') renderBreadcrumbs();
+  files.relocalize();
+  transfers.relocalize();
+  syncFileActions();
+  if (pendingPaste) $('paste-count').textContent = t('viewer.files.pasteCount', { count: $('paste-files').childElementCount });
+  if (pendingDrop) showDropDestination(pendingDrop.target);
+});
 
 function download(names) {
   if (pendingPaste || !connected || !fileService.ready || !names.length || fileLocation?.permissions?.download === false) return;
@@ -1068,13 +1111,17 @@ filesPanel.addEventListener('keydown', event => {
   client?.beforePaste?.(true);
 });
 
+function showDropDestination(target) {
+  $('drop-destination').textContent = t('viewer.files.dropDestination', {
+    path: fileLocationPath(fileLocation, target) || target,
+  });
+}
+
 bindFileDrop(filesPanel, () => {
   if (!filesPanel.hidden && !$('upload').disabled && !$('drop-dialog').open) return directory;
 }, (paths, target) => {
   pendingDrop = { paths, target };
-  $('drop-destination').textContent = t('viewer.files.dropDestination', {
-    path: fileLocationPath(fileLocation, directory) || directory,
-  });
+  showDropDestination(target);
   $('drop-files').replaceChildren(...paths.map((file) => {
     const item = document.createElement('li');
     item.textContent = file.split(/[\\/]/).filter(Boolean).pop() || file;
@@ -1160,7 +1207,7 @@ window.mygo.on('desktop-fullscreen', active => {
   $('exit-fullscreen').hidden = !active;
   const toggle = $('toggle-fullscreen');
   toggle.classList.toggle('fullscreen', active);
-  toggle.querySelector('span').textContent = active ? t('viewer.toolbar.exitFull') : t('viewer.toolbar.enterFull');
+  setI18nText(toggle.querySelector('span'), active ? 'viewer.toolbar.exitFull' : 'viewer.toolbar.enterFull');
 });
 for (const id of ['toggle-fullscreen', 'exit-fullscreen']) {
   $(id).addEventListener('click', () => {
@@ -1357,7 +1404,7 @@ async function saveSettings(andConnect) {
     }
     editingSnapshot = undefined;
     $('connection-dialog').close();
-    status(t('viewer.status.saved'));
+    status('viewer.status.saved');
     showConnectionError('');
   } catch (err) {
     showConnectionError(errorMessage(err));

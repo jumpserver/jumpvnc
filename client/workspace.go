@@ -427,7 +427,7 @@ func (m *Manager) SetLibraryOverview(ctx context.Context, open bool) {
 			return
 		}
 		m.overview = open
-		if open || m.viewer.front != nil {
+		if !open && m.viewer.front != nil {
 			m.syncLibraryBar()
 		}
 		m.window.Invalidate()
@@ -501,6 +501,8 @@ func (m *Manager) drawWorkspace(c *ui.Context) {
 				if m.viewer.front != nil {
 					// MyGo returns the keyboard to the native grid when the WebView leaves the frame.
 					ui.Box(c).Height(tabBarHeight).Shrink(0).Background(ui.Hex("#ffffff"))
+					// Only announce the overview once we are drawing its first frame.
+					m.syncLibraryBar()
 					c.AnimationFrame()
 				} else {
 					ui.WebView(c, m.tabs[0].view).Height(tabBarHeight).Shrink(0)

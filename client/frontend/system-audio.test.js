@@ -38,7 +38,9 @@ test('the sound tool requires audio support from both the current desktop and th
   });
   const button = new EventTarget();
   const dialog = new EventTarget();
-  button.querySelector = dialog.querySelector = () => Object.assign(new EventTarget(), { style: { setProperty() {} } });
+  const value = { dataset: {} };
+  button.querySelector = () => value;
+  dialog.querySelector = () => Object.assign(new EventTarget(), { dataset: {}, style: { setProperty() {} } });
   const setDesktop = soundControls(button, dialog);
   const { rfb } = fixture();
   globalThis.AudioContext = class {};
@@ -46,6 +48,7 @@ test('the sound tool requires audio support from both the current desktop and th
   assert.equal(button.hidden, true);
   rfb._handleRect();
   assert.equal(button.hidden, false);
+  assert.equal(value.dataset.i18n, 'viewer.toolbar.off');
   setDesktop(undefined);
   assert.equal(button.hidden, true);
   setDesktop(fixture().rfb);

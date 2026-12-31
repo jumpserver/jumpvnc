@@ -6,7 +6,7 @@ import { unlockControls } from './windows-unlock.js';
 function fixture(t, override) {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const nodes = {}, calls = [], paused = [];
-  const $ = id => nodes[id] ??= Object.assign(new EventTarget(), { focus() {}, value: '' });
+  const $ = id => nodes[id] ??= Object.assign(new EventTarget(), { focus() {}, value: '', dataset: {} });
   const fire = (id, type = 'click') => $(id).dispatchEvent(new Event(type));
   const dialog = $('unlock-dialog');
   const prompt = $('unlock-prompt');
@@ -149,6 +149,7 @@ test('first quick unlock asks only for a password and clears it before the reque
   fire('unlock-reveal');
   assert.equal($('unlock-password').type, 'text');
   assert.equal($('unlock-reveal').ariaLabel, '隐藏密码');
+  assert.equal($('unlock-reveal').dataset.i18nAriaLabel, 'viewer.unlock.hide');
   fire('unlock-form', 'submit');
   assert.equal($('unlock-password').value, '');
   assert.equal($('unlock-password').type, 'password');
@@ -228,6 +229,7 @@ test('without a password the lock option works on its own, and cancelling auto r
   fire('unlock-auto', 'change');
   assert.ok(prompt.open);
   assert.equal($('unlock-save').textContent, '保存并开启');
+  assert.equal($('unlock-save').dataset.i18n, 'viewer.unlock.saveAndEnable');
   assert.equal($('unlock-name').textContent, 'local');
   assert.match($('unlock-note').textContent, /下次连接/);
   $('unlock-password').value = 'draft';

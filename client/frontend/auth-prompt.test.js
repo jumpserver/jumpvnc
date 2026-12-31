@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { cancelCredentials, promptCredentials } from './auth.js';
+import { setLocale } from './i18n.js';
 
 function promptFixture(t, platform) {
   const dialog = Object.assign(new EventTarget(), {
@@ -27,8 +28,8 @@ function promptFixture(t, platform) {
   const endpoint = { querySelector: selector => selector === 'span' ? address : { toggleAttribute() {} } };
   const nodes = { dialog, form, message, remember, endpoint, title: {}, cancel: {} };
   const originalFormData = globalThis.FormData;
-  globalThis.window = { mygo: { platform } };
-  globalThis.document = { getElementById: id => nodes[id.slice('credentials-'.length)] };
+  globalThis.window = Object.assign(new EventTarget(), { mygo: { platform } });
+  globalThis.document = { documentElement: {}, querySelectorAll: () => [], getElementById: id => nodes[id.slice('credentials-'.length)] };
   globalThis.FormData = class {
     constructor(form) {
       return Object.entries(form.elements).filter(([, field]) => !field.disabled).map(([name, field]) => [name, field.value]);
@@ -42,6 +43,27 @@ function promptFixture(t, platform) {
   });
   return { dialog, elements, remember, message, caption, address, submit: () => form.onsubmit(new Event('submit')) };
 }
+
+test('changing language keeps the active credential prompt and its entered values', async t => {
+  const { dialog, elements, remember, message, caption, submit } = promptFixture(t, 'darwin');
+  t.after(() => setLocale('zh-CN', { persist: false }));
+  const save = t.mock.fn();
+  const pending = promptCredentials({ transport: 'forward', host: 'host', port: 22 }, ['sshPassword'], () => '未找到保存的密码，请重新填写', save);
+  elements.sshPassword.value = 'draft';
+  remember.checked = true;
+  setLocale('en', { persist: false });
+  assert.equal(dialog.open, true);
+  assert.equal(document.getElementById('credentials-title').textContent, 'Enter SSH password');
+  assert.equal(caption.textContent, 'Remember SSH password');
+  assert.equal(message.textContent, 'No saved password found. Enter it again.');
+  assert.equal(elements.sshPassword.value, 'draft');
+  assert.equal(remember.checked, true);
+  assert.equal(save.mock.callCount(), 0);
+  await submit();
+  assert.equal(await pending, true);
+  setLocale('zh-CN', { persist: false });
+  assert.equal(caption.textContent, 'Remember SSH password');
+});
 
 test('one submit saves only opted-in credentials and continues through consecutive prompts', async t => {
   const { dialog, elements, remember, caption, address, submit } = promptFixture(t, 'win32');

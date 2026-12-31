@@ -84,6 +84,9 @@ func TestFolderDownloadRetryKeepsNumberedRoot(t *testing.T) {
 	if err != nil || retry.Error != "" || retry.Count != 2 || retry.FileCount != 2 || retry.RetryID != "" {
 		t.Fatalf("retry: %+v, %v", retry, err)
 	}
+	if loc := s.downloaded.Load(); loc == nil || loc.batch || loc.path != root || loc.id != retry.DownloadID || retry.Name != "日志 (1)" {
+		t.Fatalf("folder location: %+v, %+v", loc, retry)
+	}
 	for _, dir := range []string{dst, root} {
 		if entries, err := os.ReadDir(dir); err != nil || len(entries) != 2 {
 			t.Fatalf("unexpected copies in %q: %v, %v", dir, entries, err)

@@ -54,7 +54,21 @@ export function initializeI18n() {
     applyTranslations(document);
     updateLanguageControls();
   }
+  if (typeof window !== 'undefined') window.addEventListener('storage', syncLocale);
   return current;
+}
+
+// A running desktop has its own document. Never write a received change back.
+export function syncLocale(event) {
+  if (event && event.key !== STORAGE_KEY) return;
+  const locale = normalizeLocale(event?.newValue) || detectLocale();
+  if (locale !== current) setLocale(locale, { persist: false });
+}
+
+export function setI18nText(node, key) {
+  if (key) node.dataset.i18n = key;
+  else delete node.dataset.i18n;
+  node.textContent = key ? t(key) : '';
 }
 
 export function setLocale(value, { persist = true } = {}) {

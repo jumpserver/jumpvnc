@@ -18,7 +18,7 @@ test('a connected JumpServer launch must return to JumpServer after any disconne
   for (const message of ['', desktopDisconnectMessage(true, true), desktopDisconnectMessage(true, false)]) {
     const state = desktopDisconnectState({ connected: true, fromJumpServer: true, message });
     assert.deepEqual(state, {
-      title: '会话已断开', hint: '请返回 JumpServer 重新连接。', error: '', reconnect: false, edit: false,
+      titleKey: 'viewer.state.sessionEnded', hintKey: 'viewer.state.returnToJumpServer', error: '', reconnect: false, edit: false,
     });
   }
 });
@@ -36,12 +36,12 @@ test('initial failures keep diagnostics and downloaded files can reconnect witho
 test('local connections keep their disconnect reason, reconnect and settings', () => {
   const message = desktopDisconnectMessage(true, true);
   const state = desktopDisconnectState({ connected: true, fromJumpServer: false, message });
-  assert.deepEqual(state, { title: '未连接', error: message, reconnect: true, edit: true });
+  assert.deepEqual(state, { titleKey: 'viewer.status.notConnected', error: message, reconnect: true, edit: true });
 });
 
 test('cancelling a pending connection offers a clean retry', () => {
   assert.deepEqual(desktopDisconnectState({ connected: false, cancelled: true }), {
-    title: '已取消连接', error: '', reconnect: true, edit: false,
+    titleKey: 'viewer.status.cancelled', error: '', reconnect: true, edit: false,
   });
 });
 

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { catalogs, getLocale, interpolate, normalizeLocale, resolveLocale, setLocale, t } from './i18n.js';
+import { catalogs, getLocale, initializeI18n, interpolate, normalizeLocale, resolveLocale, setI18nText, setLocale, syncLocale, t } from './i18n.js';
 import { localizeBackendMessage, localizeImportError } from './backend-messages.js';
 
 const frontend = fileURLToPath(new URL('.', import.meta.url));
@@ -78,6 +78,39 @@ test('switching locale changes t() and restores the default', () => {
   assert.equal(t('common.connect'), 'Connect');
   assert.equal(t('common.connectionCount', { n: 1 }), '1 connection');
   setLocale('zh-CN', { persist: false });
+});
+
+test('running desktops translate on storage change and catch up on resume without writing back', ctx => {
+  const label = { dataset: {} };
+  let saved = 'zh-CN', writes = 0, changes = 0;
+  const document = {
+    documentElement: {},
+    querySelectorAll: selector => selector === '[data-i18n]' ? [label] : [],
+  };
+  const window = new EventTarget();
+  const localStorage = { getItem: () => saved, setItem: () => writes++ };
+  for (const [key, value] of Object.entries({ document, window, localStorage })) {
+    const original = Object.getOwnPropertyDescriptor(globalThis, key);
+    Object.defineProperty(globalThis, key, { value, configurable: true });
+    ctx.after(() => original ? Object.defineProperty(globalThis, key, original) : delete globalThis[key]);
+  }
+  setI18nText(label, 'common.connect');
+  initializeI18n();
+  window.addEventListener('jumpvnc:localechange', () => changes++);
+  const notify = key => window.dispatchEvent(Object.assign(new Event('storage'), { key, newValue: saved }));
+  saved = 'en';
+  notify('sshvnc.cursorMode');
+  assert.equal(label.textContent, '连接');
+  notify('sshvnc.locale');
+  syncLocale();
+  assert.equal(changes, 1);
+  assert.equal(document.documentElement.lang, 'en');
+  assert.equal(label.textContent, 'Connect');
+  saved = 'zh-CN';
+  syncLocale();
+  assert.equal(label.textContent, '连接');
+  assert.equal(changes, 2);
+  assert.equal(writes, 0);
 });
 
 test('backend messages translate exact sources and wrapped errors', () => {

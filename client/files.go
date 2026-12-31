@@ -171,7 +171,13 @@ type TransferResult struct {
 	Name           string `json:"name,omitempty"`
 	Error          string `json:"error,omitempty"`
 	RetryID        string `json:"retryID,omitempty"`
+	DownloadID     string `json:"downloadID,omitempty"`
 	MaxUploadBytes int64  `json:"maxUploadBytes,omitempty"`
+}
+
+type downloadLocation struct {
+	id, path string
+	batch    bool
 }
 
 // Keep native picker paths in the session, never in the WebView. A retry
@@ -259,6 +265,7 @@ func (s *session) runTransfer(ctx context.Context, batch *transferBatch, retryID
 		}
 	}
 	s.retry = nil
+	s.downloaded.Store(nil)
 	result = TransferResult{Count: batch.count, Skipped: batch.skipped, FileCount: len(batch.paths)}
 	if p := s.fileLocation().Permissions; p != nil {
 		if batch.upload && !p.Upload {
@@ -338,6 +345,7 @@ func (s *session) runTransfer(ctx context.Context, batch *transferBatch, retryID
 	var choice uploadChoice
 	var applyAll bool
 	var savedName string
+	var savedPath string
 	for i, item := range pending {
 		result.Name = item.name()
 		emit := func(p Progress) {
@@ -370,7 +378,7 @@ func (s *session) runTransfer(ctx context.Context, batch *transferBatch, retryID
 			err = batch.downloadItem(ctx, s, item, local.root, emit)
 		default:
 			// A retry has no fresh overwrite confirmation from the save dialog.
-			err = s.download(ctx, item.source, batch.destination, retryID != "", emit)
+			savedPath, err = s.downloadTo(ctx, item.source, nil, batch.destination, retryID != "", emit)
 		}
 		switch {
 		case err == nil:
@@ -382,7 +390,19 @@ func (s *session) runTransfer(ctx context.Context, batch *transferBatch, retryID
 		}
 	}
 	result.Name = ""
-	if len(batch.paths) == 1 {
+	if !batch.upload && result.Count > 0 {
+		multiple := len(batch.paths) > 1
+		if multiple {
+			savedPath = batch.destination
+		} else {
+			if batch.folder {
+				savedPath = filepath.Join(batch.destination, batch.localDirs[path.Base(batch.paths[0])])
+			}
+			result.Name = filepath.Base(savedPath)
+		}
+		result.DownloadID = active.id
+		s.downloaded.Store(&downloadLocation{id: active.id, path: savedPath, batch: multiple})
+	} else if len(batch.paths) == 1 {
 		result.Name = cmp.Or(savedName, filepath.Base(batch.paths[0]))
 	}
 	return result, nil
@@ -520,35 +540,31 @@ func (s *session) commitUploadCopy(ctx context.Context, temp, directory, name st
 	return "", os.ErrExist
 }
 
-func (s *session) download(ctx context.Context, remote, local string, exclusive bool, report func(Progress)) error {
-	return s.downloadTo(ctx, remote, nil, local, exclusive, report)
-}
-
-func (s *session) downloadTo(ctx context.Context, remote string, root *os.Root, local string, exclusive bool, report func(Progress)) error {
+func (s *session) downloadTo(ctx context.Context, remote string, root *os.Root, local string, exclusive bool, report func(Progress)) (string, error) {
 	if err := ctx.Err(); err != nil {
-		return err
+		return "", err
 	}
 	info, err := s.files.Lstat(remote)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if info.IsDir() {
-		return errSelectionChanged
+		return "", errSelectionChanged
 	}
 	if !info.Mode().IsRegular() {
-		return errUnsupportedEntry
+		return "", errUnsupportedEntry
 	}
 	input, err := s.files.Open(remote)
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer input.Close()
 	info, err = input.Stat()
 	if err != nil {
-		return err
+		return "", err
 	}
 	if !info.Mode().IsRegular() {
-		return errors.New("请选择普通文件")
+		return "", errors.New("请选择普通文件")
 	}
 	openFile, remove := os.OpenFile, os.Remove
 	if root != nil {
@@ -561,7 +577,7 @@ func (s *session) downloadTo(ctx context.Context, remote string, root *os.Root, 
 		name := filepath.Base(local)
 		for i := 0; i <= 10000; i++ {
 			if err := ctx.Err(); err != nil {
-				return err
+				return "", err
 			}
 			if i > 0 {
 				local = filepath.Join(filepath.Dir(local), numberedName(name, i))
@@ -575,7 +591,7 @@ func (s *session) downloadTo(ctx context.Context, remote string, root *os.Root, 
 		output, err = os.CreateTemp(filepath.Dir(local), ".jumpvnc-download-*")
 	}
 	if err != nil {
-		return err
+		return "", err
 	}
 	err = s.copyFile(ctx, output, input, false, Progress{Name: path.Base(remote), Total: info.Size()}, report)
 	if err := errors.Join(err, output.Close(), ctx.Err()); err != nil {
@@ -584,15 +600,15 @@ func (s *session) downloadTo(ctx context.Context, remote string, root *os.Root, 
 			target = local
 		}
 		if cleanupErr := remove(target); cleanupErr != nil && !os.IsNotExist(cleanupErr) {
-			return fmt.Errorf("清理未完成的下载文件失败: %w", cleanupErr)
+			return "", fmt.Errorf("清理未完成的下载文件失败: %w", cleanupErr)
 		}
-		return err
+		return "", err
 	}
 	if exclusive {
-		return nil
+		return local, nil
 	}
 	defer os.Remove(output.Name())
-	return os.Rename(output.Name(), local)
+	return local, os.Rename(output.Name(), local)
 }
 
 type Progress struct {

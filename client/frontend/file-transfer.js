@@ -9,15 +9,17 @@ export function fileTransfers($, call, formatSize, onChange, refresh) {
   const bar = $('progress');
   const cancel = $('cancel-transfer');
   const retry = $('retry-transfer');
+  const reveal = $('reveal-download');
   const reason = $('transfer-error');
   let active;
   let last;
 
-  function transferStatus(upload, running, { fileCount, error, canceled }) {
+  function transferStatus(upload, running, { fileCount, error, canceled, downloadID, folder, name, count }) {
     if (running && !fileCount) return t('viewer.files.preparing');
     if (running) return upload ? t('viewer.files.uploading') : t('viewer.files.downloading');
     if (error) return upload ? t('viewer.files.uploadFailed') : t('viewer.files.downloadFailed');
     if (canceled) return upload ? t('viewer.files.uploadCanceled') : t('viewer.files.downloadCanceled');
+    if (downloadID && !name) return folder ? t('viewer.files.downloadedItems', { count }) : t('viewer.files.downloadedFiles', { count });
     return upload ? t('viewer.files.uploadFinished') : t('viewer.files.downloadFinished');
   }
 
@@ -25,6 +27,8 @@ export function fileTransfers($, call, formatSize, onChange, refresh) {
     const limit = item?.upload && item.result?.error && formatUploadLimit(item.result.maxUploadBytes);
     warning.hidden = !limit;
     area.hidden = !item || !!limit;
+    reveal.hidden = !item?.result?.downloadID;
+    area.classList.toggle('downloaded', !reveal.hidden);
     if (!item) return;
     const { upload, result = {} } = item;
     const { count, skipped, fileCount, name, total, done, error } = result;
@@ -42,15 +46,18 @@ export function fileTransfers($, call, formatSize, onChange, refresh) {
     const message = transferStatus(upload, running, result);
     if (status.textContent !== message) status.textContent = message;
     status.classList.toggle('error', !!error);
-    $('transfer-count').textContent = completed;
+    $('transfer-count').textContent = reveal.hidden ? completed : '';
+    if (!reveal.hidden) {
+      reveal.title = reveal.ariaLabel = name ? t('viewer.files.revealDownload') : t('viewer.files.openDownloadFolder');
+    }
     $('transfer-file').hidden = !name;
     setFileName($('transfer-name'), name || '');
     $('transfer-size').textContent = running && total >= 0 ? formatSize(done) + ' / ' + formatSize(total) : '';
     // Keep the failed file and count visible. The panel already explains a service denial.
     const denied = isFileServiceDenied(error);
     area.classList.toggle('service-denied', denied);
-    reason.hidden = !error || denied;
-    reason.textContent = reason.hidden ? '' : errorText(error);
+    reason.hidden = (!error || denied) && !item.revealFailed;
+    reason.textContent = item.revealFailed ? t('viewer.files.revealFailed') : reason.hidden ? '' : errorText(error);
     bar.hidden = !running || !fileCount;
     if (!bar.hidden) {
       bar.max = fileCount;
@@ -105,9 +112,18 @@ export function fileTransfers($, call, formatSize, onChange, refresh) {
   retry.addEventListener('click', () => {
     if (last?.result.retryID) return start('RetryTransfer', [last.result.retryID], last.target, last.upload);
   });
+  reveal.addEventListener('click', async () => {
+    const item = last;
+    if (active || !item?.result.downloadID) return;
+    const opened = await call('RevealDownload', item.result.downloadID).catch(() => false);
+    if (last !== item || active) return;
+    item.revealFailed = !opened;
+    render(item);
+  });
 
   return {
     start,
+    relocalize() { render(active || last); },
     get busy() { return !!active; },
     get reselectMethod() { return last?.result.folder ? 'UploadFolder' : 'UploadDialog'; },
     progress(p) {
