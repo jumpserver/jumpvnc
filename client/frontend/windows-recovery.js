@@ -47,16 +47,17 @@ function socketClosed(failure) {
 
 export function desktopDisconnectMessage(connected, clean, reason) {
   if (connected && clean && !reason) return t('viewer.status.desktopClosed');
-  if ((connected || reason) && socketClosed(reason)) return t('viewer.status.interrupted');
-  return reason || t('viewer.status.retry');
+  if (!socketClosed(reason)) return reason;
+  return connected ? t('viewer.status.interrupted') : t('viewer.status.retry');
 }
 
-export function desktopDisconnectState({ connected, fromJumpServer, fromJumpServerFile, message }) {
+export function desktopDisconnectState({ connected, fromJumpServer, fromJumpServerFile, message, cancelled }) {
   // Direct launches consume a one-time grant. Downloaded files may be reusable.
   if (connected && fromJumpServer && !fromJumpServerFile) {
     return { title: t('viewer.state.sessionEnded'), hint: t('viewer.state.returnToJumpServer'),
       error: '', reconnect: false, edit: false };
   }
+  if (cancelled) return { title: t('viewer.status.cancelled'), error: '', reconnect: true, edit: false };
   return { title: t('viewer.status.notConnected'), error: message, reconnect: true, edit: !fromJumpServer };
 }
 

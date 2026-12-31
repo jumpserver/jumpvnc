@@ -19,27 +19,23 @@ const (
 var networkStatus = mygo.NewEvent[float32]("tab-network-status")
 var desktopTool = mygo.NewEvent[string]("desktop-tool")
 var desktopForeground = mygo.NewEvent[bool]("desktop-foreground")
+var desktopTitle = mygo.NewEvent[string]("desktop-title")
 var desktopFullScreen = mygo.NewEvent[bool]("desktop-fullscreen")
+var desktopSessionCount = mygo.NewEvent[int]("desktop-session-count")
 var viewerFileDrop = mygo.NewEvent[mygo.FileDropEvent]("viewer-file-drop")
 var libraryTitleBar = mygo.NewEvent[libraryHeader]("library-titlebar")
 var libraryRefresh = mygo.NewEvent[bool]("library-refresh")
+var librarySearch = mygo.NewEvent[bool]("library-search")
 
 type libraryHeader struct {
 	Insets     ui.TitleBar
 	FullScreen bool
-	Tabs       []libraryTab
+	Count      int
+	Overview   bool
 }
 
-type libraryTab struct {
-	ID     string
-	Title  string
-	Online bool
-	Color  string
-}
-
-// Match the connection library's grid and monitor symbols.
 var (
-	libraryIcon = tabIcon("M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z")
+	libraryIcon = tabIcon("M3 10 12 3l9 7v10H14v-6h-4v6H3z")
 	desktopIcon = tabIcon("M5 4h14q2 0 2 2v9q0 2-2 2H5q-2 0-2-2V6q0-2 2-2z M12 17v4 M8 21h8")
 	closeIcon   = tabIcon("M6 6l12 12 M18 6L6 18")
 )
@@ -48,11 +44,22 @@ func tabIcon(path string) *ui.SVG {
 	return ui.MustParseSVG([]byte(`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="` + path + `"/></svg>`))
 }
 
+type pageState uint8
+
+const (
+	pageReady pageState = iota
+	pageLoading
+	pageFailed
+)
+
 type workspaceTab struct {
-	id             string // Identifies this open tab, not the asset or its launch ticket.
-	serverID       string
-	title          string
+	id       string // Identifies this open tab, not the asset or its launch ticket.
+	serverID string
+	title    string
+	folder   string
+	desktopTarget
 	view           *mygo.WebView
+	pageState      pageState
 	online         bool
 	signal         int
 	rttMillis      int
@@ -165,10 +172,10 @@ func (m *Manager) confirmClose(tab *workspaceTab, ask func(mygo.MessageOptions) 
 		if !tab.transferring {
 			return true
 		}
-		opts.Message = fmt.Sprintf("关闭标签页“%s”？", tab.title)
+		opts.Message = fmt.Sprintf("关闭会话“%s”？", tab.title)
 		opts.Buttons = []string{"取消", "中断并关闭"}
 		if m.locale == "en" {
-			opts.Message = fmt.Sprintf("Close the “%s” tab?", tab.title)
+			opts.Message = fmt.Sprintf("Close the “%s” session?", tab.title)
 			opts.Buttons = []string{"Cancel", "Stop transfer and close"}
 		}
 	} else {
@@ -213,14 +220,26 @@ func (m *Manager) ToggleFullScreen(ctx context.Context) {
 	page := mygo.CallerPage(ctx)
 	mygo.RunOnMain(func() {
 		// A pending IPC request may arrive after the user switched or closed tabs.
-		if ctx.Err() != nil || m.overview || len(m.tabs) == 0 || page != m.tabs[m.selected].view.Page() {
+		if ctx.Err() != nil || len(m.tabs) == 0 || page != m.tabs[m.selected].view.Page() {
 			return
 		}
 		if m.selected == 0 {
 			m.window.SetFullScreen(false)
-		} else if m.selectedDesktop() != nil {
+		} else if !m.overview && m.selectedDesktop() != nil {
 			m.window.ToggleFullScreen()
 		}
+	})
+}
+
+func (m *Manager) OpenFullScreenOverview(ctx context.Context) {
+	page := mygo.CallerPage(ctx)
+	mygo.RunOnMain(func() {
+		tab := m.selectedDesktop()
+		if ctx.Err() != nil || tab == nil || m.overview || page != m.viewer.front || page != tab.view.Page() || !m.window.IsFullScreen() {
+			return
+		}
+		m.overview = true
+		m.window.Invalidate()
 	})
 }
 
@@ -238,7 +257,6 @@ func (m *Manager) SetTabSignal(ctx context.Context, online bool, signal, rttMill
 			latencyChanged := tab.rttMillis != rttMillis
 			tab.online, tab.signal, tab.rttMillis = online, signal, rttMillis
 			if changed {
-				m.syncLibraryBar()
 				tab.syncPreview(m.overview)
 			}
 			if changed || (latencyChanged && i == m.selected) {
@@ -303,28 +321,43 @@ func filterViewerContextMenu(e *mygo.ContextMenuEvent) {
 func (m *Manager) openViewerTab(server Server, launch *jumpServerLaunch) error {
 	for i, tab := range m.tabs {
 		if tab.serverID == server.ID {
-			tab.title = server.Name
 			m.selected, m.overview = i, false
 			m.window.Invalidate()
 			return nil
 		}
 	}
-	view, err := m.window.NewWebView(mygo.WebViewOptions{BackgroundColor: "#e5e7eb"})
+	view, err := m.window.NewWebView(mygo.WebViewOptions{BackgroundColor: "#f3f4f6"})
 	if err != nil {
 		return err
 	}
 	page := view.Page()
 	page.OnContextMenu(filterViewerContextMenu)
+	tab := &workspaceTab{id: rand.Text(), serverID: server.ID, title: server.Name, view: view, pageState: pageLoading}
+	if launch == nil {
+		tab.desktopTarget = server.Profile.desktopTarget()
+	}
+	// LoadURL only starts navigation. A late completion belongs to this tab,
+	// even if the user opened another desktop or returned to the library.
+	finish := func(state pageState) {
+		if view.IsDestroyed() || tab.pageState != pageLoading {
+			return
+		}
+		tab.pageState = state
+		m.window.Invalidate()
+	}
+	page.OnDOMReady(func() { finish(pageReady) })
+	page.OnDidFailLoad(func(*mygo.LoadError) { finish(pageFailed) })
 	m.viewer.mu.Lock()
-	m.viewer.sessions[page] = &viewerSession{launch: launch, desktop: &Desktop{}, server: server, store: m.store}
+	m.viewer.sessions[page] = &viewerSession{tab: tab, launch: launch, desktop: &Desktop{}, server: server, store: m.store}
 	m.viewer.mu.Unlock()
 	if err := page.LoadURL("/viewer.html"); err != nil {
 		m.viewer.detach(page)
 		view.Destroy()
 		return err
 	}
-	m.tabs = append(m.tabs, &workspaceTab{id: rand.Text(), serverID: server.ID, title: server.Name, view: view})
+	m.tabs = append(m.tabs, tab)
 	m.selected, m.overview = len(m.tabs)-1, false
+	desktopSessionCount.Emit(m.window, len(m.tabs)-1)
 	m.window.Invalidate()
 	return nil
 }
@@ -348,10 +381,14 @@ func (m *Manager) closeTab(i int) bool {
 	view := m.tabs[i].view
 	m.viewer.detach(view.Page())
 	m.tabs = slices.Delete(m.tabs, i, i+1)
+	if len(m.tabs) == 1 {
+		m.overview = false
+	}
 	if i < m.selected || m.selected == len(m.tabs) {
 		m.selected--
 	}
 	view.Destroy()
+	desktopSessionCount.Emit(m.window, len(m.tabs)-1)
 	m.syncLibraryBar()
 	m.window.Invalidate()
 	return true
@@ -371,8 +408,7 @@ func (tab *workspaceTab) signalColor() string {
 	}
 }
 
-// The library owns its whole title bar so its search field and the open
-// desktops share a row. Desktop pages keep the native tab strip.
+// The library keeps its search field and controls above the native overview.
 func (m *Manager) syncLibraryBar() {
 	if len(m.tabs) == 0 || m.selected != 0 {
 		return
@@ -381,38 +417,20 @@ func (m *Manager) syncLibraryBar() {
 }
 
 func (m *Manager) libraryHeader(fullScreen bool) libraryHeader {
-	header := libraryHeader{Insets: m.libraryBar, FullScreen: fullScreen, Tabs: make([]libraryTab, 0, len(m.tabs)-1)}
-	for _, tab := range m.tabs[1:] {
-		header.Tabs = append(header.Tabs, libraryTab{
-			ID: tab.id, Title: tab.title, Online: tab.online, Color: tab.signalColor(),
-		})
-	}
-	return header
+	return libraryHeader{Insets: m.libraryBar, FullScreen: fullScreen, Count: len(m.tabs) - 1, Overview: m.overview}
 }
 
-func (m *Manager) LibraryTabAction(ctx context.Context, id, action string, x float32) {
+func (m *Manager) SetLibraryOverview(ctx context.Context, open bool) {
 	page := mygo.CallerPage(ctx)
 	mygo.RunOnMain(func() {
-		if ctx.Err() != nil || len(m.tabs) == 0 || m.selected != 0 || m.tabs[0].view.Page() != page {
+		if ctx.Err() != nil || len(m.tabs) < 2 || m.selected != 0 || m.tabs[0].view.Page() != page {
 			return
 		}
-		// A dialog or another close may have changed the tab order during IPC.
-		for i, tab := range m.tabs {
-			if i == 0 || tab.id != id {
-				continue
-			}
-			switch action {
-			case "close":
-				m.closeTab(i)
-			case "select", "network":
-				m.selected = i
-				if action == "network" && tab.online {
-					networkStatus.EmitPage(tab.view.Page(), x)
-				}
-				m.window.Invalidate()
-			}
-			return
+		m.overview = open
+		if open || m.viewer.front != nil {
+			m.syncLibraryBar()
 		}
+		m.window.Invalidate()
 	})
 }
 
@@ -448,6 +466,7 @@ func (m *Manager) setFront(page *mygo.Page) {
 		}
 	}
 	if m.selected == 0 {
+		m.tabs[0].view.Focus()
 		m.syncLibraryBar()
 		libraryRefresh.EmitPage(page, true)
 	} else {
@@ -462,17 +481,31 @@ func (m *Manager) drawWorkspace(c *ui.Context) {
 	ui.Column(c).Fill().AlignItems(ui.Stretch).Children(func() {
 		bar := c.TitleBar()
 		fullScreen := m.window.IsFullScreen()
-		if m.selected == 0 || fullScreen {
-			m.overview = false
-		}
+		headerHeight := float32(tabBarHeight)
 		if m.nativeTabBarVisible(fullScreen) {
 			m.drawTabBar(c, bar, fullScreen)
+		} else if m.overview && m.selected > 0 {
+			headerHeight = fullScreenBarHeight
+			m.drawFullScreenBar(c, m.tabs[m.selected])
 		}
 		if m.libraryBar != bar {
 			m.libraryBar = bar
 			m.syncLibraryBar()
 		}
+		search := m.selected == 0 && m.overview && c.Shortcut(ui.Cmd, ui.KeyK)
+		if search {
+			m.overview = false
+		}
 		if m.overview {
+			if m.selected == 0 {
+				if m.viewer.front != nil {
+					// MyGo returns the keyboard to the native grid when the WebView leaves the frame.
+					ui.Box(c).Height(tabBarHeight).Shrink(0).Background(ui.Hex("#ffffff"))
+					c.AnimationFrame()
+				} else {
+					ui.WebView(c, m.tabs[0].view).Height(tabBarHeight).Shrink(0)
+				}
+			}
 			// No desktop may receive remote input, clipboard or file drops in the grid.
 			if m.viewer.front != nil {
 				m.setFront(nil)
@@ -480,13 +513,34 @@ func (m *Manager) drawWorkspace(c *ui.Context) {
 					tab.syncPreview(true)
 				}
 			}
-			if i := m.drawOverview(c); i != 0 {
+			if i := m.drawOverview(c, headerHeight); i != 0 {
 				m.closeTab(i)
 			}
 			return
 		}
-		current := m.tabs[m.selected].view
-		m.setFront(current.Page())
-		ui.WebView(c, current).Grow(1)
+		tab := m.tabs[m.selected]
+		if m.drawPageStatus(c, tab.pageState) {
+			m.setFront(nil)
+			return
+		}
+		m.setFront(tab.view.Page())
+		ui.WebView(c, tab.view).Grow(1)
+		if search {
+			librarySearch.EmitPage(tab.view.Page(), true)
+		}
 	})
+}
+
+func (m *Manager) drawPageStatus(c *ui.Context, state pageState) bool {
+	if state == pageReady {
+		return false
+	}
+	label, color := m.tabText("正在连接", "Connecting"), tabMuted
+	if state == pageFailed {
+		label, color = m.tabText("连接页加载失败，请关闭后重新打开", "Could not load the desktop. Close and reopen this session."), ui.Hex("#b23d38")
+	}
+	ui.Box(c).Grow(1).Center().Background(tabHover).Children(func() {
+		ui.Text(c, label).FontSize(15).FontWeight(600).TextColor(color)
+	})
+	return true
 }

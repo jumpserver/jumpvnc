@@ -4,7 +4,10 @@ import { applyCredentials } from './auth.js';
 
 function field(value = '') {
   let text = String(value);
-  return { get value() { return text; }, set value(v) { text = String(v); }, checked: false };
+  const label = { dataset: {} };
+  return { get value() { return text; }, set value(v) { text = String(v); }, checked: false,
+    dataset: {}, closest: () => ({ querySelector: () => label }),
+    validity: { valid: true }, setCustomValidity(message) { this.validationMessage = message; } };
 }
 function fixture() {
   const elements = Object.fromEntries(['protocol', 'transport', 'host', 'port', 'user', 'sshTunnel', 'sshHost', 'sshPort', 'sshUser',
@@ -28,6 +31,7 @@ assert.equal(form.elements.sshHost.disabled, true);
 assert.equal(form.rows['data-user'].hidden, false);
 assert.equal(form.rows['data-ssh'].hidden, true);
 assert.equal(form.rows['data-access-password'].hidden, false);
+assert.equal(form.elements.sshPassword.closest('label').querySelector('span').textContent, '连接密码');
 assert.deepEqual(profileFromForm(form), { ...p, storedPassword: false, vncHost: '', vncPassword: '', vncUsername: '', sshPassword: '', storedSSHPassword: false });
 
 // Older profiles still use the saved SSH user to connect.
@@ -35,9 +39,13 @@ setProfile(form, { ...p, windowsAccount: 'old-user', windowsPassword: 'old-secre
 assert.equal(profileFromForm(form).windowsPassword, undefined);
 assert.equal(desktopEndpoint(profileFromForm(form)), 'vncuser@desktop · SVNC 5922');
 
-// Selecting VNC resets the protocol port and needs no SSH credentials.
+// Switching protocols must not offer the SVNC password to a tunnel host.
+form.elements.sshPassword.value = 'one-use';
+form.elements.storedSSHPassword.checked = true;
 form.elements.protocol.value = 'vnc';
 syncTransport(form);
+assert.equal(form.elements.sshPassword.value, '');
+assert.equal(form.elements.storedSSHPassword.checked, false);
 assert.equal(form.elements.port.value, '5900');
 assert.equal(form.rows['data-vnc'].hidden, false);
 assert.equal(form.rows['data-ssh-tunnel'].hidden, true);
@@ -58,6 +66,7 @@ assert.equal(form.rows['data-user'].hidden, true);
 assert.equal(form.elements.sshUser.disabled, false);
 assert.equal(form.elements.sshHost.disabled, false);
 assert.equal(form.elements.sshHost.required, true);
+assert.equal(form.elements.sshPassword.closest('label').querySelector('span').textContent, 'SSH 密码');
 form.elements.host.value = 'private-desktop';
 form.elements.port.value = '5905';
 form.elements.sshHost.value = 'bastion';
@@ -124,10 +133,71 @@ for (const revision of ['', 'old-keychain-item']) {
 }
 
 const keyForm = fixture();
-let onInput;
-keyForm.addEventListener = (_, callback) => { onInput = callback; };
+const listeners = {};
+keyForm.addEventListener = (type, callback) => { listeners[type] = callback; };
 keyForm.elements.chooseIdentity = { addEventListener() {} };
 bindConnectionForm(keyForm, assert.fail);
+const onInput = listeners.input;
+const { host, port, protocol, sshHost, sshPort } = keyForm.elements;
+const paste = (target, value) => {
+  target.value = value;
+  onInput({ target, type: 'input', inputType: 'insertFromPaste' });
+};
+setProfile(keyForm, plain);
+port.value = '5901';
+onInput({ type: 'input', target: port });
+protocol.value = 'svnc';
+syncTransport(keyForm);
+assert.equal(port.value, '5901');
+protocol.value = 'vnc';
+syncTransport(keyForm);
+assert.equal(port.value, '5901');
+setProfile(keyForm, { ...p, port: 5933 });
+protocol.value = 'vnc';
+syncTransport(keyForm);
+paste(host, ' 127.0.0.1:59991 ');
+assert.equal(host.value, '127.0.0.1');
+assert.equal(port.value, '59991');
+port.value = '5901';
+onInput({ type: 'input', target: port });
+protocol.value = 'svnc';
+syncTransport(keyForm);
+assert.equal(port.value, '5933');
+protocol.value = 'vnc';
+syncTransport(keyForm);
+assert.equal(port.value, '5901');
+paste(host, 'desktop:5902');
+assert.match(host.validationMessage, /5902.*5901/);
+assert.equal(port.value, '5901');
+port.value = '5902';
+listeners.change({ type: 'change', target: port });
+assert.equal(host.validationMessage, '');
+assert.equal(host.value, 'desktop');
+
+setProfile(keyForm, { ...tunnel, vncPort: 5900, port: 22 });
+paste(host, '[2001:db8::1]:5909');
+paste(sshHost, 'jump.example:2222');
+assert.equal(profileFromForm(keyForm).vncHost, '2001:db8::1');
+assert.equal(profileFromForm(keyForm).vncPort, 5909);
+assert.equal(sshHost.value, 'jump.example');
+assert.equal(sshPort.value, '2222');
+paste(host, '2001:db8::5901');
+assert.equal(host.value, '2001:db8::5901');
+assert.equal(port.value, '5909');
+paste(sshHost, 'jump.example:65536');
+assert.match(sshHost.validationMessage, /65535/);
+paste(sshHost, ' ');
+assert.match(sshHost.validationMessage, /地址/);
+
+setProfile(keyForm, plain);
+host.value = 'desktop:5';
+onInput({ type: 'input', target: host, inputType: 'insertText' });
+assert.equal(host.value, 'desktop:5');
+host.value = 'desktop:5999';
+listeners.keydown({ type: 'keydown', target: host, key: 'Enter' });
+assert.equal(port.value, '5999');
+assert.equal(host.value, 'desktop');
+
 setProfile(keyForm, { ...p, storedPassword: true, storedSSHPassword: true, storedWindowsPassword: true });
 const checkRemembered = expected => {
   for (const name of ['storedPassword', 'storedSSHPassword']) {

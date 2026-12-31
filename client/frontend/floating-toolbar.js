@@ -46,9 +46,11 @@ export function floatingToolbar($, unlock, focusDesktop, onPinned) {
 
   function layoutRail() {
     const width = desktop.clientWidth;
-    rail.classList.toggle('compact', width < 580);
+    rail.classList.toggle('compact', width < 680);
+    rail.classList.toggle('minimal', width < 340);
     // Keep the toolbar over the desktop when the file panel is open.
-    const crowded = width < rail.offsetWidth + 2 * gap;
+    rail.style.maxWidth = Math.max(0, width - 2 * gap) + 'px';
+    const crowded = width < rail.offsetWidth + 2 * gap || rail.scrollWidth > rail.clientWidth;
     rail.style.visibility = crowded ? 'hidden' : '';
     if (crowded) {
       if (dialog.open) dialog.close();
@@ -211,7 +213,7 @@ export function floatingToolbar($, unlock, focusDesktop, onPinned) {
     if (rail.parentElement === dialog) dialog.before(rail);
     trigger.setAttribute('aria-expanded', 'false');
     peek(false);
-    focusDesktop();
+    if (document.activeElement !== fullGrip) focusDesktop();
   });
   dialog.addEventListener('click', event => {
     if (event.target === dialog) close();
@@ -225,7 +227,10 @@ export function floatingToolbar($, unlock, focusDesktop, onPinned) {
     if (dialog.open) return close();
     // Use the native modal boundary to keep clicks and keys off the remote
     // canvas. The shortcuts remain usable while a menu is open.
-    if (fullScreen) dialog.prepend(rail);
+    if (fullScreen) {
+      if (rail.hidden) peek(true);
+      dialog.prepend(rail);
+    }
     trigger.setAttribute('aria-expanded', 'true');
     dialog.showModal();
     peek(true);
@@ -309,7 +314,7 @@ export function floatingToolbar($, unlock, focusDesktop, onPinned) {
     close();
   }
   function nativeAction(action, client) {
-    if (!connected || fullScreen) return;
+    if (!connected) return;
     if (action === 'pin' || action === 'unpin') setPinned(action === 'pin');
     if (action === 'dismiss' || action === 'pin' || action === 'unpin') return close();
     // The security pane is a non-modal dialog inside the menu.

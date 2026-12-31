@@ -32,22 +32,26 @@ func (m *Manager) runTool(tab *workspaceTab, action string) {
 	desktopTool.EmitPage(tab.view.Page(), action)
 }
 
+func (m *Manager) drawPin(c *ui.Context, tab *workspaceTab) {
+	icon, label, action := pinIcon, m.tabText("固定显示", "Pin toolbar"), "pin"
+	if tab.pinned {
+		icon, label, action = unpinIcon, m.tabText("取消固定", "Unpin"), "unpin"
+	}
+	pin := tabButton(c, "pin", label).Width(30).Checked(tab.pinned)
+	ink := tabMuted
+	if tab.pinned {
+		pin.Background(tabSelected)
+		ink = tabPrimary
+	}
+	pin.Children(func() { ui.Icon(c, icon).Size(16, 16).TextColor(ink) })
+	if pin.Clicked() {
+		m.runTool(tab, action)
+	}
+}
+
 func (m *Manager) drawWindowActions(c *ui.Context, tab *workspaceTab, fullScreen bool) {
 	if tab.online {
-		icon, label, action := pinIcon, m.tabText("固定显示", "Pin toolbar"), "pin"
-		if tab.pinned {
-			icon, label, action = unpinIcon, m.tabText("取消固定", "Unpin"), "unpin"
-		}
-		pin := tabButton(c, "pin", label).Width(30).Checked(tab.pinned)
-		ink := tabMuted
-		if tab.pinned {
-			pin.Background(tabSelected)
-			ink = tabPrimary
-		}
-		pin.Children(func() { ui.Icon(c, icon).Size(16, 16).TextColor(ink) })
-		if pin.Clicked() {
-			m.runTool(tab, action)
-		}
+		m.drawPin(c, tab)
 	}
 	if tab.online || fullScreen {
 		label, icon := m.tabText("进入全屏", "Enter full screen"), fullScreenIcon
@@ -60,6 +64,59 @@ func (m *Manager) drawWindowActions(c *ui.Context, tab *workspaceTab, fullScreen
 			m.window.SetFullScreen(!fullScreen)
 		}
 	}
+}
+
+func (tab *workspaceTab) toolButton(c *ui.Context, key, label string, icon *ui.SVG, enabled, compact bool) ui.Element {
+	b := tabButton(c, key, label).Disabled(!enabled)
+	if !enabled {
+		b.Opacity(.42)
+	}
+	b.Children(func() {
+		ui.Icon(c, icon).Size(16, 16).TextColor(tabPrimary)
+		if !compact {
+			ui.Text(c, label).FontSize(13).FontWeight(500).TextColor(tabInk).SingleLine()
+		}
+		if key == "files" && tab.transferring {
+			ui.Box(c).Absolute().Right(2).Top(2).Size(6, 6).Radius(3).Background(tabPrimary)
+		}
+	})
+	return b
+}
+
+const fullScreenBarHeight = 56
+
+// The desktop WebView is hidden while the native overview owns keyboard focus.
+func (m *Manager) drawFullScreenBar(c *ui.Context, tab *workspaceTab) {
+	divider := func() { ui.Box(c).Size(1, 18).Background(ui.Hex("#dce3e2")) }
+	button := func(action, label string, icon *ui.SVG) {
+		b := tab.toolButton(c, action, label, icon, action == "settings" || !tab.viewOnly, false).
+			Height(32).Gap(8).Padding(0, 10)
+		if b.Clicked() {
+			m.runTool(tab, action)
+		}
+	}
+	ui.Row(c).Height(fullScreenBarHeight).Center().Shrink(0).Background(tabHover).Children(func() {
+		ui.Row(c).Gap(3).Padding(4).AlignItems(ui.Center).Radius(12).Background(ui.Hex("#ffffff")).
+			Border(1, ui.Hex("#dce3e2")).Shadow(0, 2, 6, 0, ui.Hex("#07152320")).Children(func() {
+			ui.Row(c).Gap(6).Padding(0, 7).AlignItems(ui.Center).Children(func() {
+				ui.Icon(c, desktopIcon).Size(16, 16).TextColor(tabPrimary)
+				ui.Text(c, tab.title).Tooltip(tab.title).SingleLine().MaxWidth(162).FontSize(13).FontWeight(600).TextColor(tabInk)
+			})
+			divider()
+			button("settings", m.tabText("工具", "Tools"), settingsIcon)
+			divider()
+			if tab.filesAvailable {
+				button("files", m.filesLabel, transferIcon)
+			}
+			button("clipboard", m.tabText("剪贴板", "Clipboard"), clipboardIcon)
+			if tab.windows {
+				button("cad", "Ctrl+Alt+Del", keyboardIcon)
+			}
+			divider()
+			m.drawTabPicker(c)
+			m.drawPin(c, tab)
+		})
+	})
 }
 
 type toolHover struct {
@@ -110,20 +167,7 @@ func (m *Manager) drawDesktopTools(c *ui.Context, tab *workspaceTab, width float
 	inner := (width-12)/4 + 5
 	outer := (width-12)/2 - inner
 	button := func(key, label string, icon *ui.SVG, w float32, enabled bool) ui.Element {
-		b := tabButton(c, key, label).Width(w).Disabled(!enabled)
-		if !enabled {
-			b.Opacity(.42)
-		}
-		b.Children(func() {
-			ui.Icon(c, icon).Size(16, 16).TextColor(tabPrimary)
-			if !compact {
-				ui.Text(c, label).FontSize(13).FontWeight(500).TextColor(tabInk).SingleLine()
-			}
-			if key == "files" && tab.transferring {
-				ui.Box(c).Absolute().Right(2).Top(2).Size(6, 6).Radius(3).Background(tabPrimary)
-			}
-		})
-		return b
+		return tab.toolButton(c, key, label, icon, enabled, compact).Width(w)
 	}
 	zone.Children(func() {
 		if show {

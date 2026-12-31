@@ -18,7 +18,7 @@ export function bindSelection(content, { changed, open, remove, contextMenu }) {
   let drag, frame, suppressClick = false;
   const toggleKey = e => e.metaKey || (window.mygo?.platform !== 'darwin' && e.ctrlKey);
   const cardView = () => !document.getElementById('servers').hidden;
-  const action = target => target.closest('.card-actions, .page-heading, .error-banner, .empty-state, thead');
+  const action = target => target.closest('.card-actions, .error-banner, .empty-state, thead');
   const entryAt = target => target.closest('[data-server-id]');
 
   function paint(next) {
@@ -41,13 +41,14 @@ export function bindSelection(content, { changed, open, remove, contextMenu }) {
     entry.querySelector('.server-open').focus({ preventScroll: true });
   }
 
+  function selectOnly(id) {
+    anchor = id;
+    paint(new Set([id]));
+  }
   function showMenu(entry, x, y) {
     endDrag(true);
     const id = entry.dataset.serverId;
-    if (!selected.has(id)) {
-      anchor = id;
-      paint(new Set([id]));
-    }
+    if (!selected.has(id)) selectOnly(id);
     entry.querySelector('.server-open').focus({ preventScroll: true });
     contextMenu([...selected], x, y);
   }
@@ -176,6 +177,13 @@ export function bindSelection(content, { changed, open, remove, contextMenu }) {
   window.addEventListener('blur', () => endDrag(true));
   return {
     clear,
+    selectOnly,
+    select(id) {
+      const entry = entries[ids.indexOf(id)];
+      if (!entry) return;
+      choose(entry, {});
+      entry.scrollIntoView({ block: 'nearest' });
+    },
     refresh() {
       endDrag(true);
       entries = [...content.querySelectorAll('[data-server-id]')];

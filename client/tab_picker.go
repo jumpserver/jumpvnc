@@ -9,7 +9,7 @@ import (
 )
 
 var (
-	tabArrowIcon   = tabIcon("M6 9l6 6 6-6")
+	sessionsIcon   = tabIcon("M8 4h12q1 0 1 1v10q0 1-1 1H8q-1 0-1-1V5q0-1 1-1z M3 8v11q0 1 1 1h13")
 	disconnectIcon = tabIcon("M10 3H5q-2 0-2 2v14q0 2 2 2h5M9 12h12m-5-5 5 5-5 5")
 	signalIcon     = tabIcon("M4 18v-2M9 18v-6M14 18V8M19 18V4")
 	tabPrimary     = ui.Hex("#117863")
@@ -45,8 +45,8 @@ func (m *Manager) drawTabPicker(c *ui.Context) {
 		ink = tabPrimary
 	}
 	b.Children(func() {
-		ui.Icon(c, libraryIcon).Size(16, 16).TextColor(ink)
-		ui.Text(c, count).FontSize(13).FontWeight(500).TextColor(ink)
+		ui.Icon(c, sessionsIcon).Size(17, 17).TextColor(ink)
+		ui.Text(c, count).FontSize(13).FontWeight(600).TextColor(ink)
 	})
 	if b.Clicked() {
 		m.overview = !m.overview
@@ -70,22 +70,18 @@ func (m *Manager) drawTabBar(c *ui.Context, bar ui.TitleBar, fullScreen bool) {
 		Background(ui.Hex("#ffffff")).Padding(0, bar.Right+8, 0, bar.Left+8).DragWindow()
 	strip.Children(func() {
 		left := side - bar.Left - 8
-		ui.Row(c).Width(left).AlignItems(ui.Center).Children(func() {
+		ui.Row(c).Width(left).Gap(8).AlignItems(ui.Center).Children(func() {
 			home := tabButton(c, "library", m.libraryLabel).Width(30)
 			home.Children(func() { ui.Icon(c, libraryIcon).Size(16, 16).TextColor(tabMuted) })
 			if home.Clicked() {
 				m.selected = 0
 				m.overview = false
 			}
-			name := tabButton(c, "current", tab.title).Padding(0, 6).Expanded(m.overview)
-			name.Children(func() {
+			ui.Box(c).Size(1, 16).Background(ui.Hex("#dce3e2"))
+			ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
 				ui.Icon(c, desktopIcon).Size(16, 16).TextColor(ui.Hex(tab.signalColor()))
-				ui.Text(c, tab.title).SingleLine().MaxWidth(left - 88).FontSize(13).FontWeight(600).TextColor(tabInk)
-				ui.Icon(c, tabArrowIcon).Size(14, 14).TextColor(tabMuted)
+				ui.Text(c, tab.title).Tooltip(tab.title).SingleLine().MaxWidth(left - 67).FontSize(13).FontWeight(600).TextColor(tabInk)
 			})
-			if name.Clicked() {
-				m.overview = !m.overview
-			}
 		})
 		m.drawDesktopTools(c, tab, center, strip)
 		right := side - bar.Right - 8

@@ -188,6 +188,19 @@ export function nativeRFB(BaseRFB) {
       if (scale) screen.scrollTo(cx * scale - screen.clientWidth / 2, cy * scale - screen.clientHeight / 2);
     }
 
+    // A hidden WebView can connect at 0×0 and suspend noVNC's resize frame.
+    restoreFit() {
+      if (!this.scaleViewport || this.desktopScale !== 0) return;
+      if (this._display.width && this._display.height && this._screen.clientWidth && this._screen.clientHeight) {
+        this._updateScale();
+      }
+    }
+
+    _handleResize() {
+      this.restoreFit();
+      super._handleResize();
+    }
+
     _updateScale() {
       if (this._fixedScale) {
         this._display.scale = this._fixedScale;

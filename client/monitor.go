@@ -13,6 +13,11 @@ type monitorWindow struct {
 	owner      *mygo.Page
 	connection *session
 	screen     uint32
+	label      string
+}
+
+func (m *monitorWindow) title(name string) string {
+	return name + " · " + m.label + " — JumpVNC"
 }
 
 type monitorEvent struct {
@@ -63,9 +68,9 @@ func (v *Viewer) OpenMonitor(ctx context.Context, id string, screen uint32, labe
 		if v.monitors == nil {
 			v.monitors = make(map[*mygo.Page]*monitorWindow)
 		}
-		m := &monitorWindow{owner, s, screen}
+		m := &monitorWindow{owner, s, screen, label}
 		win := mygo.NewWindow(mygo.WindowOptions{
-			Title: state.server.Name + " · " + label + " — JumpVNC",
+			Title: m.title(state.tab.title),
 			Width: 960, Height: 620, MinWidth: 320, MinHeight: 200,
 			BackgroundColor: "#101217",
 		})

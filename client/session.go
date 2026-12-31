@@ -59,13 +59,14 @@ func openSession(p Profile) (*session, string, error) {
 
 func openSessionWithConfirmation(dial context.Context, p Profile, notify func(string)) (*session, string, error) {
 	p = p.withDefaults()
+	// The dial ends when the bridge is ready. The session lives until disconnect.
 	ctx, cancel := context.WithCancel(context.Background())
 	if err := p.validateTransport(); err != nil {
 		cancel()
 		return nil, "", err
 	}
 	if p.Transport == "vnc" {
-		raw, err := (&net.Dialer{Timeout: sshTimeout}).DialContext(ctx, "tcp", net.JoinHostPort(strings.Trim(p.Host, "[]"), strconv.Itoa(p.Port)))
+		raw, err := (&net.Dialer{Timeout: sshTimeout}).DialContext(dial, "tcp", net.JoinHostPort(strings.Trim(p.Host, "[]"), strconv.Itoa(p.Port)))
 		if err != nil {
 			cancel()
 			return nil, "", fmt.Errorf("连接 VNC: %w", err)
@@ -83,7 +84,7 @@ func openSessionWithConfirmation(dial context.Context, p Profile, notify func(st
 		return s, url, nil
 	}
 	var fingerprint string
-	client, err := p.dialVerified(ctx, &fingerprint)
+	client, err := p.dialVerified(dial, &fingerprint)
 	if err != nil {
 		cancel()
 		return nil, "", err
@@ -104,7 +105,7 @@ func openSessionWithConfirmation(dial context.Context, p Profile, notify func(st
 		target.SSHPassword, target.VNCPassword = "", ""
 		s.unlock = &desktopUnlock{target: target, fingerprint: fingerprint}
 	}
-	rawVNC, err := s.openDesktop(ctx, p)
+	rawVNC, err := s.openDesktop(dial, p)
 	if err != nil {
 		s.close()
 		code := s.desktopFailure()

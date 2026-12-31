@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -213,6 +214,16 @@ func (p Profile) withDefaults() Profile {
 }
 
 func validHost(host string) bool {
-	host = strings.Trim(host, "[]")
-	return host != "" && !strings.ContainsAny(host, " /\\\r\n\t\x00") && !strings.HasPrefix(host, "-")
+	if host == "" || strings.ContainsAny(host, " /\\\r\n\t\x00") || strings.HasPrefix(host, "-") {
+		return false
+	}
+	if !strings.ContainsAny(host, ":[]") {
+		return true
+	}
+	// The port is stored separately. Only IPv6 literals can contain colons.
+	if strings.HasPrefix(host, "[") && strings.HasSuffix(host, "]") {
+		host = host[1 : len(host)-1]
+	}
+	ip, err := netip.ParseAddr(host)
+	return err == nil && ip.Is6()
 }

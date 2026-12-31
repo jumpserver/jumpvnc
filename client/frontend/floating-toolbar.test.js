@@ -31,8 +31,9 @@ function fixture(ctx) {
   $('tool-menu').querySelector = () => ({ querySelector: () => ({}) });
   for (const id of ['quality-profile', 'cursor-mode']) $(id).selectedOptions = [];
   const pins = [];
-  const toolbar = floatingToolbar($, {}, () => {}, () => pins.push(toolbar.pinned));
-  return { $, rail, toolbar, pins };
+  const focusDesktop = ctx.mock.fn();
+  const toolbar = floatingToolbar($, {}, focusDesktop, () => pins.push(toolbar.pinned));
+  return { $, rail, toolbar, pins, focusDesktop };
 }
 
 test('hover only opens after a pause, and crossing the gap to the toolbar keeps it visible', ctx => {
@@ -50,7 +51,7 @@ test('hover only opens after a pause, and crossing the gap to the toolbar keeps 
   toolbar.grip('enter');
   tick(300);
   assert.equal(rail.hidden, false);
-  assert.deepEqual(rail.style, { left: '280px', top: '8px', visibility: '' });
+  assert.deepEqual(rail.style, { left: '280px', top: '8px', maxWidth: '984px', visibility: '' });
   toolbar.grip('toggle'); // A click arriving at the end of the hover delay.
   assert.equal(rail.hidden, false);
   toolbar.grip('leave');
@@ -132,6 +133,17 @@ test('the toolbar stays under the grip until the files panel needs that space', 
   $('vnc-screen').clientWidth = 650;
   window.dispatchEvent(new Event('resize'));
   assert.equal(rail.style.left, '202px');
+  assert.equal(rail.style.maxWidth, '634px');
+  assert.equal(rail.classList.compact, true);
+  assert.equal(rail.classList.minimal, false);
+  $('vnc-screen').clientWidth = 320;
+  rail.offsetWidth = rail.clientWidth = rail.scrollWidth = 240;
+  window.dispatchEvent(new Event('resize'));
+  assert.equal(rail.style.left, '72px');
+  assert.equal(rail.classList.minimal, true);
+  rail.scrollWidth = 250;
+  window.dispatchEvent(new Event('resize'));
+  assert.equal(rail.style.visibility, 'hidden');
 });
 
 test('open menus and keyboard focus prevent a premature collapse', ctx => {
@@ -174,10 +186,12 @@ test('native pinning is shared with full screen without floating over the window
   assert.equal(rail.hidden, true);
 });
 
-test('window settings open centered under the native toolbar even with the file panel open', ctx => {
-  const { $, toolbar, rail } = fixture(ctx);
+function menuFixture(ctx) {
+  const { $, toolbar, rail, focusDesktop } = fixture(ctx);
   const dialog = $('control-center');
   dialog.showModal = () => { dialog.open = true; };
+  dialog.prepend = child => { child.parentElement = dialog; };
+  dialog.before = child => { child.parentElement = null; };
   const menu = $('tool-menu');
   menu.style = {};
   menu.classList = { toggle() {} };
@@ -187,6 +201,11 @@ test('window settings open centered under the native toolbar even with the file 
   const options = Object.assign($('tool-options'), { offsetWidth: 232, offsetHeight: 260, style: {} });
   $('tool-back').querySelector = () => ({});
   $('quality-row').querySelector = () => ({ textContent: 'Quality' });
+  return { $, toolbar, rail, dialog, menu, options, focusDesktop };
+}
+
+test('window settings open centered under the native toolbar even with the file panel open', ctx => {
+  const { $, toolbar, rail, dialog, menu, options } = menuFixture(ctx);
   $('vnc-screen').clientWidth = 320;
   toolbar.setConnected(true);
   toolbar.nativeAction('settings');
@@ -200,6 +219,40 @@ test('window settings open centered under the native toolbar even with the file 
   toolbar.nativeAction('settings');
   toolbar.nativeAction('dismiss');
   assert.equal(dialog.open, false);
+});
+
+test('full-screen overview tools reopen settings and keep the canvas unfocused on the way back to overview', ctx => {
+  const { $, toolbar, rail, dialog, menu, focusDesktop } = menuFixture(ctx);
+  toolbar.setConnected(true);
+  toolbar.setFullScreen(true);
+  toolbar.nativeAction('settings');
+  assert.equal(rail.hidden, false);
+  assert.equal(rail.parentElement, dialog);
+  assert.equal(dialog.open, true);
+  assert.deepEqual(menu.style, { left: '280px', top: '56px' });
+  toolbar.close();
+  document.activeElement = $('fullscreen-toolbar-grip');
+  dialog.dispatchEvent(new Event('close'));
+  assert.equal(focusDesktop.mock.callCount(), 0);
+  assert.equal(rail.hidden, true);
+  assert.equal(rail.parentElement, null);
+});
+
+test('full-screen overview actions retain pinning and respect view-only restrictions', ctx => {
+  const { $, toolbar, rail } = fixture(ctx);
+  toolbar.setConnected(true);
+  toolbar.setFullScreen(true);
+  toolbar.nativeAction('pin');
+  assert.equal(rail.hidden, false);
+  for (const [action, id] of [['clipboard', 'clipboard-toggle'], ['files', 'files-toggle'], ['cad', 'send-secure-attention']]) {
+    toolbar.nativeAction(action, { viewOnly: true });
+    assert.equal($(id).click.mock.callCount(), 0);
+    toolbar.nativeAction(action, { viewOnly: false });
+    assert.equal($(id).click.mock.callCount(), 1);
+    assert.equal(rail.hidden, false);
+  }
+  toolbar.nativeAction('unpin');
+  assert.equal(rail.hidden, true);
 });
 
 test('native shortcuts respect connection, view-only, modal and Windows restrictions', ctx => {

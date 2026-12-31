@@ -6,6 +6,7 @@ import {
 } from './windows-recovery.js';
 
 test('distinguishes clean disconnects, transport loss and specific protocol errors', () => {
+  assert.match(desktopDisconnectMessage(false, false, 'Connection closed (code: 1000)'), /核对协议和端口/);
   assert.equal(desktopDisconnectMessage(true, true), '远程桌面连接已断开。');
   assert.equal(desktopDisconnectMessage(true, false, 'Unexpected server disconnect (code: 1006)'),
     '与服务器的连接意外中断，请重新连接。');
@@ -36,6 +37,12 @@ test('local connections keep their disconnect reason, reconnect and settings', (
   const message = desktopDisconnectMessage(true, true);
   const state = desktopDisconnectState({ connected: true, fromJumpServer: false, message });
   assert.deepEqual(state, { title: '未连接', error: message, reconnect: true, edit: true });
+});
+
+test('cancelling a pending connection offers a clean retry', () => {
+  assert.deepEqual(desktopDisconnectState({ connected: false, cancelled: true }), {
+    title: '已取消连接', error: '', reconnect: true, edit: false,
+  });
 });
 
 function deferred() {

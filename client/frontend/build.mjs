@@ -8,7 +8,7 @@ await build({
   format: 'esm',
   outdir: '../dist',
 });
-await Promise.all(['index.html', 'viewer.html', 'monitor.html', 'style.css', 'manager.css'].map(
+await Promise.all(['index.html', 'viewer.html', 'monitor.html', 'style.css', 'manager.css', 'connection.css'].map(
   file => copyFile(file, `../dist/${file}`),
 ));
 await copyFile('../resources/icon.png', '../dist/icon.png');
