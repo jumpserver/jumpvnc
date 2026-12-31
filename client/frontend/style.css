@@ -440,6 +440,15 @@ input[role="switch"]:checked::before { transform: translateX(13px); }
   transform: translateY(1px) rotate(-45deg);
 }
 .list-head button[data-order="desc"]::after { transform: translateY(-1px) rotate(135deg); }
+#folder-form {
+  flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+  padding: 6px 16px; background: #e5f0ee; color: #233132;
+}
+#mkdir:focus-visible, #folder-form :focus-visible { outline: 2px solid #117863; outline-offset: 1px; }
+#folder-name { flex: 1; height: 30px; padding: 4px 8px; font-size: 13px; color: inherit; border: 1px solid #dce3e2; border-radius: 6px; }
+#folder-name::placeholder { color: #59676a; }
+#folder-form button { display: grid; place-items: center; width: 30px; height: 30px; padding: 0; border-color: #dce3e2; }
+#folder-error { flex-basis: 100%; margin-left: 23px; color: #b23d38; overflow-wrap: anywhere; }
 #file-list { flex: 1; min-height: 80px; overflow: auto; overflow-anchor: none; }
 .file-row { height: var(--row-height); background: transparent; text-align: left; font-size: 13px; color: #303641; }
 .file-row:has(input:checked) { background: #edf6f2; }
@@ -449,7 +458,7 @@ label.file-row, .file-main input:enabled { cursor: pointer; }
 .file-main { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .open-folder { flex: 1; padding: 8px 0; border: 0; background: transparent; }
 .open-folder:hover:enabled { background: transparent; }
-.file-name, #transfer-name { display: flex; justify-content: flex-end; overflow: hidden; white-space: nowrap; }
+.file-name, #transfer-name { display: flex; justify-content: flex-end; overflow: hidden; white-space: pre; }
 .file-name > span, #transfer-name > span { overflow: hidden; text-overflow: ellipsis; }
 .file-size, .file-modified { color: #525e6b; font-size: 12px; font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
 .file-modified span { display: none; }
@@ -487,8 +496,8 @@ label.file-row, .file-main input:enabled { cursor: pointer; }
 #paste-preview .dialog-buttons { margin-top: 12px; flex-wrap: wrap; }
 #paste-preview button { min-height: 30px; padding: 4px 12px; font-weight: 500; border-color: #dce3e2; }
 #paste-preview button:focus-visible { outline-color: #117863; }
-#paste-preview .primary { background: #117863; border-color: transparent; }
-#paste-preview .primary:hover:enabled { background: #0c6754; }
+:is(#paste-preview, #folder-form) .primary { background: #117863; border-color: transparent; }
+:is(#paste-preview, #folder-form) .primary:hover:enabled { background: #0c6754; }
 #transfer-area {
   flex: none; display: grid; gap: 8px; padding: 14px 18px; border-top: 1px solid var(--border);
   font-size: 12px; line-height: 1.5; font-variant-numeric: tabular-nums; overflow-wrap: anywhere;

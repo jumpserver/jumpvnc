@@ -321,7 +321,8 @@ func (b *transferBatch) uploadItem(ctx context.Context, s *session, i transferIt
 		choose := resolve
 		resolve = func(string) (uploadChoice, error) { return choose(i.name()) }
 	}
-	return s.uploadFrom(ctx, local.root, filepath.FromSlash(i.rel), dir, nil, resolve, report)
+	_, err = s.uploadFrom(ctx, local.root, filepath.FromSlash(i.rel), dir, nil, resolve, report)
+	return err
 }
 
 func (b *transferBatch) downloadItem(ctx context.Context, s *session, i transferItem, root *os.Root, report func(Progress)) error {

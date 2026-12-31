@@ -164,7 +164,7 @@ async function showSelectionMenu(x, y, { ids, folder }) {
   } catch (error) { errorAt('error', errorText(error)); }
 }
 
-function serverEntry(server) {
+function serverEntry(server, query) {
   const profile = server.profile;
   const entry = listView ? element('tr') : element('article', 'server-card');
   entry.dataset.serverId = server.id;
@@ -173,7 +173,8 @@ function serverEntry(server) {
   const tile = element('span', 'server-icon');
   tile.append(icon('monitor'));
   const info = element('span', 'server-info');
-  const { host, port, protocol } = catalogEndpoint(profile);
+  const { host, port, protocol, protocolMatch } = catalogEndpoint(profile, query);
+  if (protocolMatch) entry.classList.add('protocol-match');
   const address = element('span', 'server-address');
   if (listView) address.append(element('span', 'inline-protocol', protocol + ' · '));
   address.append(element('span', 'address-host', host), ':' + port);
@@ -321,7 +322,7 @@ function render() {
   $('servers').hidden = listView;
   $('server-table').hidden = !listView || !servers.length;
   $(listView ? 'servers' : 'server-rows').replaceChildren();
-  $(listView ? 'server-rows' : 'servers').replaceChildren(...servers.map(serverEntry));
+  $(listView ? 'server-rows' : 'servers').replaceChildren(...servers.map(server => serverEntry(server, query)));
   selection.refresh();
   renderCounts(query, servers.length, total);
   $('empty').hidden = servers.length > 0 || !ready;

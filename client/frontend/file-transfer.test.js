@@ -43,6 +43,18 @@ test('download progress stays busy until the canceled batch has finished cleanup
   assert.equal($('retry-transfer').hidden, false);
 });
 
+test('an upload switches to the saved name when the server confirms the copy', async () => {
+  const { $, calls, transfer } = fixture();
+  const upload = transfer.start('UploadDialog', ['/docs'], '/docs');
+  transfer.progress({ transferID: 'up', name: 'a.txt', count: 0, fileCount: 1, done: 3, total: 3 });
+  assert.equal($('transfer-name').textContent, 'a.txt');
+  calls[0].resolve({ count: 1, fileCount: 1, name: 'a (2).txt' });
+  await upload;
+  assert.equal($('transfer-name').textContent, 'a (2).txt');
+  assert.equal($('transfer-name').title, 'a (2).txt');
+  assert.equal($('transfer-count').textContent, '已完成 1/1');
+});
+
 test('canceling a file picker preserves the failed upload and its original retry target', async () => {
   const { $, calls, click, refreshed, transfer } = fixture();
   const upload = transfer.start('UploadDialog', ['/docs'], '/docs');

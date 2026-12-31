@@ -119,6 +119,7 @@ export function fileList($, { open, download, formatSize, changed }) {
   const headers = panel.querySelectorAll('[data-sort]');
   const rows = document.createElement('div');
   const selected = new Set();
+  const pendingSelection = new Map();
   let entries = [], matches = [], names = [];
   let start = 0, end = 0;
   let field = 'name', descending = false;
@@ -126,7 +127,7 @@ export function fileList($, { open, download, formatSize, changed }) {
   list.style.setProperty('--row-height', rowHeight + 'px');
 
   function syncSelection() {
-    const selection = fileSelection(matches, selected);
+    const selection = fileSelection(all.hidden ? [] : matches, selected);
     names = selection.names;
     all.disabled = !selection.total;
     all.checked = names.length > 0 && names.length === selection.total;
@@ -264,20 +265,40 @@ export function fileList($, { open, download, formatSize, changed }) {
   return {
     get ready() { return ready; },
     get selected() { return names; },
+    hasName(name) { return entries.some(entry => entry.name === name); },
     reset(text, clearSearch = true) {
+      if (clearSearch) {
+        search.value = '';
+        pendingSelection.clear();
+      } else if (selected.size) {
+        // Keep checks across retries, including entries hidden by the current search.
+        for (const entry of entries) {
+          if (selected.has(entry.name)) pendingSelection.set(entry.name, Boolean(entry.dir));
+        }
+      }
       ready = false;
       entries = matches = [];
       selected.clear();
       rows.replaceChildren();
-      if (clearSearch) search.value = '';
       message(text);
       syncSelection();
     },
-    show(items, canDownload) {
+    show(items, canDownload, createdFolder) {
+      if (pendingSelection.size) {
+        for (const entry of items) {
+          if (selectable(entry) && pendingSelection.get(entry.name) === Boolean(entry.dir)) selected.add(entry.name);
+        }
+        pendingSelection.clear();
+      }
       ready = true;
       all.hidden = !canDownload;
       entries = items;
+      if (createdFolder && !createdFolder.toLowerCase().includes(search.value.toLowerCase())) search.value = '';
       sort();
+      if (createdFolder) {
+        const index = matches.findIndex(entry => entry.dir && entry.name === createdFolder);
+        if ((index + 1) * rowHeight > list.clientHeight) list.scrollTop = index * rowHeight;
+      }
     },
     allowDownload(allowed) {
       const hidden = !allowed;

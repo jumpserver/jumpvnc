@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { fileWindow, filterFiles, sortFiles, fileSelection, selectAllFiles } from './file-list.js';
+import { fileList, fileWindow, filterFiles, sortFiles, fileSelection, selectAllFiles } from './file-list.js';
 
 test('scrolling through 10,008 items keeps every visible row and bounds the mounted rows', () => {
   const count = 10008;
@@ -84,4 +84,117 @@ test('toggling filtered folders includes offscreen matches and preserves hidden 
   assert.deepEqual(fileSelection(visible, selected), { total: 500, folders: 500, names: names(visible) });
   selectAllFiles(visible, selected, false);
   assert.deepEqual(fileSelection(entries, selected), { total: 501, folders: 0, names: ['keep.txt'] });
+});
+
+function listFixture(ctx) {
+  const node = () => Object.assign(new EventTarget(), {
+    value: '', style: { setProperty() {} }, setAttribute() {}, getAttribute: () => '400',
+    querySelectorAll: () => [], replaceChildren() {},
+  });
+  globalThis.window = new EventTarget();
+  globalThis.innerWidth = 1000;
+  globalThis.document = { createElement: node };
+  globalThis.ResizeObserver = class { observe() {} };
+  ctx.after(() => {
+    for (const key of ['window', 'innerWidth', 'document', 'ResizeObserver']) delete globalThis[key];
+  });
+  const nodes = {};
+  const $ = id => nodes[id] ??= node();
+  const files = fileList($, { changed() {} });
+  const search = $('file-search');
+  const all = $('select-all-files');
+  function selectAll() {
+    all.checked = true;
+    all.dispatchEvent(new Event('change'));
+  }
+  function filter(query) {
+    search.value = query;
+    search.dispatchEvent(new Event('input'));
+  }
+  return { files, list: $('file-list'), search, all, selectAll, filter };
+}
+
+test('creating a folder reveals its sorted row and only clears a conflicting filter', ctx => {
+  const { files, search, list, filter, selectAll } = listFixture(ctx);
+  files.show([file('note.txt')], true);
+  filter('txt');
+  selectAll();
+  files.reset('reading', false);
+  const items = [folder('a'), folder('b'), folder('logs'), file('note.txt')];
+  list.clientHeight = 0;
+  files.show(items, true, 'logs');
+  assert.equal(search.value, '');
+  assert.equal(list.scrollTop, 70);
+  assert.deepEqual(files.selected, ['note.txt']);
+  filter('LOG');
+  files.reset('reading', false);
+  files.show([...items, folder('logs2')], true, 'logs2');
+  assert.equal(search.value, 'LOG');
+  assert.equal(list.scrollTop, 35);
+});
+
+test('folder name conflicts include files and folders outside the search, but not other directories', ctx => {
+  const { files, filter } = listFixture(ctx);
+  files.show([folder('日志'), file('说明.txt')], true);
+  filter('no matches');
+  assert.equal(files.hasName('日志'), true);
+  assert.equal(files.hasName('说明.txt'), true);
+  assert.equal(files.hasName('日志 2'), false);
+  files.reset('next directory');
+  assert.equal(files.hasName('日志'), false);
+});
+
+test('refresh keeps only selectable entries of the same name and kind, including hidden matches', ctx => {
+  const { files, all, selectAll, filter } = listFixture(ctx);
+  const original = [file('a'), file('b'), folder('c'), folder('d'), file('e'), file('f')];
+  files.show(original, true);
+  selectAll();
+  filter('a');
+  files.reset('reading', false);
+  assert.deepEqual(files.selected, []);
+  assert.equal(all.disabled, true);
+  files.reset('error', false);
+  files.reset('retry', false);
+  files.show([
+    file('a', 42), folder('b'), file('c'), folder('d'),
+    { name: 'e', dir: false, regular: false }, { name: 'g', regular: true },
+  ], true);
+  assert.deepEqual(files.selected, ['a']);
+  assert.equal(all.checked, true);
+  filter('');
+  assert.deepEqual(files.selected, ['d', 'a']);
+  assert.equal(all.indeterminate, true);
+  files.reset('reading', false);
+  files.show(original, true);
+  assert.deepEqual(files.selected, ['d', 'a']);
+});
+
+test('paste mode suppresses downloads and restores checks on return to the same directory', ctx => {
+  const { files, all, selectAll } = listFixture(ctx);
+  files.show([file('a')], true);
+  selectAll();
+  files.reset('reading', false);
+  files.show([file('a')], false);
+  assert.deepEqual(files.selected, []);
+  assert.equal(all.checked, false);
+  files.allowDownload(true);
+  assert.deepEqual(files.selected, ['a']);
+  files.allowDownload(false);
+  assert.deepEqual(files.selected, []);
+  files.allowDownload(true);
+  assert.equal(all.checked, true);
+});
+
+test('changing directory or disconnecting clears search and checks even during a refresh', ctx => {
+  const { files, search, selectAll, filter } = listFixture(ctx);
+  for (const reset of [() => files.reset('next directory', true), () => files.reset('offline')]) {
+    files.show([file('a')], true);
+    filter('a');
+    selectAll();
+    files.reset('reading', false);
+    reset();
+    files.show([file('a')], true);
+    assert.equal(search.value, '');
+    assert.deepEqual(files.selected, []);
+  }
 });

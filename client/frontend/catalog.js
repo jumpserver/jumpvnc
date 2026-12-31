@@ -4,13 +4,25 @@ function displayHost(host) {
   return host.includes(':') && !host.startsWith('[') ? `[${host}]` : host;
 }
 
-export function catalogEndpoint(profile) {
-  if (profile.transport === 'vnc') return { host: displayHost(profile.host), port: profile.port, protocol: 'VNC' };
+function searchWords(query) {
+  return query.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
+}
+
+function matchesProtocol(word, transport) {
+  if (transport === 'vnc') return word === 'vnc';
+  if (transport === 'subsystem') return word === 'svnc';
+  return ['ssh', '隧道', 'ssh隧道', 'tunnel'].includes(word);
+}
+
+export function catalogEndpoint(profile, query = '') {
+  const match = query && searchWords(query).some(word => matchesProtocol(word, profile.transport))
+    ? { protocolMatch: true } : {};
+  if (profile.transport === 'vnc') return { host: displayHost(profile.host), port: profile.port, protocol: 'VNC', ...match };
   if (profile.transport === 'subsystem') {
     const user = profile.user ? profile.user + '@' : '';
-    return { host: user + displayHost(profile.host), port: profile.port, protocol: 'SVNC' };
+    return { host: user + displayHost(profile.host), port: profile.port, protocol: 'SVNC', ...match };
   }
-  return { host: displayHost(profile.vncHost || '127.0.0.1'), port: profile.vncPort, protocol: t('manager.card.tunnel') };
+  return { host: displayHost(profile.vncHost || '127.0.0.1'), port: profile.vncPort, protocol: t('manager.card.tunnel'), ...match };
 }
 
 function matchesEndpoint(word, host, port) {
@@ -22,14 +34,15 @@ function matchesEndpoint(word, host, port) {
 export function selectServers(library, view, folderID, query, sort) {
   const folders = new Map(library.folders.map(folder => [folder.id, folder.name]));
   const uncategorized = t('common.uncategorized');
-  const words = query.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
+  const words = searchWords(query);
   const matches = server => {
     if (!words.length) return true;
     const profile = server.profile;
     const target = profile.transport === 'forward' || !profile.transport ? profile.vncHost || '127.0.0.1' : '';
     const text = [server.name, profile.host, profile.vncHost, profile.user, profile.jump,
       folders.get(server.folderId) || uncategorized].join(' ').toLocaleLowerCase();
-    return words.every(word => text.includes(word) || matchesEndpoint(word, profile.host, profile.port) ||
+    return words.every(word => matchesProtocol(word, profile.transport) || text.includes(word) ||
+      matchesEndpoint(word, profile.host, profile.port) ||
       (target && (word === target || matchesEndpoint(word, target, profile.vncPort))));
   };
   const inScope = server => {
