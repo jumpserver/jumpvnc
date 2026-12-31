@@ -65,6 +65,10 @@ func TestClipboardPanelPreservesViewOnlySettings(t *testing.T) {
 		if _, err := WithClipboardSettings(original, ClipboardPolicy{}, copyOnly); err == nil {
 			t.Fatal("enabled copy in a view-only confirmation session")
 		}
+		revoked, err := WithClipboardSettings(original, copyOnly, ClipboardPolicy{})
+		if err != nil || !bytes.Contains(revoked, []byte("disable_clipboard_to_local: true")) {
+			t.Fatalf("lost explicit copy revocation with %s confirmation: %v", mode, err)
+		}
 	}
 }
 
@@ -178,6 +182,9 @@ func TestWithVNCCompatibility(t *testing.T) {
 }
 
 func TestSSHPanelEditKeepsAuthorizationAndPolicy(t *testing.T) {
+	if err := ValidateSSHSettings("0.0.0.0:5922", ""); err == nil {
+		t.Fatal("accepted an empty SSH user")
+	}
 	original := []byte("# keep this comment\nssh:\n  user: original\n  host_key_file: host\n  authorized_keys_file: keys\n  allow_vnc: true\nsftp:\n  mode: disabled\n")
 	updated, err := WithSSHSettings(original, "0.0.0.0:15922", "new-user")
 	if err != nil {

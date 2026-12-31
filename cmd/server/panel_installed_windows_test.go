@@ -269,7 +269,7 @@ func installedControl(hwnd, id uintptr) uintptr {
 
 func readInstalledClipboard(t *testing.T) string {
 	t.Helper()
-	if ok, _, err := user32.NewProc("OpenClipboard").Call(0); ok == 0 {
+	if err := openPanelClipboard(0); err != nil {
 		t.Fatal(err)
 	}
 	defer user32.NewProc("CloseClipboard").Call()
@@ -296,6 +296,8 @@ func readInstalledClipboard(t *testing.T) string {
 
 func writeInstalledPanelScreenshot(t *testing.T, hwnd uintptr, name string) {
 	t.Helper()
+	// Flush queued paints for owner-drawn children before capturing the window.
+	user32.NewProc("RedrawWindow").Call(hwnd, 0, 0, 0x185) // INVALIDATE | ERASE | ALLCHILDREN | UPDATENOW
 	var rect struct{ left, top, right, bottom int32 }
 	if ok, _, err := user32.NewProc("GetWindowRect").Call(hwnd, uintptr(unsafe.Pointer(&rect))); ok == 0 {
 		t.Fatal(err)

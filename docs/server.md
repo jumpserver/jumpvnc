@@ -9,7 +9,7 @@
 ## Windows
 
 1. 在 Windows 10 或更高版本的 x64 电脑上运行安装程序，按提示授权。
-2. 从开始菜单打开 **JumpVNC Server**。如果看不到「设置」，右键点击托盘图标，选择「以管理员身份管理」。
+2. 从开始菜单打开 **JumpVNC Server**。如果「设置」页提示需要管理员权限，点击「以管理员身份打开设置」，按 Windows 提示授权。
 3. 打开「设置 → 连接设置」，确认要共享的屏幕和桌面来源。默认共享本机主屏，也可以[共享 RDP 桌面](#共享-rdp-桌面)。
 
 <p align="center"><img src="images/server.png" width="680" alt="Windows 服务端的连接设置，可选择共享屏幕、桌面来源和确认方式" /></p>
@@ -44,7 +44,7 @@ bash install.sh
 ### Windows 上查看
 
 - 在「设置 → JumpServer 接入」分别复制服务器地址和连接密码。使用独立 Viewer 时也从这里获取密码。
-- 在「设置 → 高级设置 → SSH 连接」查看主机密钥指纹。「复制连接信息」不包含密码。
+- 在「设置 → 高级设置 → SSH 连接」查看主机密钥指纹。「复制连接信息」使用输入框中最新的地址和用户名，包括尚未保存的修改，不包含密码。
 
 ### Linux 上查看
 
@@ -75,7 +75,7 @@ ssh-keygen -E sha256 -lf "/var/lib/jumpvnc/$(id -un)/ssh_host_ed25519_key.pub"
 
 ## 升级与改密
 
-- **Windows**　右键点击 JumpVNC 托盘图标，选择「关于 → 检查更新」。下载新版安装程序并运行。要修改密码，在「设置 → 高级设置 → 连接密码」输入新密码，点击「保存并应用」。
+- **Windows**　右键点击 JumpVNC 托盘图标，选择「关于 → 检查更新」。下载新版安装程序并运行。要修改密码，在「设置 → 高级设置 → 连接密码」输入新密码，点击「保存并重启服务」。服务已停止时点击「保存并启动服务」。
 - **Linux**　运行 `/opt/jumpvnc/bin/jumpvnc-server --check-update` 检查版本。使用原桌面用户安装新包，改密步骤见 [Linux 安装与管理](linux-install.md#升级与改密)。
 
 升级会保留 SSH 主机密钥和已有的单密码。旧版标准公钥配置会先备份为 `service.yaml.before-password`（Windows）或 `config.yaml.before-password`（Linux），再迁移到单密码模式。若安装程序提示检查自定义配置，请先核对认证方式和桌面后端。

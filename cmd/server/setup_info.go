@@ -27,15 +27,15 @@ func installationConnectionInfo(name string) (string, error) {
 		}
 		return filepath.Join(filepath.Dir(name), path)
 	}
-	return fmt.Sprintf("%s\n用户名: %s\n连接密码文件: %s\n%s\n", accessAccountInfo(cfg), cfg.SSH.User, resolve(cfg.SSH.PasswordFile), accessGrantInfo()), nil
+	return fmt.Sprintf("%s\n用户名: %s\n连接密码文件: %s\n%s\n", accessAccountInfo(cfg.SSH.Listen), cfg.SSH.User, resolve(cfg.SSH.PasswordFile), accessGrantInfo()), nil
 }
 
 func accessGrantInfo() string {
 	return "将此账号授权给需要连接的用户。"
 }
 
-func accessAccountInfo(cfg config.Config) string {
-	addresses, port := accessEndpoints(cfg.SSH.Listen)
+func accessAccountInfo(listen string) string {
+	addresses, port := accessEndpoints(listen)
 	return fmt.Sprintf("资产协议: SVNC    端口: %s\n服务器: %s", port, strings.Join(addresses, ", "))
 }
 

@@ -11,12 +11,22 @@ import (
 	"go.yaml.in/yaml/v3"
 )
 
-// WithSSHSettings preserves policy, credentials and other YAML settings.
-func WithSSHSettings(original []byte, listen, user string) ([]byte, error) {
+func ValidateSSHSettings(listen, user string) error {
 	_, port, err := net.SplitHostPort(listen)
 	number, portErr := strconv.Atoi(port)
 	if err != nil || portErr != nil || number < 1 || number > 65535 {
-		return nil, errors.New("SSH 监听地址须包含 1–65535 的端口，例如 0.0.0.0:5922")
+		return errors.New("SSH 监听地址须包含 1–65535 的端口，例如 0.0.0.0:5922")
+	}
+	if user == "" {
+		return errors.New("请填写 SSH 用户名")
+	}
+	return nil
+}
+
+// WithSSHSettings preserves policy, credentials and other YAML settings.
+func WithSSHSettings(original []byte, listen, user string) ([]byte, error) {
+	if err := ValidateSSHSettings(listen, user); err != nil {
+		return nil, err
 	}
 	before, err := decodeSettings(bytes.NewReader(original))
 	if err != nil {
@@ -295,6 +305,10 @@ func WithClipboardSettings(original []byte, saved, policy ClipboardPolicy) ([]by
 	current := before.VNC.ClipboardPolicy()
 	if !before.SSH.AllowVNC || current == nil {
 		return nil, errors.New("当前桌面服务不支持修改剪贴板权限")
+	}
+	// Confirmation may mask a stored copy permission that the user just revoked.
+	if before.VNC.ViewOnly && saved.ToLocal && !policy.ToLocal {
+		current.ToLocal = !before.VNC.DisableClipboardToLocal
 	}
 	if *current != saved {
 		return nil, errors.New("剪贴板权限已更改，请重新打开管理窗口后再试")

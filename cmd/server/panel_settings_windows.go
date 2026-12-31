@@ -20,7 +20,8 @@ func (t *windowsTray) pendingSettings() (settingsChanges, string) {
 			}
 		}
 	}
-	if c := &p.clipboard; c.saved != nil {
+	// Keep an explicit revocation, but never persist a grant hidden by confirmation.
+	if c := &p.clipboard; c.saved != nil && (c.maskedCopy == nil || !*c.maskedCopy) {
 		if next := c.selected(); next != *c.saved {
 			changes.clipboard, changes.savedClipboard = &next, *c.saved
 		}

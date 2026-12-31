@@ -306,6 +306,7 @@ func (t *windowsTray) updateConnectionSettings() {
 		"桌面解锁时需用户确认。锁屏或未登录时可直接连接。",
 	}
 	if i := next.mode; i < uintptr(len(hints)) {
+		p.clipboard.setConfirmation(i != 0)
 		setControlText(p.confirmHint, hints[i])
 		waitHint := "超过等待时间未响应，自动拒绝本次连接。"
 		if i == 0 {

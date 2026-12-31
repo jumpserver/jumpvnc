@@ -8,6 +8,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -36,6 +37,7 @@ func openSettingsPanel(t *testing.T, section uintptr) (*windowsTray, *trayServic
 	if err := tray.createWindow(); err != nil {
 		t.Fatal(err)
 	}
+	tray.icon, _, _ = loadIcon.Call(tray.instance, jumpVNCIconID)
 	// Another test in this process may need to register the same window classes.
 	closeWindow := func(h uintptr) {
 		atom, _, _ := user32.NewProc("GetClassLongW").Call(h, ^uintptr(31)) // GCW_ATOM
@@ -50,6 +52,7 @@ func openSettingsPanel(t *testing.T, section uintptr) (*windowsTray, *trayServic
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { closeWindow(tray.panel.window) })
+	tray.updatePanel()
 	tray.refreshPanelSettings(false)
 	tray.showConnections(false)
 	showServerWindow(tray.panel.window)
@@ -86,8 +89,29 @@ func TestAccessCopyPanel(t *testing.T) {
 	p := &tray.panel
 	a := &p.access
 	defer setWindowsClipboard(p.window, "")
+	// Hold the real clipboard on another thread, as the desktop sync process can.
+	opened := make(chan error)
+	go func() {
+		runtime.LockOSThread()
+		defer runtime.UnlockOSThread()
+		err := openPanelClipboard(0)
+		opened <- err
+		if err == nil {
+			time.Sleep(20 * time.Millisecond)
+			user32.NewProc("CloseClipboard").Call()
+		}
+	}()
+	if err := <-opened; err != nil {
+		t.Fatal(err)
+	}
+	if err := setWindowsClipboard(p.window, "clipboard-test"); err != nil || readInstalledClipboard(t) != "clipboard-test" {
+		t.Fatalf("copy after short clipboard contention failed: %v", err)
+	}
 	if panelControlEnabled(a.password.copy) {
 		t.Fatal("unmanaged password copy should be disabled")
+	}
+	if _, err := ensureInstallationKey(filepath.Join(filepath.Dir(tray.configPath), "host")); err != nil {
+		t.Fatal(err)
 	}
 	const password = "test-only-access-copy"
 	if err := os.WriteFile(filepath.Join(filepath.Dir(tray.configPath), "test-password"), []byte(password), 0600); err != nil {
@@ -133,6 +157,24 @@ func TestAccessCopyPanel(t *testing.T) {
 	clickPanelControl(p.connectionCopy)
 	if info := readInstalledClipboard(t); !strings.Contains(info, "15922") || strings.Contains(info, password) {
 		t.Fatal("SSH copy must include connection details without the password")
+	}
+	setControlText(p.sshListenInput, "[2001:db8::42]:15923")
+	clickPanelControl(p.connectionCopy)
+	if info := readInstalledClipboard(t); !strings.Contains(info, "端口: 15923\r\n服务器: 2001:db8::42\r\n用户名: vncuser") || strings.Contains(info, password) {
+		t.Fatal("SSH copy ignored the edited IPv6 endpoint or exposed a password")
+	}
+	load(panelTestBase)
+	setControlText(p.sshListenInput, "192.0.2.31:5923")
+	setControlText(p.sshUserInput, "ops")
+	clickPanelControl(p.connectionCopy)
+	if info := readInstalledClipboard(t); !strings.Contains(info, "端口: 5923\r\n服务器: 192.0.2.31\r\n用户名: ops\r\n主机指纹: SHA256:") {
+		t.Fatal("SSH copy must use the unsaved address and user")
+	}
+	if data, err := os.ReadFile(tray.configPath); err != nil || string(data) != panelTestBase || !panelControlEnabled(p.sshSave) {
+		t.Fatal("SSH copy must leave the edit pending")
+	}
+	if path := os.Getenv("JUMPVNC_CLIPBOARD_SCREENSHOT"); path != "" {
+		writeInstalledPanelScreenshot(t, p.window, path+".ssh-copy.png")
 	}
 	tray.setPanelPage(idSectionAccess)
 	longUser := strings.Repeat("test", 24)

@@ -110,7 +110,7 @@ type managementWindow struct {
 	savedSSH                                                 sshSelection
 	sshUserLocked                                            bool
 	access                                                   accessPage
-	connectionCopy, sshHint, sshNotice, sftpMode             uintptr
+	connectionCopy, sshNotice, sftpMode                      uintptr
 	savedMode                                                string
 	rootLabel, rootInput, rootBrowse, rootHint               uintptr
 	passwordCurrent, passwordShow, passwordInput             uintptr
@@ -128,10 +128,10 @@ type managementWindow struct {
 }
 
 func (t *windowsTray) openPanel() {
-	t.openPanelPage(false)
+	t.openPanelPage(menuConnections)
 }
 
-func (t *windowsTray) openPanelPage(about bool) {
+func (t *windowsTray) openPanelPage(page uintptr) {
 	if t.panel.window == 0 {
 		if err := t.createPanel(); err != nil {
 			showTrayError(t.window, "无法打开管理窗口", err)
@@ -140,11 +140,11 @@ func (t *windowsTray) openPanelPage(about bool) {
 	}
 	t.service.update()
 	t.updatePanel()
-	if about {
+	if page == menuAbout {
 		t.showAbout()
 	} else {
 		t.refreshPanelSettings(true)
-		t.showConnections(true)
+		t.showConnections(page != idRemoteBack)
 		t.refreshAbout()
 	}
 	showServerWindow(t.panel.window)
@@ -246,11 +246,7 @@ func (t *windowsTray) updatePanel() {
 	setControlEnabled(t.panel.lastError, t.service.currentError() != nil)
 	t.updateSettingsSave()
 	t.updateSSHSave()
-	if t.canApplyPanelSettings() {
-		t.panel.updatePasswordSave()
-	} else {
-		setControlEnabled(t.panel.passwordSave, false)
-	}
+	t.updatePasswordSave()
 }
 
 func setControlEnabled(control uintptr, enabled bool) {
@@ -350,7 +346,12 @@ func (t *windowsTray) panelProc(hwnd uintptr, message uint32, wParam, lParam uin
 		command, notification := uintptr(uint16(wParam)), uint16(wParam>>16)
 		if !t.canConfigure() {
 			switch command {
-			case menuConnections, idRemoteList, idRemoteDisconnect, idRemoteAll, idCancel,
+			case menuAdmin:
+				if p.layout.current == menuAdmin && lParam != 0 && notification == 0 {
+					t.handleCommand(menuAdmin, hwnd)
+				}
+				return 0
+			case menuConnections, idRemoteBack, idRemoteList, idRemoteDisconnect, idRemoteAll, idCancel,
 				menuAbout, idCheckUpdate, idAutomaticUpdate, idUpdateVersion, idReleaseVersion:
 			default:
 				return 0
@@ -368,7 +369,7 @@ func (t *windowsTray) panelProc(hwnd uintptr, message uint32, wParam, lParam uin
 			return 0
 		}
 		if command == idPasswordInput && notification == enChange {
-			t.panel.updatePasswordSave()
+			t.updatePasswordSave()
 			return 0
 		}
 		if command == idSFTPMode && notification == cbnSelChange {
