@@ -1,5 +1,5 @@
 import { SystemAudioPlayer } from './system-audio.js';
-import { t } from './i18n.js';
+import { setI18nText } from './i18n.js';
 
 export function soundControls(button, panel) {
   const toggle = panel.querySelector('input[type=checkbox]');
@@ -11,10 +11,10 @@ export function soundControls(button, panel) {
   function refresh(message = '') {
     button.hidden = !desktop?.audioSupported || typeof AudioContext !== 'function';
     toggle.checked = !!player;
-    button.querySelector('.tool-value').textContent = player ? t('viewer.toolbar.on') : t('viewer.toolbar.off');
+    setI18nText(button.querySelector('.tool-value'), player ? 'viewer.toolbar.on' : 'viewer.toolbar.off');
     panel.querySelector('output').textContent = volume.value + '%';
     volume.style.setProperty('--volume', volume.value + '%');
-    note.textContent = message;
+    setI18nText(note, message);
     note.hidden = !message;
   }
   function stop() {
@@ -45,7 +45,7 @@ export function soundControls(button, panel) {
     } catch {
       if (player !== next) return;
       stop();
-      refresh(t('viewer.sound.outputFailed'));
+      refresh('viewer.sound.outputFailed');
     }
   }
   toggle.addEventListener('change', () => {
@@ -69,7 +69,7 @@ export function soundControls(button, panel) {
     if (!player) return;
     requested = false;
     stop();
-    refresh(t('viewer.sound.stopped'));
+    refresh('viewer.sound.stopped');
   }
   const capability = () => refresh();
   return (next) => {

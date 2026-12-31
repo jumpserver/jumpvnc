@@ -1,5 +1,5 @@
 import KeyTable from './node_modules/@novnc/novnc/core/input/keysym.js';
-import { t } from './i18n.js';
+import { setI18nText, t } from './i18n.js';
 
 export function syncSecureAttention(button, desktopName, viewOnly = false) {
   // Older Windows servers included the capture backend in the RFB desktop name.
@@ -154,7 +154,7 @@ export function floatingToolbar($, unlock, focusDesktop, onPinned) {
       const button = document.createElement('button');
       button.type = 'button';
       button.className = 'choice';
-      button.textContent = option.text;
+      setI18nText(button, option.dataset.i18n);
       button.addEventListener('click', () => {
         select.value = option.value;
         select.dispatchEvent(new Event('change'));
@@ -215,7 +215,7 @@ export function floatingToolbar($, unlock, focusDesktop, onPinned) {
     const key = current?.dataset.pane;
     options.hidden = !current;
     for (const section of options.querySelectorAll('[data-section]')) section.hidden = section.dataset.section !== key;
-    if (current) back.querySelector('span').textContent = current.querySelector('span').textContent;
+    if (current) setI18nText(back.querySelector('span'), current.querySelector('span').dataset.i18n);
     if (key === 'security') unlock.open();
     layout();
   }
@@ -262,11 +262,13 @@ export function floatingToolbar($, unlock, focusDesktop, onPinned) {
     const changed = pinned !== value;
     pinned = value;
     pin.setAttribute('aria-pressed', String(pinned));
-    pin.title = pinned ? t('viewer.toolbar.unpin') : t('viewer.toolbar.pin');
+    pin.dataset.i18nTitle = pin.dataset.i18nAriaLabel = pinned ? 'viewer.toolbar.unpin' : 'viewer.toolbar.pin';
+    pin.title = t(pin.dataset.i18nTitle);
     pin.setAttribute('aria-label', pin.title);
     if (changed) onPinned();
   }
-  trigger.title = t('viewer.toolbar.controls');
+  trigger.dataset.i18nTitle = 'viewer.toolbar.controls';
+  trigger.title = t(trigger.dataset.i18nTitle);
   setPinned(false);
   pin.addEventListener('click', () => {
     setPinned(!pinned);

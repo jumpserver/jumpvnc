@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"os"
 	"sync"
 	"time"
 
@@ -431,6 +432,31 @@ func (v *Viewer) Download(ctx context.Context, paths []string, locale string) (T
 		return TransferResult{}, err
 	}
 	return state.desktop.Download(ctx, paths, locale)
+}
+
+// Only the native folder picker can supply a target to open directly.
+func (v *Viewer) RevealDownload(ctx context.Context, id string) bool {
+	state, err := v.caller(ctx)
+	if err != nil {
+		return false
+	}
+	s, err := state.desktop.active()
+	if err != nil {
+		return false
+	}
+	target := s.downloaded.Load()
+	if target == nil || target.id != id {
+		return false
+	}
+	info, err := os.Lstat(target.path)
+	if err != nil {
+		return false
+	}
+	if target.batch {
+		return info.IsDir() && mygo.Shell.OpenPath(target.path) == nil
+	}
+	mygo.Shell.ShowItemInFolder(target.path)
+	return true
 }
 
 func (v *Viewer) RetryTransfer(ctx context.Context, id, locale string) (TransferResult, error) {

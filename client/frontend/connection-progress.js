@@ -1,4 +1,4 @@
-import { t } from './i18n.js';
+import { setI18nText, t } from './i18n.js';
 
 export function connectionProgress($) {
   const progress = $('connection-progress');
@@ -24,13 +24,13 @@ export function connectionProgress($) {
     start() {
       started = Date.now();
       $('server-connected').hidden = true;
-      $('connection-step').textContent = t('viewer.status.connectingServer');
+      setI18nText($('connection-step'), 'viewer.status.connectingServer');
       show(0);
     },
     confirm: show,
     serverConnected() {
       $('server-connected').hidden = false;
-      $('connection-step').textContent = t('viewer.status.waitingDesktop');
+      setI18nText($('connection-step'), 'viewer.status.waitingDesktop');
       if (steps.hidden) show(0);
     },
     stop() {

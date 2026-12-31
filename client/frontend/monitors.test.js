@@ -1,6 +1,40 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { monitorControls } from './monitors.js';
+import { setLocale } from './i18n.js';
+
+test('changing language relabels the selected display without replacing its controls or reopening it', t => {
+  const nodes = {};
+  const node = () => ({
+    style: {}, children: [], classList: { toggle() {} },
+    append(child) { this.children.push(child); },
+    setAttribute(name, value) { this[name] = value; },
+    querySelector(key) { return this[key] ??= node(); },
+    replaceChildren() { this.children = []; },
+  });
+  const $ = id => nodes[id] ??= node();
+  $('monitor-row').content = { firstElementChild: { cloneNode: node } };
+  globalThis.window = Object.assign(new EventTarget(), { mygo: { on() {} } });
+  globalThis.document = { documentElement: {}, createElement: node, querySelectorAll: () => [] };
+  t.after(() => { delete globalThis.window; delete globalThis.document; setLocale('zh-CN', { persist: false }); });
+  const call = t.mock.fn();
+  const controls = monitorControls($, call, { refresh() {}, close() {} }, {}, () => true);
+  const screen = { id: 15, x: 0, y: 0, width: 800, height: 600 };
+  controls.attach({
+    _canvas: new EventTarget(), _display: { flip() {} }, _fbWidth: 800, _fbHeight: 600,
+    monitors: [screen], selectedMonitor: screen,
+  }, 'session');
+  const row = $('monitor-list').children[0];
+  assert.equal($('monitor-value').textContent, '显示器 1');
+  setLocale('en', { persist: false });
+  controls.relocalize();
+  assert.equal($('monitor-list').children[0], row);
+  assert.equal(row.querySelector('.choice span span').textContent, 'Display 1 · Primary');
+  assert.equal($('monitor-value').textContent, 'Display 1');
+  assert.equal(call.mock.callCount(), 0);
+  row.querySelector('.monitor-open').onclick();
+  assert.deepEqual(call.mock.calls[0].arguments, ['OpenMonitor', 'session', 15, 'Display 1']);
+});
 
 test('child input belongs to the focused screen and expires on close or a new layout', t => {
   const events = [], frames = [];

@@ -49,6 +49,7 @@ type session struct {
 	closing            sync.Once
 	networkLost        bool // Set once during close and read after closing.Do returns.
 	transfer           atomic.Pointer[activeTransfer]
+	downloaded         atomic.Pointer[downloadLocation]
 	paste              atomic.Pointer[clipboardSelection]
 	retry              *transferBatch // Only accessed by the active transfer.
 }

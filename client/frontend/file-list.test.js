@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { fileList, fileWindow, filterFiles, sortFiles, fileSelection, selectAllFiles } from './file-list.js';
+import { setLocale, t } from './i18n.js';
 
 test('scrolling through 10,008 items keeps every visible row and bounds the mounted rows', () => {
   const count = 10008;
@@ -88,19 +89,25 @@ test('toggling filtered folders includes offscreen matches and preserves hidden 
 
 function listFixture(ctx) {
   const node = () => Object.assign(new EventTarget(), {
-    value: '', style: { setProperty() {} }, setAttribute() {}, getAttribute: () => '400',
-    querySelectorAll: () => [], replaceChildren() {},
+    value: '', style: { setProperty() {} }, ownerDocument: document,
+    children: [], append(...items) { this.children.push(...items); },
+    replaceChildren(...items) { this.children = items; },
+    setAttribute(key, value) { this[key] = value; }, getAttribute: () => '400',
+    querySelectorAll: () => [],
   });
   globalThis.window = new EventTarget();
   globalThis.innerWidth = 1000;
-  globalThis.document = { createElement: node };
+  globalThis.document = { createElement: node, documentElement: {}, querySelectorAll: () => [] };
   globalThis.ResizeObserver = class { observe() {} };
   ctx.after(() => {
     for (const key of ['window', 'innerWidth', 'document', 'ResizeObserver']) delete globalThis[key];
   });
   const nodes = {};
   const $ = id => nodes[id] ??= node();
-  const files = fileList($, { changed() {} });
+  const opened = [], downloads = [];
+  const files = fileList($, {
+    changed() {}, open: name => opened.push(name), download: batch => downloads.push(batch), formatSize: String,
+  });
   const search = $('file-search');
   const all = $('select-all-files');
   function selectAll() {
@@ -111,26 +118,90 @@ function listFixture(ctx) {
     search.value = query;
     search.dispatchEvent(new Event('input'));
   }
-  return { files, list: $('file-list'), search, all, selectAll, filter };
+  return { $, files, list: $('file-list'), search, all, selectAll, filter, opened, downloads };
 }
 
-test('creating a folder reveals its sorted row and only clears a conflicting filter', ctx => {
-  const { files, search, list, filter, selectAll } = listFixture(ctx);
-  files.show([file('note.txt')], true);
-  filter('txt');
+test('a new folder outside the search opens separately without expanding the download', ctx => {
+  const { $, files, search, filter, selectAll, opened } = listFixture(ctx);
+  const logs = Array.from({ length: 48 }, (_, i) => file('log' + (i + 1)));
+  files.show(logs, true);
   selectAll();
+  filter('log14');
   files.reset('reading', false);
+  files.show([folder('归档'), ...logs], true, '归档');
+  assert.equal(search.value, 'log14');
+  assert.equal($('created-folder').hidden, false);
+  assert.deepEqual(files.selected, ['log14']);
+  selectAll();
+  assert.deepEqual(files.selected, ['log14']);
+  $('created-folder').dispatchEvent(new Event('click'));
+  assert.deepEqual(opened, ['归档']);
+  filter('');
+  assert.equal($('created-folder').hidden, true);
+  assert.deepEqual(files.selected, names(logs));
+});
+
+test('a matching new folder scrolls into view once, without a separate shortcut', ctx => {
+  const { $, files, search, list, filter } = listFixture(ctx);
   const items = [folder('a'), folder('b'), folder('logs'), file('note.txt')];
   list.clientHeight = 0;
-  files.show(items, true, 'logs');
-  assert.equal(search.value, '');
-  assert.equal(list.scrollTop, 70);
-  assert.deepEqual(files.selected, ['note.txt']);
+  files.show(items, true);
   filter('LOG');
   files.reset('reading', false);
   files.show([...items, folder('logs2')], true, 'logs2');
   assert.equal(search.value, 'LOG');
   assert.equal(list.scrollTop, 35);
+  assert.equal($('created-folder').hidden, true);
+});
+
+test('Shift extends the last check or uncheck in filtered order, skipping special files', ctx => {
+  const { files, list, filter, downloads } = listFixture(ctx);
+  list.clientHeight = 420;
+  files.show([folder('d1'), file('d2'), file('d3'), { name: 'd4' }, file('d5'), file('d6'), file('d7'), file('other')], true);
+  filter('d');
+  const row = i => list.children[0].children[i];
+  const box = i => row(i).children[0].children[0];
+  const click = (target, shiftKey = false, type = 'click') => target.dispatchEvent(Object.assign(new Event(type), { shiftKey }));
+  const mouseDown = shiftKey => list.children[0].dispatchEvent(
+    Object.assign(new Event('mousedown', { cancelable: true }), { shiftKey, button: 0 }));
+  assert.equal(mouseDown(false), true);
+  assert.equal(mouseDown(true), false);
+  click(box(6));
+  click(box(0));
+  click(row(4), true);
+  assert.deepEqual(files.selected, ['d1', 'd2', 'd3', 'd5', 'd7']);
+  click(box(4));
+  click(box(1), true);
+  assert.deepEqual(files.selected, ['d1', 'd7']);
+  click(row(1), true, 'dblclick');
+  assert.deepEqual(downloads, []);
+  click(row(1), false, 'dblclick');
+  assert.deepEqual(downloads, [['d2']]);
+  filter('');
+  click(box(5), true);
+  assert.deepEqual(files.selected, ['d1', 'd6', 'd7']);
+});
+
+test('changing language in place keeps the search, created folder, checks and scroll position', ctx => {
+  const { $, files, list, search, filter, selectAll } = listFixture(ctx);
+  ctx.after(() => setLocale('zh-CN', { persist: false }));
+  files.show([folder('archive'), file('a.log'), file('b.log')], true);
+  filter('log');
+  selectAll();
+  files.reset('reading', false);
+  files.show([folder('new'), file('a.log'), file('b.log')], true, 'new');
+  list.scrollTop = 35;
+  setLocale('en', { persist: false });
+  files.relocalize();
+  assert.equal($('file-count').textContent, '2 files selected');
+  assert.equal($('created-folder').hidden, false);
+  assert.equal(search.value, 'log');
+  assert.equal(list.scrollTop, 35);
+  files.reset(() => t('viewer.files.reading'));
+  setLocale('zh-CN', { persist: false });
+  files.relocalize();
+  assert.equal(list.children[0].textContent, '正在读取目录…');
+  assert.equal($('created-folder').hidden, true);
 });
 
 test('folder name conflicts include files and folders outside the search, but not other directories', ctx => {

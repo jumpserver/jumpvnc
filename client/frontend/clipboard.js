@@ -30,6 +30,9 @@ export function clipboardSync({
   let lastText;
   // A queued clipboard operation must not label or replace a newer edit.
   let editRevision = 0;
+  // Sync the system clipboard independently of the text being edited.
+  let draft = false;
+  const canRefresh = revision => !draft && revision === editRevision;
   let queue = Promise.resolve();
   const enqueue = (action, onStop) => {
     const revision = editRevision;
@@ -46,14 +49,15 @@ export function clipboardSync({
     if (!force && text === lastText) return;
     send(text);
     lastText = text;
-    if (revision !== editRevision) return;
+    if (!canRefresh(revision)) return;
     changed(text);
     report(t('viewer.clipboard.syncedToRemote'));
   }
   return {
     edit(value) {
       editRevision++;
-      if (value && allowed('toRemote')) report(t('viewer.clipboard.unsent'), 'draft');
+      draft = !!value && allowed('toRemote');
+      if (draft) report(t('viewer.clipboard.unsent'), 'draft');
       else report(modeMessage(automatic()));
     },
     // The native clipboard guard also protects the next tab after this edit.
@@ -88,7 +92,7 @@ export function clipboardSync({
         const text = normalize(value);
         if (!manual) {
           const auto = automatic();
-          if (revision === editRevision) {
+          if (canRefresh(revision)) {
             changed(text);
             report(modeMessage(auto));
           }
@@ -98,7 +102,7 @@ export function clipboardSync({
           lastText = text;
           if (revision !== editRevision) return;
           if (manual) return true;
-          report(t('viewer.clipboard.syncedToLocal'));
+          if (!draft) report(t('viewer.clipboard.syncedToLocal'));
         }
       });
     },
@@ -109,7 +113,9 @@ export function clipboardSync({
         if (!await prepare(text, automatic()) || stopped || paused || !allowed('toRemote')) return;
         send(text);
         lastText = text;
-        if (revision === editRevision) report(t('viewer.clipboard.sent'), 'sent');
+        if (revision !== editRevision) return;
+        draft = false;
+        report(t('viewer.clipboard.sent'), 'sent');
       });
     },
     stop() { stopped = true; lastText = undefined; },

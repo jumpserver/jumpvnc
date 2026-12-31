@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"errors"
 	"io"
 	"os"
@@ -8,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/egoist/mygo"
 	"github.com/pkg/sftp"
 )
 
@@ -20,6 +22,47 @@ func seedTransferFile(t *testing.T, s *session, name string) {
 	_, err = io.WriteString(f, name)
 	if err := errors.Join(err, f.Close()); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestDownloadLocationIsPrivateAndSessionBound(t *testing.T) {
+	s := uploadTestSession(t, sftp.InMemHandler())
+	seedTransferFile(t, s, "/remote.txt")
+	dir := filepath.Join(t.TempDir(), "private-downloads")
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(dir, "交接记录.txt")
+	batch := &transferBatch{paths: []string{"/remote.txt"}, saveFile: true, destination: target}
+	result, err := s.runTransfer(t.Context(), batch, "", nil, func(Progress) {})
+	location := s.downloaded.Load()
+	if err != nil || result.Name != filepath.Base(target) || result.DownloadID == "" ||
+		location == nil || location.batch || location.path != target || location.id != result.DownloadID {
+		t.Fatalf("save as: %+v, %+v, %v", result, location, err)
+	}
+	if data, err := json.Marshal(result); err != nil || strings.Contains(string(data), filepath.Base(dir)) {
+		t.Fatalf("native path in download result: %s, %v", data, err)
+	}
+	page := &viewerSession{desktop: &Desktop{current: s}}
+	v := &Viewer{sessions: map[*mygo.Page]*viewerSession{nil: page}}
+	if v.RevealDownload(t.Context(), target) {
+		t.Fatal("accepted a path instead of a transfer ID")
+	}
+	page.desktop.current = uploadTestSession(t, sftp.InMemHandler())
+	if v.RevealDownload(t.Context(), result.DownloadID) {
+		t.Fatal("accepted a previous session's download")
+	}
+	page.desktop.current = s
+	if err := os.Remove(target); err != nil {
+		t.Fatal(err)
+	}
+	if v.RevealDownload(t.Context(), result.DownloadID) {
+		t.Fatal("accepted a deleted download")
+	}
+	failed := &transferBatch{paths: []string{"/missing"}, destination: target}
+	if r, err := s.runTransfer(t.Context(), failed, "", nil, func(Progress) {}); err != nil || r.Error == "" ||
+		r.DownloadID != "" || s.downloaded.Load() != nil {
+		t.Fatalf("failed download retained a location: %+v, %v", r, err)
 	}
 }
 
@@ -38,7 +81,7 @@ func TestCancelDownloadPreservesExistingTarget(t *testing.T) {
 			s.cancelTransfer(p.TransferID)
 		}
 	})
-	if err != nil || !result.Canceled || result.Count != 0 || result.FileCount != 1 || result.RetryID == "" {
+	if err != nil || !result.Canceled || result.Count != 0 || result.FileCount != 1 || result.RetryID == "" || result.DownloadID != "" {
 		t.Fatalf("cancel: %+v, %v", result, err)
 	}
 	if got, err := os.ReadFile(target); err != nil || string(got) != "original" {
@@ -48,7 +91,8 @@ func TestCancelDownloadPreservesExistingTarget(t *testing.T) {
 		t.Fatalf("unfinished download left behind: %v, %v", entries, err)
 	}
 	retry, err := s.runTransfer(t.Context(), nil, result.RetryID, nil, func(Progress) {})
-	if err != nil || retry.Error != "" || retry.Count != 1 {
+	if err != nil || retry.Error != "" || retry.Count != 1 || retry.Name != "saved (1).txt" ||
+		s.downloaded.Load() == nil || s.downloaded.Load().path != filepath.Join(dir, retry.Name) {
 		t.Fatalf("retry: %+v, %v", retry, err)
 	}
 	if got, err := os.ReadFile(target); err != nil || string(got) != "original" {
@@ -174,6 +218,9 @@ func TestRetryCanceledDownloadBatch(t *testing.T) {
 	})
 	if err != nil || retry.Canceled || retry.Error != "" || retry.Count != 3 || retry.FileCount != 3 || retry.RetryID != "" {
 		t.Fatalf("retry: %+v, %v", retry, err)
+	}
+	if loc := s.downloaded.Load(); loc == nil || loc.path != dir || !loc.batch || loc.id != retry.DownloadID || retry.Name != "" {
+		t.Fatalf("batch location: %+v, %+v", loc, retry)
 	}
 	for _, name := range paths {
 		if got, err := os.ReadFile(filepath.Join(dir, filepath.Base(name))); err != nil || string(got) != name {

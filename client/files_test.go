@@ -299,7 +299,7 @@ func TestBatchDownloadKeepsExistingFiles(t *testing.T) {
 		if err := f.Close(); err != nil {
 			t.Fatal(err)
 		}
-		if err := s.download(t.Context(), "/"+name, filepath.Join(dir, name), true, func(Progress) {}); err != nil {
+		if _, err := s.downloadTo(t.Context(), "/"+name, nil, filepath.Join(dir, name), true, func(Progress) {}); err != nil {
 			t.Fatal(err)
 		}
 	}

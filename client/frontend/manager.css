@@ -74,8 +74,12 @@ input::placeholder { color: var(--muted); }
 #library-overview { grid-auto-flow: column; width: auto; gap: 5px; padding: 0 5px; font-weight: 600; font-variant-numeric: tabular-nums; }
 #library-overview .icon { stroke-width: 1.75; }
 #library-overview[aria-expanded="true"] { background: #e5f0ee; color: #117863; }
-body.in-overview { overflow: hidden; }
-body.in-overview :is(#connection-sidebar, .main, .toast) { display: none; }
+/* The native grid takes over below the title bar. Its event can arrive
+   before WebKit actually shrinks this page to the title bar. */
+@media (max-height: 42px) {
+  body.in-overview { overflow: hidden; }
+  body.in-overview :is(#connection-sidebar, .main, .toast) { display: none; }
+}
 #settings-back { margin-right: auto; }
 body.in-settings {
   --settings-inset: max(24px, calc((100vw - 1104px) / 2));

@@ -1,4 +1,4 @@
-import { t } from './i18n.js';
+import { setI18nText, t } from './i18n.js';
 
 // Only the native viewer handles stored credentials. Poll for lock state on
 // the foreground, authenticated desktop, never for a JumpServer launch.
@@ -27,10 +27,10 @@ export function unlockControls($, call, prepareDialog, pauseClipboard) {
     prompt.ariaBusy = String(busy);
     password.disabled = reveal.disabled = $('unlock-save').disabled = $('unlock-cancel').disabled = busy;
     if (prompt.open) {
-      const action = promptAction === 'auto' ? t('viewer.unlock.saveAndEnable') : t('viewer.unlock.unlockAndSave');
-      $('unlock-save').textContent = session?.unlocking ? t('viewer.unlock.pending') : action;
+      const action = promptAction === 'auto' ? 'viewer.unlock.saveAndEnable' : 'viewer.unlock.unlockAndSave';
+      setI18nText($('unlock-save'), session?.unlocking ? 'viewer.unlock.pending' : action);
     }
-    $('unlock-label').textContent = session?.unlocking ? t('viewer.unlock.pending') : t('viewer.unlock.quick');
+    setI18nText($('unlock-label'), session?.unlocking ? 'viewer.unlock.pending' : 'viewer.unlock.quick');
     $('unlock-forget').hidden = !state?.saved;
     if (!busy) {
       auto.checked = !!state?.auto;
@@ -41,9 +41,8 @@ export function unlockControls($, call, prepareDialog, pauseClipboard) {
   function message(id, problem) {
     const node = $(id);
     node.hidden = !problem;
-    const key = 'viewer.unlock.problem.' + problem;
-    const text = problem ? t(key) : '';
-    node.textContent = text === key ? t('viewer.unlock.problem.unavailable') : text;
+    const key = problem && 'viewer.unlock.problem.' + problem;
+    setI18nText(node, key && t(key) === key ? 'viewer.unlock.problem.unavailable' : key);
   }
 
   function stopPolling() {
@@ -53,7 +52,8 @@ export function unlockControls($, call, prepareDialog, pauseClipboard) {
 
   function showPassword(visible) {
     password.type = visible ? 'text' : 'password';
-    reveal.ariaLabel = visible ? t('viewer.unlock.hide') : t('viewer.unlock.show');
+    reveal.dataset.i18nAriaLabel = visible ? 'viewer.unlock.hide' : 'viewer.unlock.show';
+    reveal.ariaLabel = t(reveal.dataset.i18nAriaLabel);
   }
 
   function clearPassword() {
@@ -195,9 +195,9 @@ export function unlockControls($, call, prepareDialog, pauseClipboard) {
     pauseClipboard(true, session.id);
     promptAction = action;
     promptSettings.hidden = action !== 'quick';
-    $('unlock-prompt-title').textContent = action === 'quick' ? t('viewer.unlock.promptTitle') : t('viewer.unlock.autoTitle');
+    setI18nText($('unlock-prompt-title'), action === 'quick' ? 'viewer.unlock.promptTitle' : 'viewer.unlock.autoTitle');
     $('unlock-name').textContent = state.account;
-    $('unlock-note').textContent = action === 'quick' ? t('viewer.unlock.promptQuick') : t('viewer.unlock.promptAuto');
+    setI18nText($('unlock-note'), action === 'quick' ? 'viewer.unlock.promptQuick' : 'viewer.unlock.promptAuto');
     clearPassword();
     prompt.showModal();
     render();

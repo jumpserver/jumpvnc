@@ -17,6 +17,21 @@ export function monitorControls($, call, toolbar, display, foreground) {
   }
   $('monitor-all').onclick = $('monitor-recover').onclick = () => select();
 
+  function relocalize() {
+    if (!desktop || toggle.hidden) return;
+    $('monitor-value').textContent = desktop.monitorMissing ? '—' : t('viewer.monitors.all');
+    desktop.monitors.forEach((screen, i) => {
+      const n = numbers.get(screen.id);
+      const name = t('viewer.monitors.screen', { n });
+      if (desktop.selectedMonitor?.id === screen.id) $('monitor-value').textContent = name;
+      const row = list.children[i];
+      row.querySelector('.choice span span').textContent = name + (i ? '' : ' · ' + t('viewer.monitors.primary'));
+      const open = row.querySelector('.monitor-open');
+      open.title = t('viewer.monitors.open', { n });
+      open.setAttribute('aria-label', open.title);
+    });
+  }
+
   function render() {
     const screens = desktop?.monitors || [];
     const selected = desktop?.selectedMonitor;
@@ -33,19 +48,16 @@ export function monitorControls($, call, toolbar, display, foreground) {
     }
     if (toggle.hidden) return toolbar.refresh();
     $('monitor-all').setAttribute('aria-pressed', String(!selected && !removed));
-    $('monitor-value').textContent = removed ? '—' : t('viewer.monitors.all');
     const scale = Math.min(192 / desktop._fbWidth, 80 / desktop._fbHeight);
     const used = new Set(numbers.values());
     let next = 1;
-    screens.forEach((screen, i) => {
+    screens.forEach(screen => {
       if (!numbers.has(screen.id)) {
         while (used.has(next)) next++;
         numbers.set(screen.id, next++);
       }
       const n = numbers.get(screen.id);
-      const name = t('viewer.monitors.screen', { n });
       const current = selected?.id === screen.id;
-      if (current) $('monitor-value').textContent = name;
       const tile = document.createElement('span');
       tile.classList.toggle('selected', current || (!selected && !removed));
       tile.textContent = n;
@@ -59,17 +71,14 @@ export function monitorControls($, call, toolbar, display, foreground) {
       const row = $('monitor-row').content.firstElementChild.cloneNode(true);
       const button = row.querySelector('.choice');
       button.setAttribute('aria-pressed', String(current));
-      button.querySelector('span span').textContent = name + (i ? '' : ' · ' + t('viewer.monitors.primary'));
       button.querySelector('small').textContent = screen.width + ' × ' + screen.height;
       button.onclick = () => select(screen.id);
       const open = row.querySelector('.monitor-open');
-      open.title = t('viewer.monitors.open', { n });
-      open.setAttribute('aria-label', open.title);
       open.onclick = async () => {
         toolbar.close();
         const id = session;
         try {
-          await call('OpenMonitor', id, screen.id, name);
+          await call('OpenMonitor', id, screen.id, t('viewer.monitors.screen', { n }));
           const view = children.get(screen.id);
           if (session === id && view?.removed) {
             view.removed = false;
@@ -81,6 +90,7 @@ export function monitorControls($, call, toolbar, display, foreground) {
       };
       list.append(row);
     });
+    relocalize();
     toolbar.refresh();
   }
 
@@ -226,5 +236,5 @@ export function monitorControls($, call, toolbar, display, foreground) {
     layoutChanged();
   }
 
-  return { attach, hasWindows: () => children.size > 0 };
+  return { attach, relocalize, hasWindows: () => children.size > 0 };
 }

@@ -88,6 +88,52 @@ test('a manual copy preserves the draft, and only sending the current text marks
   assert.deepEqual(status, [t('viewer.clipboard.manual')]);
 });
 
+test('remote updates and local polling keep an unsent draft while normal sync continues', async () => {
+  for (const automatic of [false, true]) {
+    const sent = [], written = [], displayed = [];
+    let status;
+    const sync = clipboardSync({
+      automatic: () => automatic,
+      read: () => ({ focused: true, hasText: true, text: 'local' }),
+      prepare: (text, copy) => { if (copy) written.push(text); return true; },
+      send: text => sent.push(text), changed: text => displayed.push(text),
+      report: (...args) => { status = args; },
+    });
+    sync.edit('draft');
+    await sync.receive('remote');
+    await sync.sync();
+    assert.equal(await sync.receive('draft', true), true);
+    await sync.receive('another update');
+    assert.deepEqual(displayed, []);
+    assert.deepEqual(status, [t('viewer.clipboard.unsent'), 'draft']);
+    assert.deepEqual(sent, automatic ? ['local'] : []);
+    assert.deepEqual(written, automatic ? ['remote', 'draft', 'another update'] : ['draft']);
+
+    await sync.send('draft');
+    assert.deepEqual(status, [t('viewer.clipboard.sent'), 'sent']);
+    await sync.receive('after send');
+    sync.edit('another draft');
+    sync.edit('');
+    await sync.receive('after clear');
+    assert.deepEqual(displayed, ['after send', 'after clear']);
+  }
+});
+
+test('a failed or outdated send does not release the current draft', async () => {
+  const sync = clipboardSync({
+    automatic: () => false, prepare: () => true, changed: assert.fail,
+    send: text => { if (text === 'first') throw new Error('send failed'); },
+  });
+  sync.edit('first');
+  await assert.rejects(sync.send('first'), /send failed/);
+  await sync.receive('after failure');
+  sync.edit('second');
+  const pending = sync.send('second');
+  sync.edit('third');
+  await pending;
+  await sync.receive('after stale send');
+});
+
 test('a late native result cannot replace a newer edit or mark it sent or copied', async () => {
   for (const action of ['send', 'copy', 'sync', 'receive']) {
     let finish, state, content;

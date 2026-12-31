@@ -14,7 +14,7 @@ function fixture(ctx) {
   });
   const nodes = {};
   const $ = id => nodes[id] ??= Object.assign(new EventTarget(), {
-    querySelectorAll: () => [], querySelector: () => null, options: [],
+    querySelectorAll: () => [], querySelector: () => null, options: [], dataset: {},
     click: ctx.mock.fn(),
     setAttribute(name, value) { this[name] = value; },
   });
@@ -201,7 +201,7 @@ function menuFixture(ctx) {
   menu.querySelector = () => ({});
   menu.scrollTop = 0;
   const options = Object.assign($('tool-options'), { offsetWidth: 232, offsetHeight: 260, style: {} });
-  $('tool-back').querySelector = () => ({});
+  $('tool-back').querySelector = () => $('back-label');
   return { $, toolbar, rail, dialog, menu, options, focusDesktop };
 }
 
@@ -242,7 +242,9 @@ test('window settings open centered under the native toolbar even with the file 
   assert.equal(dialog.open, true);
   assert.equal(rail.hidden, true);
   assert.deepEqual(menu.style, { left: '395px', top: '8px' });
+  $('menu-quality-value').dataset.i18n = 'viewer.settings.quality';
   $('quality-row').dispatchEvent(new Event('click'));
+  assert.equal($('back-label').dataset.i18n, 'viewer.settings.quality');
   assert.deepEqual(options.style, { left: '155px', top: '30px' });
   toolbar.nativeAction('settings');
   assert.equal(dialog.open, false);

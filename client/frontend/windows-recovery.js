@@ -54,11 +54,11 @@ export function desktopDisconnectMessage(connected, clean, reason) {
 export function desktopDisconnectState({ connected, fromJumpServer, fromJumpServerFile, message, cancelled }) {
   // Direct launches consume a one-time grant. Downloaded files may be reusable.
   if (connected && fromJumpServer && !fromJumpServerFile) {
-    return { title: t('viewer.state.sessionEnded'), hint: t('viewer.state.returnToJumpServer'),
+    return { titleKey: 'viewer.state.sessionEnded', hintKey: 'viewer.state.returnToJumpServer',
       error: '', reconnect: false, edit: false };
   }
-  if (cancelled) return { title: t('viewer.status.cancelled'), error: '', reconnect: true, edit: false };
-  return { title: t('viewer.status.notConnected'), error: message, reconnect: true, edit: !fromJumpServer };
+  if (cancelled) return { titleKey: 'viewer.status.cancelled', error: '', reconnect: true, edit: false };
+  return { titleKey: 'viewer.status.notConnected', error: message, reconnect: true, edit: !fromJumpServer };
 }
 
 // A new console may show a different user. Keep noVNC input disabled and the

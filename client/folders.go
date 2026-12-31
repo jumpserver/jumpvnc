@@ -327,11 +327,13 @@ func (b *transferBatch) uploadItem(ctx context.Context, s *session, i transferIt
 
 func (b *transferBatch) downloadItem(ctx context.Context, s *session, i transferItem, root *os.Root, report func(Progress)) error {
 	if i.rel == "" {
-		return s.downloadTo(ctx, i.source, root, path.Base(i.source), true, report)
+		_, err := s.downloadTo(ctx, i.source, root, path.Base(i.source), true, report)
+		return err
 	}
 	dir, err := b.downloadDirectory(ctx, root, i.directory())
 	if err != nil || i.empty {
 		return err
 	}
-	return s.downloadTo(ctx, path.Join(i.source, i.rel), root, filepath.Join(dir, path.Base(i.rel)), true, report)
+	_, err = s.downloadTo(ctx, path.Join(i.source, i.rel), root, filepath.Join(dir, path.Base(i.rel)), true, report)
+	return err
 }

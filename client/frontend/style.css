@@ -113,7 +113,7 @@ button.danger:hover:enabled { background: #fff4f4; }
 #tool-menu #disconnect { color: #b23d38; }
 #tool-menu #disconnect:hover { background: #fdf1ef; }
 #tool-options #tool-back { font-weight: 600; }
-:is(#tool-options, #quality-pane) .choice::before, #clipboard-status[data-state="sent"]::before, #clipboard-copy span:last-child::before {
+:is(#tool-options, #quality-pane) .choice::before, #clipboard-status[data-state="sent"]::before, #clipboard-copy span:last-child::before, .downloaded #transfer-message::before {
   content: ""; flex: none; width: 10px; height: 5px; margin: -3px 2px 0;
   border: solid transparent; border-width: 0 0 2px 2px; transform: rotate(-45deg);
 }
@@ -444,11 +444,20 @@ input[role="switch"]:checked::before { transform: translateX(13px); }
   flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
   padding: 6px 16px; background: #e5f0ee; color: #233132;
 }
-#mkdir:focus-visible, #folder-form :focus-visible { outline: 2px solid #117863; outline-offset: 1px; }
+#mkdir:focus-visible, #folder-form :focus-visible, #created-folder:focus-visible { outline: 2px solid #117863; outline-offset: 1px; }
 #folder-name { flex: 1; height: 30px; padding: 4px 8px; font-size: 13px; color: inherit; border: 1px solid #dce3e2; border-radius: 6px; }
 #folder-name::placeholder { color: #59676a; }
 #folder-form button { display: grid; place-items: center; width: 30px; height: 30px; padding: 0; border-color: #dce3e2; }
 #folder-error { flex-basis: 100%; margin-left: 23px; color: #b23d38; overflow-wrap: anywhere; }
+#folder-form:not([hidden]) + #created-folder { display: none; }
+#created-folder {
+  flex: none; display: flex; align-items: center; gap: 8px; margin: 4px 8px; padding: 0 8px;
+  min-height: 36px; border: 0; background: #e5f0ee; color: #117863; font-weight: 500;
+}
+#created-folder:hover { background: #dce3e2; }
+#created-folder-name { color: #233132; font-size: 13px; font-weight: 400; }
+#created-folder-name + span { flex: none; margin-right: auto; color: #59676a; font-weight: 400; }
+#created-folder svg { margin-left: -4px; }
 #file-list { flex: 1; min-height: 80px; overflow: auto; overflow-anchor: none; }
 .file-row { height: var(--row-height); background: transparent; text-align: left; font-size: 13px; color: #303641; }
 .file-row:has(input:checked) { background: #edf6f2; }
@@ -508,6 +517,14 @@ label.file-row, .file-main input:enabled { cursor: pointer; }
   border: 0; background: transparent; color: #586572;
 }
 #transfer-message { margin-right: 6px; font-size: 13px; font-weight: 600; }
+#transfer-area.downloaded { grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; padding: 9px 12px 9px 16px; }
+.downloaded #transfer-message { display: flex; align-items: center; gap: 6px; margin: 0; font-weight: 500; }
+.downloaded #transfer-message::before { border-color: #117863; }
+.downloaded #transfer-name { font-size: 13px; unicode-bidi: isolate; }
+.downloaded #transfer-size { display: none; }
+.downloaded #transfer-error { grid-column: 1 / -1; }
+#reveal-download { grid-area: 1 / 3; width: 30px; height: 30px; color: #117863; }
+#reveal-download:hover { background: #e5f0ee; }
 #transfer-count, #transfer-size { color: #586572; }
 #transfer-size { flex: none; }
 #transfer-message.error, #transfer-error { color: #ae3838; }

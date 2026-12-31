@@ -77,23 +77,27 @@ export async function promptCredentials(profile, fields, message, onSave) {
   let rememberKey = 'viewer.credentials.rememberPassword';
   if (!savingPassword) rememberKey = 'viewer.credentials.rememberUsername';
   else if (tunnel) rememberKey = ssh ? 'viewer.credentials.rememberTunnelPassword' : 'viewer.credentials.rememberVncPassword';
-  label.querySelector('span').textContent = t(rememberKey);
   remember.checked = false;
   remember.disabled = label.hidden;
-  document.getElementById('credentials-title').textContent = credentialsTitle(fields, profile.transport);
   feedback.dataset.error = 'false';
-  feedback.textContent = message ? localizeBackendMessage(message) : '';
+  let sshCaption;
   for (const row of form.querySelectorAll('[data-credential]')) {
     const name = row.dataset.credential;
     const input = form.elements[name];
     const show = fields.includes(name);
     row.hidden = !show;
     const caption = row.querySelector('span');
-    if (name === 'sshPassword') caption.textContent = t(tunnel ? 'manager.dialog.tunnelPassword' : 'viewer.credentials.sshPassword');
+    if (name === 'sshPassword') sshCaption = caption;
     caption.classList.toggle('sr-only', savingPassword && fields.length === 1);
     input.disabled = !show;
     input.required = show;
     input.value = name === 'user' || name === 'vncUsername' ? profile[name] || '' : '';
+  }
+  function relocalize() {
+    label.querySelector('span').textContent = t(rememberKey);
+    document.getElementById('credentials-title').textContent = credentialsTitle(fields, profile.transport);
+    sshCaption.textContent = t(tunnel ? 'manager.dialog.tunnelPassword' : 'viewer.credentials.sshPassword');
+    feedback.textContent = localizeBackendMessage(typeof message === 'function' ? message() : message);
   }
   const controls = form.querySelectorAll('input:enabled, button:enabled');
   const submit = form.querySelector('button[type="submit"]');
@@ -130,7 +134,8 @@ export async function promptCredentials(profile, fields, message, onSave) {
           setSaving(false);
           remember.checked = false;
           feedback.dataset.error = 'true';
-          feedback.textContent = localizeBackendMessage(err?.message || String(err));
+          message = err?.message || String(err);
+          feedback.textContent = localizeBackendMessage(message);
           submit.focus();
           return;
         }
@@ -142,6 +147,8 @@ export async function promptCredentials(profile, fields, message, onSave) {
     document.getElementById('credentials-cancel').onclick = activeCancel;
   });
   try {
+    relocalize();
+    window.addEventListener('jumpvnc:localechange', relocalize);
     dialog.showModal();
     form.querySelector('input:not([disabled])')?.focus();
     const values = await closed;
@@ -149,6 +156,7 @@ export async function promptCredentials(profile, fields, message, onSave) {
     applyCredentials(profile, values);
     return true;
   } finally {
+    window.removeEventListener('jumpvnc:localechange', relocalize);
     dialog.removeEventListener('close', onClose);
     dialog.removeEventListener('cancel', onCancel);
     activeCancel = undefined;
