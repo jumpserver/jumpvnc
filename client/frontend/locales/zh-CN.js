@@ -549,6 +549,7 @@ export default {
   'viewer.folder.name': '文件夹名称',
   'viewer.folder.cancel': '取消',
   'viewer.folder.create': '创建',
+  'viewer.folder.exists': '该名称已存在，请换一个名称',
 
   'recovery.cancelled': '已取消恢复',
   'recovery.noAccountState': '服务端未返回 Windows 账号状态。',

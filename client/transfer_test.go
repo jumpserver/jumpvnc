@@ -247,7 +247,7 @@ func TestApplyUploadChoiceToAllConflicts(t *testing.T) {
 				}
 				return tc.choice, true, nil
 			}, func(Progress) {})
-			if err != nil || result.Error != "" || calls != 1 || result.Skipped != tc.skipped || result.Count != 4-tc.skipped {
+			if err != nil || result.Error != "" || result.Name != "" || calls != 1 || result.Skipped != tc.skipped || result.Count != 4-tc.skipped {
 				t.Fatalf("upload: %+v, %v, prompts %d", result, err, calls)
 			}
 			want := map[string]string{"/docs/a.txt": "/docs/a.txt", "/b.txt": "/b.txt", "/docs/new.txt": "local"}
@@ -283,6 +283,31 @@ func TestApplyUploadChoiceToAllConflicts(t *testing.T) {
 				t.Fatalf("second batch: %+v, %v, prompts %d", result, err, calls)
 			}
 		})
+	}
+}
+
+func TestKeepBothReportsCommittedNameOnlyAfterUpload(t *testing.T) {
+	s := uploadTestSession(t, sftp.InMemHandler())
+	seedTransferFile(t, s, "/使用说明.txt")
+	local := filepath.Join(t.TempDir(), "使用说明.txt")
+	if err := os.WriteFile(local, []byte("new"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"使用说明 (1).txt", "使用说明 (2).txt"} {
+		batch := &transferBatch{upload: true, destination: "/", paths: []string{local}}
+		result, err := s.runTransfer(t.Context(), batch, "", func(string, bool) (uploadChoice, bool, error) {
+			return keepBoth, false, nil
+		}, func(p Progress) {
+			if p.Name != "使用说明.txt" {
+				t.Fatalf("unexpected upload progress name %q", p.Name)
+			}
+		})
+		if err != nil || result.Error != "" || result.Count != 1 || result.Name != want {
+			t.Fatalf("expected %q, got %+v, %v", want, result, err)
+		}
+		if _, err := s.files.Stat("/" + result.Name); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 

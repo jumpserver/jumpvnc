@@ -174,7 +174,8 @@ function serverEntry(server, query) {
   const tile = element('span', 'server-icon');
   tile.append(icon('monitor'));
   const info = element('span', 'server-info');
-  const { host, port, protocol } = catalogEndpoint(profile);
+  const { host, port, protocol, protocolMatch } = catalogEndpoint(profile, query);
+  if (protocolMatch) entry.classList.add('protocol-match');
   const address = element('span', 'server-address');
   const sshMatch = tunnelSearchMatch(profile, query);
   if (sshMatch) address.append('SSH ', element('span', 'ssh-match', sshMatch), ' → VNC ');

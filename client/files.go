@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/json"
@@ -336,6 +337,7 @@ func (s *session) runTransfer(ctx context.Context, batch *transferBatch, retryID
 	// A retry needs fresh consent, especially for replacing existing files.
 	var choice uploadChoice
 	var applyAll bool
+	var savedName string
 	for i, item := range pending {
 		result.Name = item.name()
 		emit := func(p Progress) {
@@ -363,7 +365,7 @@ func (s *session) runTransfer(ctx context.Context, batch *transferBatch, retryID
 		case batch.upload && item.rel != "":
 			err = batch.uploadItem(ctx, s, item, &local, created, resolve, emit)
 		case batch.upload:
-			err = s.upload(ctx, item.source, batch.destination, batch.paste, resolve, emit)
+			savedName, err = s.upload(ctx, item.source, batch.destination, batch.paste, resolve, emit)
 		case local.root != nil:
 			err = batch.downloadItem(ctx, s, item, local.root, emit)
 		default:
@@ -381,28 +383,28 @@ func (s *session) runTransfer(ctx context.Context, batch *transferBatch, retryID
 	}
 	result.Name = ""
 	if len(batch.paths) == 1 {
-		result.Name = filepath.Base(batch.paths[0])
+		result.Name = cmp.Or(savedName, filepath.Base(batch.paths[0]))
 	}
 	return result, nil
 }
 
-func (s *session) upload(ctx context.Context, local, directory string, paste *clipboardSelection, resolve func(string) (uploadChoice, error), report func(Progress)) (err error) {
+func (s *session) upload(ctx context.Context, local, directory string, paste *clipboardSelection, resolve func(string) (uploadChoice, error), report func(Progress)) (string, error) {
 	if err := ctx.Err(); err != nil {
-		return err
+		return "", err
 	}
 	name := filepath.Base(local)
 	if err := fileName(name); err != nil {
-		return err
+		return "", err
 	}
 	if !filepath.IsAbs(local) {
-		return errors.New("本地文件路径无效")
+		return "", errors.New("本地文件路径无效")
 	}
 	return s.uploadFrom(ctx, nil, local, directory, paste, resolve, report)
 }
 
-func (s *session) uploadFrom(ctx context.Context, root *os.Root, local, directory string, paste *clipboardSelection, resolve func(string) (uploadChoice, error), report func(Progress)) (err error) {
+func (s *session) uploadFrom(ctx context.Context, root *os.Root, local, directory string, paste *clipboardSelection, resolve func(string) (uploadChoice, error), report func(Progress)) (savedName string, err error) {
 	if err := ctx.Err(); err != nil {
-		return err
+		return "", err
 	}
 	name := filepath.Base(local)
 	lstat, open := os.Lstat, os.Open
@@ -411,56 +413,56 @@ func (s *session) uploadFrom(ctx context.Context, root *os.Root, local, director
 	}
 	candidate, err := lstat(local)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if !candidate.Mode().IsRegular() {
-		return errUnsupportedEntry
+		return "", errUnsupportedEntry
 	}
 	input, err := open(local)
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer input.Close()
 	info, err := input.Stat()
 	if err != nil {
-		return err
+		return "", err
 	}
 	if !info.Mode().IsRegular() || !os.SameFile(candidate, info) {
-		return errUnsupportedEntry
+		return "", errUnsupportedEntry
 	}
 	if paste != nil && !os.SameFile(paste.original[local], info) {
-		return errSelectionChanged
+		return "", errSelectionChanged
 	}
 	// The file may have changed since the batch was checked.
 	if limit := s.fileLocation().uploadLimit(paste != nil); limit > 0 && info.Size() > limit {
-		return uploadLimitError(limit)
+		return "", uploadLimitError(limit)
 	}
 	target := path.Join(directory, name)
 	var choice uploadChoice
 	if existing, err := s.files.Lstat(target); err == nil {
 		if !existing.Mode().IsRegular() {
-			return errors.New("远程目录已有同名文件夹或特殊文件")
+			return "", errors.New("远程目录已有同名文件夹或特殊文件")
 		}
 		if resolve == nil {
-			return errors.New("远程目录已有同名文件")
+			return "", errors.New("远程目录已有同名文件")
 		}
 		choice, err = resolve(name)
 		if err != nil {
-			return err
+			return "", err
 		}
 		if choice != replaceFile && choice != keepBoth {
-			return errUploadSkipped
+			return "", errUploadSkipped
 		}
 	} else if !os.IsNotExist(err) {
-		return err
+		return "", err
 	}
 	if err := ctx.Err(); err != nil {
-		return err
+		return "", err
 	}
 	temp := path.Join(directory, uploadPrefix+rand.Text())
 	output, err := s.files.OpenFile(temp, os.O_WRONLY|os.O_CREATE|os.O_EXCL)
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer func() {
 		if err == nil {
@@ -473,49 +475,49 @@ func (s *session) uploadFrom(ctx context.Context, root *os.Root, local, director
 	}()
 	err = s.copyFile(ctx, output, input, true, Progress{Name: name, Total: info.Size()}, report)
 	if closeErr := output.Close(); closeErr != nil {
-		return errors.Join(err, closeErr)
+		return "", errors.Join(err, closeErr)
 	}
 	if err != nil {
-		return err
+		return "", err
 	}
 	if err := ctx.Err(); err != nil {
-		return err
+		return "", err
 	}
 	switch choice {
 	case replaceFile:
 		// Never remove the original if the server lacks posix-rename.
-		return s.files.PosixRename(temp, target)
+		return name, s.files.PosixRename(temp, target)
 	case keepBoth:
 		return s.commitUploadCopy(ctx, temp, directory, name)
 	default:
-		return s.files.Rename(temp, target)
+		return name, s.files.Rename(temp, target)
 	}
 }
 
-func (s *session) commitUploadCopy(ctx context.Context, temp, directory, name string) error {
+func (s *session) commitUploadCopy(ctx context.Context, temp, directory, name string) (string, error) {
 	for i := 1; i <= 10000; i++ {
 		if err := ctx.Err(); err != nil {
-			return err
+			return "", err
 		}
 		target := path.Join(directory, numberedName(name, i))
 		if _, err := s.files.Lstat(target); err == nil {
 			continue
 		} else if !os.IsNotExist(err) {
-			return err
+			return "", err
 		}
 		if err := ctx.Err(); err != nil {
-			return err
+			return "", err
 		}
 		if err := s.files.Rename(temp, target); err != nil {
 			// SFTP v3 can report a generic failure when a concurrent upload won.
 			if _, statErr := s.files.Lstat(target); statErr == nil {
 				continue
 			}
-			return err
+			return "", err
 		}
-		return nil
+		return path.Base(target), nil
 	}
-	return os.ErrExist
+	return "", os.ErrExist
 }
 
 func (s *session) download(ctx context.Context, remote, local string, exclusive bool, report func(Progress)) error {

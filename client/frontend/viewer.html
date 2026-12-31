@@ -336,7 +336,7 @@
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4M12 3v12m-5-5 5 5 5-5"/></svg>
           <span id="download-label" data-i18n="viewer.files.download">下载</span>
         </button>
-        <button type="button" id="mkdir" disabled>
+        <button type="button" id="mkdir" aria-controls="folder-form" aria-expanded="false" disabled>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 6a2 2 0 0 1 2-2h5l2.5 2.5H20a2 2 0 0 1 2 2V18a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2ZM12 10v6m-3-3h6"/></svg>
           <span data-i18n="viewer.files.newFolder">新建文件夹</span>
         </button>
@@ -371,6 +371,18 @@
         <button type="button" data-sort="size" data-i18n="viewer.files.size">大小</button>
         <button type="button" data-sort="modified" data-i18n="viewer.files.modified">修改时间</button>
       </div>
+      <form id="folder-form" data-i18n-aria-label="viewer.folder.title" hidden>
+        <span class="file-icon folder" aria-hidden="true"></span>
+        <input id="folder-name" required autocomplete="off" spellcheck="false" aria-describedby="folder-error"
+               data-i18n-placeholder="viewer.folder.name" data-i18n-aria-label="viewer.folder.name">
+        <button type="button" id="folder-cancel" data-i18n-aria-label="viewer.folder.cancel" data-i18n-title="viewer.folder.cancel">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6"/></svg>
+        </button>
+        <button type="submit" id="folder-create" class="primary" data-i18n-aria-label="viewer.folder.create" data-i18n-title="viewer.folder.create" disabled>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 12 5 5L20 6"/></svg>
+        </button>
+        <p id="folder-error" role="alert" hidden></p>
+      </form>
       <div id="file-list" aria-label="文件列表" data-i18n-aria-label="viewer.files.listLabel"></div>
       <button type="button" class="drop-target" id="drop-target">
         <span data-i18n="viewer.files.dropHere">拖入文件或文件夹即可上传</span>
@@ -513,13 +525,6 @@
           <button type="button" id="clipboard-send" data-i18n="viewer.clipboard.send">发送到远端</button>
         </div>
       </footer>
-    </form>
-  </dialog>
-  <dialog id="folder-dialog">
-    <form method="dialog">
-      <h2 data-i18n="viewer.folder.title">新建文件夹</h2>
-      <label><span data-i18n="viewer.folder.name">文件夹名称</span><input id="folder-name" required autocomplete="off"></label>
-      <div class="dialog-buttons"><button value="cancel" formnovalidate data-i18n="viewer.folder.cancel">取消</button><button value="create" class="primary" data-i18n="viewer.folder.create">创建</button></div>
     </form>
   </dialog>
   <dialog id="drop-dialog">

@@ -77,6 +77,27 @@ test('search matches ports and host:port pairs on both ends of a tunnel', () => 
   assert.deepEqual(find('5376'), []);
 });
 
+test('protocol searches match whole labels and combine with text, scopes and tunnel endpoints', () => {
+  const servers = ['vnc', 'subsystem', 'forward', ''].map((transport, i) => ({
+    ...library.servers[i], profile: { ...library.servers[i].profile, transport },
+  }));
+  const find = query => selectServers({ ...library, servers }, 'all', '', query, 'name').servers.map(s => s.id).sort();
+  assert.deepEqual(find('vNc'), ['a']);
+  assert.deepEqual(find('工作环境  SvNc'), ['b']);
+  assert.deepEqual(find('测试环境 SVNC'), []);
+  assert.deepEqual(find('vn'), []);
+  for (const query of ['ssh', 'SSH 隧道', 'ssh隧道', '隧道', 'SSH tunnel', 'tunnel'])
+    assert.deepEqual(find(query), ['c', 'd']);
+  assert.deepEqual(find('ssh 5900 lab.example.com:5922'), ['c']);
+  assert.equal(selectServers({ ...library, servers }, 'favorites', '', 'svnc', 'name').matchesElsewhere, 1);
+
+  servers[1].name = 'vnc 备份';
+  assert.deepEqual(find('vnc'), ['a', 'b']);
+  assert.equal(catalogEndpoint(servers[1].profile, 'VNC').protocolMatch, undefined);
+  for (const [i, query] of ['vnc', '工作环境 SVNC', 'SSH 隧道', 'tunnel'].entries())
+    assert.equal(catalogEndpoint(servers[i].profile, query).protocolMatch, true);
+});
+
 test('natural name sorting, recent connections, and new connections do not mutate the library', () => {
   assert.deepEqual(selectServers(library, 'folder', 'work', '', 'name').servers.map(s => s.id), ['b', 'a']);
   assert.deepEqual(selectServers(library, 'all', '', '', 'recent').servers.map(s => s.id), ['a', 'd', 'b', 'c']);

@@ -549,6 +549,7 @@ export default {
   'viewer.folder.name': 'Folder name',
   'viewer.folder.cancel': 'Cancel',
   'viewer.folder.create': 'Create',
+  'viewer.folder.exists': 'That name is already in use. Choose another name.',
 
   'recovery.cancelled': 'Recovery cancelled',
   'recovery.noAccountState': 'The server did not return the Windows account state.',

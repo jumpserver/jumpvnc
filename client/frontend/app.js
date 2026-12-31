@@ -37,6 +37,9 @@ const form = $('connect-form');
 bindConnectionForm(form, showConnectionError);
 const filesPanel = $('files-panel');
 const list = $('file-list');
+const folderForm = $('folder-form');
+const folderName = $('folder-name');
+let folderRequest;
 const uploadOptions = $('upload-options');
 const uploadMenu = $('upload-menu');
 const diagnostics = $('session-diagnostics');
@@ -202,6 +205,7 @@ function syncClipboardMode() {
 function showPanel(name) {
   if (name !== 'files') cancelPaste();
   if (!name && filesPanel.contains(document.activeElement)) display.focus();
+  if (name !== 'files') closeFolderForm();
   activePanel = name;
   showUploadMenu(null);
   filesPanel.hidden = name !== 'files';
@@ -550,6 +554,7 @@ function syncFileActions() {
   $('download').disabled = !!pendingPaste || !actions.download;
   $('download-label').textContent = count ? t('viewer.files.downloadCount', { count }) : t('viewer.files.download');
   $('mkdir').disabled = !actions.upload;
+  syncFolderForm();
   $('drop-target').hidden = !!pendingPaste || !actions.upload;
 }
 
@@ -562,6 +567,7 @@ function showFileService(state, location) {
   }
   const service = $('file-service');
   const noList = location?.permissions?.list === false;
+  if (!fileService.ready || noList || location?.permissions?.upload === false) closeFolderForm();
   const blocked = noList && !location.permissions.upload;
   service.hidden = fileService.ready && !blocked;
   service.classList.toggle('loading', state === 'loading');
@@ -594,6 +600,7 @@ function showFileService(state, location) {
 $('retry-files').addEventListener('click', fileService.retry);
 
 function showFilesOffline() {
+  closeFolderForm();
   directory = '/';
   listRequest++;
   $('breadcrumbs').textContent = '/';
@@ -975,10 +982,11 @@ const files = fileList($, {
   download, formatSize, changed: syncFileActions,
 });
 
-async function readDirectory(target) {
+async function readDirectory(target, createdFolder) {
   if (!connected || !fileService.ready || fileLocation?.permissions?.list === false) return;
   const request = ++listRequest;
   const changedDirectory = directory !== target;
+  if (changedDirectory) closeFolderForm();
   directory = target;
   updateFileLocation();
   renderBreadcrumbs();
@@ -987,7 +995,7 @@ async function readDirectory(target) {
   syncFileActions();
   try {
     const entries = await fileService.request('List', target);
-    if (request === listRequest) files.show(entries, !pendingPaste && fileLocation?.permissions?.download !== false);
+    if (request === listRequest) files.show(entries, !pendingPaste && fileLocation?.permissions?.download !== false, createdFolder);
   } catch (err) {
     if (request === listRequest) files.reset(errorMessage(err), false);
   } finally {
@@ -1191,6 +1199,8 @@ document.addEventListener('keydown', (event) => {
     if (!uploadMenu.hidden) {
       showUploadMenu(null);
       uploadOptions.focus();
+    } else if (!folderForm.hidden) {
+      if (!folderRequest) closeFolderForm(true);
     } else if (files.clearSearch()) return;
     else if (display.panning) display.stopPan();
     else showPanel(null);
@@ -1251,21 +1261,59 @@ $('upload-folder').addEventListener('click', () => pickUpload('UploadFolder'));
 $('drop-target').addEventListener('click', () => $('upload').click());
 $('reselect-upload').addEventListener('click', () => pickUpload(transfers.reselectMethod));
 $('download').addEventListener('click', () => download(files.selected));
+
+function syncFolderForm() {
+  folderName.readOnly = $('folder-cancel').disabled = !!folderRequest;
+  $('folder-create').disabled = !!folderRequest || $('mkdir').disabled || !folderName.value.trim();
+}
+
+function closeFolderForm(restoreFocus = false) {
+  if (folderForm.hidden) return;
+  folderRequest = undefined;
+  folderForm.hidden = true;
+  $('mkdir').setAttribute('aria-expanded', 'false');
+  if (restoreFocus) $('mkdir').focus();
+}
+
+function clearFolderError() {
+  $('folder-error').hidden = true;
+  folderName.removeAttribute('aria-invalid');
+  syncFolderForm();
+}
+
 $('mkdir').addEventListener('click', () => {
-  $('folder-name').value = '';
-  $('folder-dialog').returnValue = '';
-  $('folder-dialog').showModal();
-  $('folder-name').focus();
+  if (folderForm.hidden) {
+    folderForm.hidden = false;
+    $('mkdir').setAttribute('aria-expanded', 'true');
+    folderName.value = '';
+    clearFolderError();
+  }
+  folderName.focus();
 });
-$('folder-dialog').addEventListener('close', async () => {
-  if ($('folder-dialog').returnValue !== 'create' || $('mkdir').disabled) return;
+folderName.addEventListener('input', clearFolderError);
+$('folder-cancel').addEventListener('click', () => closeFolderForm(true));
+folderForm.addEventListener('submit', async event => {
+  event.preventDefault();
+  if (folderForm.hidden || $('folder-create').disabled) return;
+  const name = folderName.value.trim();
   const target = directory;
   const desktop = client;
+  const request = folderRequest = fileService.request('Mkdir', target, name);
+  syncFolderForm();
   try {
-    await fileService.request('Mkdir', target, $('folder-name').value);
-    if (client === desktop && directory === target) readDirectory(target);
+    await request;
+    if (folderRequest === request) {
+      closeFolderForm(true);
+      readDirectory(target, name);
+    } else if (client === desktop && directory === target) readDirectory(target);
   } catch (err) {
-    if (client === desktop && fileService.ready) window.alert(errorMessage(err));
+    if (folderRequest !== request) return;
+    folderRequest = undefined;
+    syncFolderForm();
+    $('folder-error').textContent = files.hasName(name) ? t('viewer.folder.exists') : errorMessage(err);
+    $('folder-error').hidden = false;
+    folderName.setAttribute('aria-invalid', 'true');
+    folderName.focus();
   }
 });
 
