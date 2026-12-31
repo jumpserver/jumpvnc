@@ -1,3 +1,5 @@
+[← JumpVNC](../readmes/README.zh-hans.md) · [服务端](#服务端) · [Viewer](#桌面客户端) · [测试](#测试) · [协议](#协议与集成)
+
 # JumpVNC 开发指南
 
 本指南说明源码构建、测试和后端开发入口。下载安装与连接步骤见 [项目首页](../readmes/README.zh-hans.md)。以下命令默认从仓库根目录执行。
@@ -97,3 +99,5 @@ CI 在完成后端构建及打包后执行：
 ```
 
 安装验收仅在一次性 Windows 构建环境运行，覆盖首次安装、升级保留凭据、管理窗口复制动作、截图和卸载保留配置。`/NoStartService=1` 仅用于该验收环境；正常安装自动启动服务。升级会保留主机密钥和已有的连接密码。迁移旧版标准公钥配置时，安装程序备份 `service.yaml.before-password` 并切换到 `connection-password.txt`。配置、主机私钥和连接密码只允许管理员及 SYSTEM 读取。
+
+[返回首页](../readmes/README.zh-hans.md)

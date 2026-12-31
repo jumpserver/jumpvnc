@@ -1,4 +1,6 @@
-# JumpVNC 桌面客户端
+[← JumpVNC](../readmes/README.zh-hans.md) · [Viewer 手册](../docs/viewer.md) · [安装](#安装) · [传输](#连接和传输) · [性能](#画质与性能)
+
+# Viewer 技术参考
 
 JumpVNC 桌面客户端支持 macOS、Windows 和 Linux，可通过 [SVNC 接入协议](../docs/protocol.md) 或普通 VNC 连接远程桌面。
 
@@ -22,7 +24,7 @@ Linux 使用系统 GTK 3 和 WebKitGTK。在 Debian / Ubuntu 上可用 `sudo apt
 
 独立版 Viewer 可将 SVNC 连接密码、VNC 密码和 SSH 隧道密码保存在当前用户的 Windows 凭据管理器或 macOS 登录钥匙串中。Linux 可保存连接配置，在连接时输入密码。
 
-标准 SVNC 连接使用用户名 `vncuser` 和完整连接密码。通过 JumpServer 访问时，由管理员为 SVNC 资产配置并授权一个密码账号，用户在资产列表选择该账号连接。获取连接密码、核对主机指纹和升级的步骤见[快速开始](../readmes/README.zh-hans.md#快速开始)。
+标准 SVNC 连接使用用户名 `vncuser` 和完整连接密码。通过 JumpServer 访问时，由管理员为 SVNC 资产配置并授权一个密码账号，用户在资产列表选择该账号连接。获取连接密码和核对主机指纹的步骤见[查看连接信息](../docs/server.md#查看连接信息)。更新已有服务端时，请先阅读[升级与改密](../docs/server.md#升级与改密)。
 
 以下私钥和跳板机设置适用于使用 SSH 隧道的 VNC 连接。Windows 可直接指定未加密私钥。现有 SSH agent 支持使用 `SSH_AUTH_SOCK` 的 Unix socket，不支持 Windows OpenSSH agent 命名管道。
 
@@ -191,6 +193,8 @@ go vet ./...
 
 Mac 使用 ⌘C / ⌘V，Windows / Linux 使用 Ctrl+C / Ctrl+V；Konsole 等终端使用 Ctrl+Shift+C / V，Mac 对应 ⌘Shift+C / V。剪贴板窗口保留手动发送和复制到本机按钮，并显示同步状态或错误。发送只更新剪贴板，仍需在目标应用中执行粘贴。UTF-8 取决于服务端 ExtendedClipboard 支持；客户端文本上限为 1 MiB，原生 Linux 后端仍受其 64 KiB 上限约束。文件传输继续使用 SFTP。
 
-2026-11-20，重建 macOS 客户端后，在 `alivnc · KDE Plasma 6` 实测通过：手动发送中文、多行、emoji；本机复制自动同步到 X11 `CLIPBOARD`；远端复制自动写入 Mac 系统剪贴板且可用 ⌘V 直接粘贴；⌘Shift+V 在 Konsole 粘贴中文。测试输入已清除，剪贴板恢复为测试前文本。Windows 后端本次未重新验收。
+2026-11-20，重建 macOS 客户端后，在 KDE Plasma 6 上验证了手动发送中文、多行文本和 emoji。本机复制的内容会自动同步到 X11 `CLIPBOARD`。远端复制的内容会自动写入 Mac 系统剪贴板，可用 ⌘V 直接粘贴。Konsole 中可用 ⌘Shift+V 粘贴中文。测试输入已清除，剪贴板恢复为测试前文本。Windows 后端本次未重新验收。
 
 文件服务连接超时或临时失败时，在侧栏点击「重试文件服务」可单独重建 SFTP 通道，桌面和剪贴板仍可使用。服务端明确拒绝访问时，侧栏显示提示，客户端不会重复尝试。旧版服务端未上报权限或上限时，Viewer 保留原有操作方式。实际访问仍受服务端和 JumpServer 的授权限制。
+
+[返回首页](../readmes/README.zh-hans.md)
